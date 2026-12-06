@@ -2,6 +2,9 @@ Window {
     width: 360
     height: 620
     title: "Theming"
+    Theme {
+        base: material_black
+    }
     Label {
         text: "Appearance"
         x: 16
@@ -88,6 +91,7 @@ Window {
             y: 50
             width: 180
             height: 44
+            type: "outlined"
         }
         Checkbox {
             label: "Themed checkbox"

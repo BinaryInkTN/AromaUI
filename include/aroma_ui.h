@@ -308,7 +308,19 @@ extern "C"
         aroma_graphics_load_font_for_window(window_id, font);
     }
 
+    /* Optional: use an application-owned font for framework-drawn window
+     * titlebars.  Pass NULL to restore the built-in fallback. */
+    extern void aroma_titlebar_set_font(AromaFont *font);
+    static inline void aroma_ui_set_titlebar_font(AromaFont *font)
+    {
+        aroma_titlebar_set_font(font);
+    }
+
     extern AromaWindow *aroma_ui_create_window_impl(const char *title, int width, int height);
+    extern AromaWindow *aroma_ui_create_window_with_titlebar_impl(
+        const char *title, int width, int height, bool custom_titlebar);
+    extern void aroma_ui_set_custom_titlebar_default(bool enabled);
+    extern bool aroma_ui_get_custom_titlebar_default(void);
     extern void aroma_ui_open_url_impl(const char *url);
 
 
@@ -329,7 +341,30 @@ extern "C"
         return aroma_ui_create_window_impl(title, width, height);
     }
 
+    /* Create a window with an explicit framework titlebar choice.  Passing
+     * false keeps the platform's native decorations.  Passing true uses the
+     * app-drawn titlebar even when the global default was turned off. */
+    static inline AromaWindow *aroma_ui_create_window_with_titlebar(
+        const char *title, int width, int height, bool custom_titlebar)
+    {
+        if (!g_ui_initialized)
+        {
+            LOG_ERROR("Aroma UI not initialized");
+            return NULL;
+        }
+
+        if (!title || width <= 0 || height <= 0)
+        {
+            LOG_ERROR("Invalid window parameters");
+            return NULL;
+        }
+
+        return aroma_ui_create_window_with_titlebar_impl(
+            title, width, height, custom_titlebar);
+    }
+
     extern void aroma_ui_destroy_window_impl(AromaWindow *window);
+    extern void aroma_ui_close_window_impl(AromaWindow *window);
 
 
     extern void aroma_ui_set_offscreen_mode(bool offscreen);
@@ -345,6 +380,15 @@ extern "C"
         if (!window)
             return;
         aroma_ui_destroy_window_impl(window);
+    }
+
+    /* Close a window as if the user pressed its native close button.  The
+     * application close callback runs, then the native window is destroyed. */
+    static inline void aroma_ui_close_window(AromaWindow *window)
+    {
+        if (!window)
+            return;
+        aroma_ui_close_window_impl(window);
     }
 
 

@@ -403,6 +403,97 @@ static void test_invalid_event_parameters(void) {
     tests_passed++;
 }
 
+static int shortcut_call_count = 0;
+
+static bool shortcut_consume_handler(AromaEvent* ev, void* user_data) {
+    (void)ev;
+    (void)user_data;
+    shortcut_call_count++;
+    return true;
+}
+
+static void test_keyboard_shortcuts(void) {
+    init_test_environment();
+    AromaNode* root = create_basic_tree();
+    AromaNode* child = root->child_nodes[0];
+    assert(child != NULL);
+    assert(aroma_event_subscribe(child->node_id, EVENT_TYPE_KEY_PRESS,
+                                 test_event_handler, NULL, 0));
+
+    shortcut_call_count = 0;
+    handler_call_count = 0;
+    AromaShortcutId ctrl_s = AROMA_SHORTCUT_INVALID;
+    assert(aroma_shortcut_register('s', AROMA_KEY_MOD_CTRL,
+                                   shortcut_consume_handler, NULL, &ctrl_s));
+    assert(ctrl_s != AROMA_SHORTCUT_INVALID);
+
+    /* Ctrl+N arrives as 0x0E from X11/GLPS.  Registration uses the printable
+       letter and the matcher normalizes the control code. */
+    AromaShortcutId duplicate = AROMA_SHORTCUT_INVALID;
+    assert(!aroma_shortcut_register('S', AROMA_KEY_MOD_CTRL,
+                                    shortcut_consume_handler, NULL,
+                                    &duplicate));
+    assert(duplicate == AROMA_SHORTCUT_INVALID);
+
+    AromaEvent* ev = aroma_event_create_key(EVENT_TYPE_KEY_PRESS,
+                                            child->node_id, 19,
+                                            AROMA_KEY_MOD_CTRL);
+    assert(ev != NULL);
+    assert(aroma_event_queue(ev));
+    aroma_event_process_queue();
+    assert(shortcut_call_count == 1);
+    assert(handler_call_count == 0);
+
+    /* Extra modifiers must not match a plain Ctrl shortcut. */
+    ev = aroma_event_create_key(EVENT_TYPE_KEY_PRESS, child->node_id, 19,
+                                AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT);
+    assert(ev != NULL);
+    assert(aroma_event_queue(ev));
+    aroma_event_process_queue();
+    assert(shortcut_call_count == 1);
+    assert(handler_call_count == 1);
+
+    AromaShortcutId ctrl_shift_s = AROMA_SHORTCUT_INVALID;
+    assert(aroma_shortcut_register('S',
+                                   AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT,
+                                   shortcut_consume_handler, NULL,
+                                   &ctrl_shift_s));
+
+    /* Caps Lock is presentation state, not part of the shortcut chord. */
+    ev = aroma_event_create_key(EVENT_TYPE_KEY_PRESS, child->node_id, 19,
+                                AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT |
+                                    AROMA_KEY_MOD_CAPSLOCK);
+    assert(ev != NULL);
+    assert(aroma_event_queue(ev));
+    aroma_event_process_queue();
+    assert(shortcut_call_count == 2);
+    assert(handler_call_count == 1);
+
+    assert(aroma_shortcut_unregister(ctrl_s));
+    assert(!aroma_shortcut_unregister(ctrl_s));
+
+    ev = aroma_event_create_key(EVENT_TYPE_KEY_PRESS, child->node_id, 19,
+                                AROMA_KEY_MOD_CTRL);
+    assert(ev != NULL);
+    assert(aroma_event_queue(ev));
+    aroma_event_process_queue();
+    assert(shortcut_call_count == 2);
+    assert(handler_call_count == 2);
+
+    aroma_shortcut_clear();
+    ev = aroma_event_create_key(EVENT_TYPE_KEY_PRESS, child->node_id, 19,
+                                AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT);
+    assert(ev != NULL);
+    assert(aroma_event_queue(ev));
+    aroma_event_process_queue();
+    assert(shortcut_call_count == 2);
+    assert(handler_call_count == 3);
+
+    __destroy_node(root);
+    cleanup_test_environment();
+    tests_passed++;
+}
+
 void run_event_tests(int* passed, int* failed) {
     set_minimum_log_level(DEBUG_LEVEL_CRITICAL);
     tests_passed = 0;
@@ -457,6 +548,10 @@ void run_event_tests(int* passed, int* failed) {
     LOG_PERFORMANCE(NULL);
     test_invalid_event_parameters();
     LOG_PERFORMANCE("test_invalid_event_parameters");
+
+    LOG_PERFORMANCE(NULL);
+    test_keyboard_shortcuts();
+    LOG_PERFORMANCE("test_keyboard_shortcuts");
 
     printf("\nAroma Event System: %d passed, %d failed\n\n",
            tests_passed, tests_failed);

@@ -9,6 +9,7 @@
 #include "core/aroma_timer.h"
 #include "core/aroma_time.h"
 #include "widgets/aroma_window.h"
+#include "widgets/aroma_titlebar.h"
 #include "widgets/aroma_container.h"
 #include "widgets/aroma_3d_viewer.h"
 #include "backends/aroma_abi.h"
@@ -66,6 +67,7 @@ static AromaBackCallback g_back_callback = NULL;
 static void *g_back_callback_data = NULL;
 static AromaWindowCloseCallback g_window_close_callback = NULL;
 static void *g_window_close_callback_data = NULL;
+static bool g_custom_titlebar_default = true;
 
 static void window_update_callback(size_t window_id, void *data);
 static void render_dirty_window_internal(size_t window_id, uint32_t clear_color);
@@ -310,6 +312,7 @@ void aroma_ui_shutdown_impl(void)
 
     aroma_event_system_shutdown();
     __node_system_destroy();
+    aroma_titlebar_shutdown();
 
     g_focused_node = NULL;
     g_main_window = NULL;
@@ -406,7 +409,33 @@ void aroma_ui_set_window_close_callback(AromaWindowCloseCallback callback,
     g_window_close_callback_data = user_data;
 }
 
+static bool platform_supports_custom_titlebar(void)
+{
+    AromaPlatformInterface *platform = aroma_backend_abi.get_platform_interface();
+    return platform && platform->set_window_decorated &&
+           platform->begin_window_drag && platform->set_window_minimized &&
+           platform->toggle_window_maximized;
+}
+
+void aroma_ui_set_custom_titlebar_default(bool enabled)
+{
+    g_custom_titlebar_default = enabled;
+}
+
+bool aroma_ui_get_custom_titlebar_default(void)
+{
+    return g_custom_titlebar_default;
+}
+
 AromaWindow *aroma_ui_create_window_impl(const char *title, int width, int height)
+{
+    return aroma_ui_create_window_with_titlebar_impl(
+        title, width, height, g_custom_titlebar_default);
+}
+
+AromaWindow *aroma_ui_create_window_with_titlebar_impl(const char *title,
+                                                       int width, int height,
+                                                       bool custom_titlebar)
 {
     if (g_window_count >= AROMA_MAX_WINDOWS)
     {
@@ -414,7 +443,14 @@ AromaWindow *aroma_ui_create_window_impl(const char *title, int width, int heigh
         return NULL;
     }
 
-    struct AromaNode *window = aroma_window_create(title, 0, 0, width, height);
+    bool use_custom_titlebar =
+        custom_titlebar && platform_supports_custom_titlebar();
+    int outer_height =
+        height + (use_custom_titlebar ? AROMA_TITLEBAR_HEIGHT : 0);
+
+    struct AromaNode *window =
+        aroma_window_create_ex(title, 0, 0, width, outer_height,
+                               use_custom_titlebar);
     if (!window)
     {
         LOG_ERROR("Failed to create window");
@@ -424,6 +460,9 @@ AromaWindow *aroma_ui_create_window_impl(const char *title, int width, int heigh
     int idx = g_window_count;
     struct AromaWindow *window_data = (struct AromaWindow *)window->node_widget_ptr;
 
+    /* The public AromaWindow handle is the root node; the widget payload is
+     * reached through root_node->node_widget_ptr.  Keep that convention so
+     * every window-control API continues to match handles. */
     g_windows[idx].window = (AromaWindow *)window;
     g_windows[idx].root_node = window;
     g_windows[idx].window_id = window_data ? window_data->window_id : 0;
@@ -431,7 +470,7 @@ AromaWindow *aroma_ui_create_window_impl(const char *title, int width, int heigh
     g_windows[idx].window_x = 0;
     g_windows[idx].window_y = 0;
     g_windows[idx].window_width = width;
-    g_windows[idx].window_height = height;
+    g_windows[idx].window_height = outer_height;
 
     g_window_drawlists[idx] = aroma_drawlist_create();
     if (!g_window_drawlists[idx])
@@ -462,7 +501,37 @@ AromaWindow *aroma_ui_create_window_impl(const char *title, int width, int heigh
         platform->set_window_update_callback(window_update_callback, NULL);
     }
 
-    LOG_INFO("Window %d created: title='%s', size=%dx%d", idx, title, width, height);
+    if (use_custom_titlebar && window_data)
+    {
+        window_data->content_inset_top = AROMA_TITLEBAR_HEIGHT;
+        window->content_inset_top = AROMA_TITLEBAR_HEIGHT;
+        AromaNode *titlebar =
+            aroma_titlebar_create(window, window_data, width);
+        if (!titlebar)
+        {
+            LOG_ERROR("Failed to create custom titlebar; using native chrome");
+            window_data->custom_titlebar = false;
+            window_data->content_inset_top = 0;
+            window->content_inset_top = 0;
+            if (platform && platform->set_window_decorated)
+                platform->set_window_decorated(window_data->window_id, true);
+        }
+        else
+        {
+            window_data->custom_titlebar = true;
+            window_data->titlebar_node = titlebar;
+            /* Correct the titlebar rect to outer y=0 BEFORE the layout pass
+             * so AROMA_LAYOUT_NONE does not add content_inset_top to it. */
+            aroma_titlebar_update(titlebar, width);
+            aroma_node_update_layout(window, 0, 0, width, outer_height);
+            /* Re-correct after layout in case layout moved it again. */
+            aroma_titlebar_update(titlebar, width);
+        }
+    }
+
+    LOG_INFO("Window %d created: title='%s', content=%dx%d, outer=%dx%d%s",
+             idx, title, width, height, width, outer_height,
+             use_custom_titlebar ? " (custom titlebar)" : "");
 
     aroma_node_invalidate(window);
 
@@ -537,16 +606,25 @@ static void destroy_window_at(int index, bool destroy_native)
         {
             if (g_windows[i].window_id > 0)
                 g_windows[i].window_id--;
-            if (g_windows[i].window &&
-                g_windows[i].window->window_id > 0)
-                g_windows[i].window->window_id--;
+            AromaNode *remaining_root = g_windows[i].root_node;
+            AromaWindow *remaining_window =
+                remaining_root && remaining_root->node_widget_ptr
+                    ? (AromaWindow *)remaining_root->node_widget_ptr
+                    : NULL;
+            if (remaining_window && remaining_window->window_id > 0)
+                remaining_window->window_id--;
         }
     }
 
     if (was_main)
     {
         g_main_window = (g_window_count > 0) ? g_windows[0].root_node : NULL;
-        g_running = false;
+        /* Only halt the event loop when the last window is gone.  When the
+         * main window is swapped out (a new window was created before this
+         * one was destroyed), there are still active windows and the loop
+         * must keep running with the new main window. */
+        if (g_window_count == 0)
+            g_running = false;
     }
 
     if (focused_in_window)
@@ -600,6 +678,24 @@ void aroma_ui_handle_native_window_close(size_t window_id)
      * (previews, inspectors, ...) only remove themselves. */
     if (was_main)
         g_running = false;
+}
+
+void aroma_ui_close_window_impl(AromaWindow *window)
+{
+    if (!window)
+        return;
+
+    for (int i = 0; i < g_window_count; ++i)
+    {
+        if (g_windows[i].window != window)
+            continue;
+
+        if (g_window_close_callback)
+            g_window_close_callback(window, g_window_close_callback_data);
+
+        destroy_window_at(i, true);
+        return;
+    }
 }
 
 AromaDrawList *aroma_ui_begin_frame(size_t window_id)
@@ -873,6 +969,19 @@ static void render_dirty_window_internal(size_t window_id, uint32_t clear_color)
             continue;
         }
 
+        const AromaTheme *theme_override = NULL;
+        for (AromaNode *ancestor = n; ancestor; ancestor = ancestor->parent_node)
+        {
+            if (ancestor->theme_override)
+            {
+                theme_override = ancestor->theme_override;
+                break;
+            }
+        }
+        const AromaTheme *active_theme = theme_override ? theme_override : &theme;
+        if (theme_override)
+            aroma_theme_set_global(theme_override);
+
         bool is_immediate_draw = frame_list && (tasks[i].draw_cb == immediate_draw_cb);
 
         if (is_immediate_draw)
@@ -904,7 +1013,7 @@ static void render_dirty_window_internal(size_t window_id, uint32_t clear_color)
                 if (rect)
                 {
                     uint8_t r, g, b;
-                    aroma_color_extract_rgb(theme.colors.background, &r, &g, &b);
+                    aroma_color_extract_rgb(active_theme->colors.background, &r, &g, &b);
                     float alpha_f = 1.0f - effective_opacity;
                     if (alpha_f < 0.0f)
                         alpha_f = 0.0f;
@@ -920,6 +1029,9 @@ static void render_dirty_window_internal(size_t window_id, uint32_t clear_color)
             }
         }
 #endif
+
+        if (theme_override)
+            aroma_theme_set_global(&theme);
     }
 }
 
@@ -1012,7 +1124,8 @@ static void collect_draw_tasks(struct AromaNode *node, AromaDrawTask *tasks,
     append_draw_task(node, tasks, task_count, max_tasks);
 
 
-    if (aroma_container_is_scrollable(node))
+    if (aroma_container_is_scrollable(node) ||
+        aroma_container_clips_children(node))
     {
         return;
     }
@@ -1069,6 +1182,17 @@ static void window_update_callback(size_t window_id, void *data)
     if (g_windows[win_idx].root_node)
     {
         aroma_node_update_layout(g_windows[win_idx].root_node, 0, 0, width, height);
+
+        AromaNode *root = g_windows[win_idx].root_node;
+        AromaWindow *window_data =
+            root && root->node_widget_ptr
+                ? (AromaWindow *)root->node_widget_ptr
+                : NULL;
+        if (window_data && window_data->custom_titlebar &&
+            window_data->titlebar_node)
+        {
+            aroma_titlebar_update(window_data->titlebar_node, width);
+        }
     }
     else
     {

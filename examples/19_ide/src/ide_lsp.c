@@ -10,9 +10,6 @@
 
 static bool c_is_ident_char(char c);
 
-                                                                             
-                                                                          
-                                                                            
 static const char *find_in_range(const char *begin, const char *end,
                                  const char *needle, size_t needle_len)
 {
@@ -42,8 +39,6 @@ static uint64_t hash_bytes(uint64_t h, const char *data)
     return h;
 }
 
-                                                                           
-                                                                         
 typedef struct PathCacheEntry
 {
     char path[1024];
@@ -164,29 +159,6 @@ static bool word_at(const char *text, int line, int column, char *out, size_t ou
     return word_length > 0;
 }
 
-static int word_start_column(const char *text, int line, int column)
-{
-    int length = 0;
-    const char *p = line_pointer(text, line, &length);
-    if (!p)
-        return 1;
-    int pos = column - 1;
-    if (pos < 0)
-        pos = 0;
-    if (pos > length)
-        pos = length;
-    if (pos == length || !is_word_char(p[pos]))
-    {
-        if (pos > 0 && is_word_char(p[pos - 1]))
-            pos--;
-        else
-            return column;
-    }
-    while (pos > 0 && is_word_char(p[pos - 1]))
-        pos--;
-    return pos + 1;
-}
-
 static int find_token_column(const char *line, const char *token, int start)
 {
     if (!line || !token || !token[0])
@@ -213,21 +185,6 @@ static void add_diagnostic(IdeFile *file, int line, int column, int end_column,
     snprintf(diag->message, sizeof(diag->message), "%s", message ? message : "");
     snprintf(diag->source, sizeof(diag->source), "%s", source ? source : "aroma-lsp");
     snprintf(diag->code, sizeof(diag->code), "%s", code ? code : "");
-}
-
-static int count_occurrences(const char *text, const char *needle)
-{
-    if (!text || !needle || !needle[0])
-        return 0;
-    int count = 0;
-    size_t length = strlen(needle);
-    const char *p = text;
-    while ((p = strstr(p, needle)) != NULL)
-    {
-        count++;
-        p += length;
-    }
-    return count;
 }
 
 static void scan_common_diagnostics(IdeFile *file)
@@ -392,8 +349,6 @@ static void lsp_scan_file(int file_index)
                            braces > 0 ? "Unclosed Aroma block: add a closing brace."
                                       : "Unexpected closing brace in Aroma markup.",
                            "aroma-incense", "brace-balance");
-        /* A Window root is optional: files without one are components /
-         * fragments and the designer sizes its canvas to fit the content. */
 
         char seen_ids[24][64];
         int seen_count = 0;
@@ -702,8 +657,6 @@ typedef struct DiagCache
 
 static DiagCache s_diag_cache[IDE_MAX_FILES];
 
-                                                                           
-                                                                               
 void ide_lsp_refresh_diagnostics(int file_index)
 {
     if (file_index < 0 || file_index >= ide_file_count)
@@ -894,9 +847,6 @@ static const CompletionSpec k_aroma_completions[] = {
     {"id", "Widget lookup id", "id", AROMA_CODE_COMPLETION_PROPERTY},
 };
 
-/* Every C language keyword, standard type, macro and library function used
-   by the IDE.  The completion widget only owns presentation and filtering;
-   the language surface is defined here. */
 #define C_KW(name, detail) \
     { name, detail, name, AROMA_CODE_COMPLETION_KEYWORD, detail }
 #define C_TYPE(name, detail) \
@@ -909,7 +859,6 @@ static const CompletionSpec k_aroma_completions[] = {
     { name, detail, insert, AROMA_CODE_COMPLETION_SNIPPET, detail }
 
 static const CompletionSpec k_c_completions[] = {
-    /* C89/C90 keywords. */
     C_KW("auto", "Storage class - automatic storage duration"),
     C_KW("break", "Jump statement - leave the innermost loop or switch"),
     C_KW("case", "Label - starts a switch case"),
@@ -943,13 +892,11 @@ static const CompletionSpec k_c_completions[] = {
     C_KW("volatile", "Type qualifier - observable side effects"),
     C_KW("while", "Iteration statement - condition loop"),
 
-    /* C99. */
     C_KW("_Bool", "C99 fundamental type - boolean"),
     C_KW("_Complex", "C99 type specifier - complex floating point"),
     C_KW("_Imaginary", "C99 type specifier - imaginary floating point"),
     C_KW("restrict", "C99 type qualifier - unaliased pointer"),
 
-    /* C11. */
     C_KW("_Alignas", "C11 alignment specifier"),
     C_KW("_Alignof", "C11 operator - alignment requirement"),
     C_KW("_Atomic", "C11 type qualifier/specifier - atomic object"),
@@ -958,7 +905,6 @@ static const CompletionSpec k_c_completions[] = {
     C_KW("_Static_assert", "C11 compile-time assertion"),
     C_KW("_Thread_local", "C11 storage class - thread-local duration"),
 
-    /* C23. */
     C_KW("_BitInt", "C23 type specifier - arbitrary-width integer"),
     C_KW("_Countof", "C23 operator - number of elements in an array"),
     C_KW("_Decimal32", "C23 decimal floating-point type"),
@@ -976,7 +922,6 @@ static const CompletionSpec k_c_completions[] = {
     C_KW("typeof", "C23/GNU operator - type of an expression"),
     C_KW("typeof_unqual", "C23 operator - unqualified type of an expression"),
 
-    /* Common GNU/Clang extensions accepted by the IDE. */
     C_KW("asm", "GNU extension - inline assembly"),
     C_KW("__asm__", "GNU extension - inline assembly"),
     C_KW("__attribute__", "GNU extension - declaration attributes"),
@@ -987,7 +932,6 @@ static const CompletionSpec k_c_completions[] = {
     C_KW("__thread", "GNU extension - thread-local storage"),
     C_KW("__typeof__", "GNU extension - type of an expression"),
 
-    /* Useful language snippets. */
     C_SNIP("if", "if (condition) {\n    \n}", "Statement - conditional branch"),
     C_SNIP("for", "for (int i = 0; i < count; i++) {\n    \n}",
            "Statement - counted loop"),
@@ -1020,7 +964,6 @@ static const CompletionSpec k_c_completions[] = {
     C_SNIP("asm", "asm(\"instruction\")", "GNU inline assembly"),
     C_SNIP("__asm__", "__asm__(\"instruction\")", "GNU inline assembly"),
 
-    /* Standard typedefs and library types. */
     C_TYPE("size_t", "stddef.h - object size type"),
     C_TYPE("ssize_t", "POSIX - signed size type"),
     C_TYPE("ptrdiff_t", "stddef.h - pointer difference type"),
@@ -1070,7 +1013,6 @@ static const CompletionSpec k_c_completions[] = {
     C_TYPE("_Float64x", "Clang/GNU - extended 64-bit floating point"),
     C_TYPE("_Float128x", "Clang/GNU - extended 128-bit floating point"),
 
-    /* Atomic and concurrency types. */
     C_TYPE("atomic_bool", "stdatomic.h - atomic boolean"),
     C_TYPE("atomic_char", "stdatomic.h - atomic char"),
     C_TYPE("atomic_schar", "stdatomic.h - atomic signed char"),
@@ -1097,7 +1039,6 @@ static const CompletionSpec k_c_completions[] = {
     C_TYPE("once_flag", "threads.h - one-time initialization flag"),
     C_TYPE("thrd_start_t", "threads.h - thread entry function type"),
 
-    /* I/O, time, locale and setjmp types. */
     C_TYPE("FILE", "stdio.h - stream handle"),
     C_TYPE("fpos_t", "stdio.h - file position"),
     C_TYPE("clock_t", "time.h - processor clock ticks"),
@@ -1118,7 +1059,6 @@ static const CompletionSpec k_c_completions[] = {
     C_TYPE("fexcept_t", "fenv.h - floating-point exception flags"),
     C_TYPE("lconv", "locale.h - numeric and monetary formatting"),
 
-    /* AromaUI project types. */
     C_TYPE("AromaNode", "AromaUI - scene graph node"),
     C_TYPE("AromaWindow", "AromaUI - native window handle"),
     C_TYPE("AromaFont", "AromaUI - font handle"),
@@ -1136,7 +1076,6 @@ static const CompletionSpec k_c_completions[] = {
     C_TYPE("IncenseCallbackKind", "AromaUI - markup callback category"),
     C_TYPE("IdeFile", "IDE - workspace file record"),
 
-    /* Standard macros and constants. */
     C_MACRO("NULL", "stddef.h - null pointer constant"),
     C_MACRO("EOF", "stdio.h - end-of-file result"),
     C_MACRO("BUFSIZ", "stdio.h - default stream buffer size"),
@@ -1335,7 +1274,6 @@ static const CompletionSpec k_c_completions[] = {
     C_MACRO("__STDC_IEC_559__", "predefined - IEC 60559 floating point"),
     C_MACRO("__STDC_IEC_60559_BFP__", "C23 - IEC 60559 binary floating point"),
 
-    /* stdio.h. */
     C_FN("remove", "int remove(const char *filename)", "Deletes a file."),
     C_FN("rename", "int rename(const char *old, const char *new_name)", "Renames a file."),
     C_FN("tmpfile", "FILE *tmpfile(void)", "Creates a temporary stream."),
@@ -1398,7 +1336,6 @@ static const CompletionSpec k_c_completions[] = {
     C_FN("ferror", "int ferror(FILE *stream)", "Tests the stream error indicator."),
     C_FN("perror", "void perror(const char *s)", "Prints a system error message."),
 
-    /* stdlib.h. */
     C_FN("atof", "double atof(const char *s)", "Converts a string to double."),
     C_FN("atoi", "int atoi(const char *s)", "Converts a string to int."),
     C_FN("atol", "long atol(const char *s)", "Converts a string to long."),
@@ -1452,7 +1389,6 @@ static const CompletionSpec k_c_completions[] = {
     C_FN("wcstombs", "size_t wcstombs(char *dst, const wchar_t *src, size_t n)",
           "Converts a wide string to multibyte."),
 
-    /* string.h. */
     C_FN("memcpy", "void *memcpy(void *dst, const void *src, size_t n)", "Copies bytes."),
     C_FN("memmove", "void *memmove(void *dst, const void *src, size_t n)",
           "Copies bytes with overlap support."),
@@ -1495,7 +1431,6 @@ static const CompletionSpec k_c_completions[] = {
     C_FN("strncasecmp", "int strncasecmp(const char *a, const char *b, size_t n)",
           "POSIX - case-insensitive bounded comparison."),
 
-    /* ctype.h. */
     C_FN("isalnum", "int isalnum(int c)", "Tests for an alphanumeric character."),
     C_FN("isalpha", "int isalpha(int c)", "Tests for an alphabetic character."),
     C_FN("isblank", "int isblank(int c)", "Tests for a blank character."),
@@ -1511,7 +1446,6 @@ static const CompletionSpec k_c_completions[] = {
     C_FN("tolower", "int tolower(int c)", "Converts to lowercase."),
     C_FN("toupper", "int toupper(int c)", "Converts to uppercase."),
 
-    /* math.h. */
     C_FN("acos", "double acos(double x)", "Arc cosine."),
     C_FN("asin", "double asin(double x)", "Arc sine."),
     C_FN("atan", "double atan(double x)", "Arc tangent."),
@@ -1582,7 +1516,6 @@ static const CompletionSpec k_c_completions[] = {
     C_FN("islessgreater", "int islessgreater(x, y)", "Tests x < y or x > y."),
     C_FN("isunordered", "int isunordered(x, y)", "Tests whether either value is NaN."),
 
-    /* time.h. */
     C_FN("clock", "clock_t clock(void)", "Processor time used by the process."),
     C_FN("difftime", "double difftime(time_t end, time_t begin)", "Difference between times."),
     C_FN("mktime", "time_t mktime(struct tm *timeptr)", "Converts local time to time_t."),
@@ -1599,20 +1532,17 @@ static const CompletionSpec k_c_completions[] = {
     C_FN("timespec_getres", "int timespec_getres(struct timespec *ts, int base)",
           "Reads the resolution of a time base."),
 
-    /* signal.h and setjmp.h. */
     C_FN("signal", "void (*signal(int sig, void (*handler)(int)))(int)",
           "Installs a signal handler."),
     C_FN("raise", "int raise(int sig)", "Sends a signal to the current process."),
     C_FN("setjmp", "int setjmp(jmp_buf env)", "Saves the current execution context."),
     C_FN("longjmp", "void longjmp(jmp_buf env, int value)", "Restores a saved context."),
 
-    /* stdarg.h. */
     C_FN("va_start", "void va_start(va_list ap, last)", "Starts variadic argument access."),
     C_FN("va_arg", "type va_arg(va_list ap, type)", "Reads the next variadic argument."),
     C_FN("va_end", "void va_end(va_list ap)", "Ends variadic argument access."),
     C_FN("va_copy", "void va_copy(va_list dst, va_list src)", "Copies a variadic argument list."),
 
-    /* wchar.h and wctype.h. */
     C_FN("wprintf", "int wprintf(const wchar_t *format, ...)", "Writes wide formatted output."),
     C_FN("fwprintf", "int fwprintf(FILE *stream, const wchar_t *format, ...)",
           "Writes wide formatted output to a stream."),
@@ -1676,7 +1606,6 @@ static const CompletionSpec k_c_completions[] = {
     C_FN("wctype", "wctype_t wctype(const char *name)", "Looks up a wide character class."),
     C_FN("iswctype", "int iswctype(wint_t c, wctype_t desc)", "Tests a wide character class."),
 
-    /* uchar.h. */
     C_FN("mbrtoc16", "size_t mbrtoc16(char16_t *pc16, const char *s, size_t n, mbstate_t *ps)",
           "Converts multibyte to UTF-16."),
     C_FN("c16rtomb", "size_t c16rtomb(char *s, char16_t c16, mbstate_t *ps)",
@@ -1686,7 +1615,6 @@ static const CompletionSpec k_c_completions[] = {
     C_FN("c32rtomb", "size_t c32rtomb(char *s, char32_t c32, mbstate_t *ps)",
           "Converts UTF-32 to multibyte."),
 
-    /* stdatomic.h operations. */
     C_FN("atomic_init", "void atomic_init(atomic *obj, value)", "Initializes an atomic object."),
     C_FN("atomic_store", "void atomic_store(atomic *obj, value)",
           "Stores a value with sequential consistency."),
@@ -1718,7 +1646,6 @@ static const CompletionSpec k_c_completions[] = {
           "Sets an atomic flag and returns its previous value."),
     C_FN("atomic_flag_clear", "void atomic_flag_clear(atomic_flag *flag)", "Clears an atomic flag."),
 
-    /* threads.h. */
     C_FN("thrd_create", "int thrd_create(thrd_t *thr, thrd_start_t func, void *arg)",
           "Creates a thread."),
     C_FN("thrd_equal", "int thrd_equal(thrd_t a, thrd_t b)", "Tests whether two handles are equal."),
@@ -1752,7 +1679,6 @@ static const CompletionSpec k_c_completions[] = {
     C_FN("call_once", "void call_once(once_flag *flag, void (*func)(void))",
           "Runs a function exactly once."),
 
-    /* complex.h arithmetic. */
     C_FN("creal", "double creal(double complex z)", "Real part of a complex value."),
     C_FN("cimag", "double cimag(double complex z)", "Imaginary part of a complex value."),
     C_FN("carg", "double carg(double complex z)", "Phase angle of a complex value."),
@@ -1770,7 +1696,6 @@ static const CompletionSpec k_c_completions[] = {
     C_FN("ctanh", "double complex ctanh(double complex z)", "Complex hyperbolic tangent."),
     C_FN("cproj", "double complex cproj(double complex z)", "Projects onto the Riemann sphere."),
 
-    /* fenv.h. */
     C_FN("feclearexcept", "int feclearexcept(int excepts)", "Clears floating-point exceptions."),
     C_FN("fegetexceptflag", "int fegetexceptflag(fexcept_t *flagp, int excepts)",
           "Saves exception flags."),
@@ -1785,7 +1710,6 @@ static const CompletionSpec k_c_completions[] = {
     C_FN("fesetenv", "int fesetenv(const fenv_t *envp)", "Restores the floating-point environment."),
     C_FN("feupdateenv", "int feupdateenv(const fenv_t *envp)", "Restores and re-raises exceptions."),
 
-    /* stdbit.h (C23). */
     C_FN("stdc_leading_zeros", "unsigned int stdc_leading_zeros(type value)",
           "Counts leading zero bits."),
     C_FN("stdc_trailing_zeros", "unsigned int stdc_trailing_zeros(type value)",
@@ -1803,12 +1727,10 @@ static const CompletionSpec k_c_completions[] = {
     C_FN("stdc_bit_rotate_right", "type stdc_bit_rotate_right(type value, unsigned int shift)",
           "Rotates bits right."),
 
-    /* stdckdint.h (C23). */
     C_FN("ckd_add", "bool ckd_add(type *result, type a, type b)", "Checked addition."),
     C_FN("ckd_sub", "bool ckd_sub(type *result, type a, type b)", "Checked subtraction."),
     C_FN("ckd_mul", "bool ckd_mul(type *result, type a, type b)", "Checked multiplication."),
 
-    /* AromaUI API used by IDE projects. */
     C_FN("aroma_ui_init", "void aroma_ui_init(void)", "Initializes the AromaUI runtime."),
     C_FN("aroma_ui_create_window", "AromaWindow *aroma_ui_create_window(const char *title, int width, int height)",
           "Creates a native window."),
@@ -1924,12 +1846,6 @@ static bool c_is_ident_char(char c)
 static bool c_is_c_like_language(AromaCodeLanguage language)
 {
     return language == AROMA_CODE_LANGUAGE_C || language == AROMA_CODE_LANGUAGE_CPP;
-}
-
-static bool c_word_equal(const char *text, int length, const char *word)
-{
-    return text && word && (int)strlen(word) == length &&
-           strncmp(text, word, (size_t)length) == 0;
 }
 
 static int c_copy_word(char *out, size_t out_size, const char *text, int length)
@@ -2100,8 +2016,6 @@ static int append_c_headers(AromaCodeCompletion *out, int count, int max,
             count = c_append_completion(out, count, max, name, detail, insert,
                                         AROMA_CODE_COMPLETION_MODULE);
         }
-        /* Also expose the project-relative path so includes such as
-           `#include "ui/main.h"` can be completed from the start. */
         if (path && path[0] && strcmp(path, name) != 0 &&
             strlen(path) < sizeof(out[0].label) &&
             !c_completion_exists(out, count, path))
@@ -2691,8 +2605,6 @@ static bool c_decl_matches_type(const char *after_keyword, const char *type,
                  strncmp(tag, type, (size_t)tag_length) == 0;
     if (!match)
     {
-        /* `typedef struct { ... } Alias;` and `typedef struct Tag { ... } Alias;`
-           expose the fields through the typedef alias as well as the tag. */
         const char *tail = close;
         while (*tail && *tail != ';')
         {
@@ -3011,7 +2923,6 @@ int ide_lsp_complete(int file_index, int line, int column,
             count = append_c_member_completions(out, count, max, receiver);
             if (count > 0)
                 return count;
-            /* After foo-> or foo., C keywords are not useful. */
             return 0;
         }
         if (receiver[0])
@@ -3128,6 +3039,7 @@ static const HoverEntry k_hover_entries[] = {
     {"environment", "environment:\n  KEY: value\n\nEnvironment variables passed to the container."},
     {"volume", "volumes:\n  - ./src:/app/src\n\nBind mounts or named volumes attached to the service."},
     {"Window", "Window { width height title }\n\nIncense root node. Optional: a file without a Window is treated as a component and the designer canvas fits its content."},
+    {"Theme", "Theme { base primary background surface text_primary ... }\n\nOptional child of Window. Declares the app's own theme so it is applied when the app loads and is kept in the designer preview regardless of the IDE theme. base: light, dark, high_contrast, high_contrast_dark or material_black."},
     {"Container", "Container { x y width height }\n\nPositioned layout container. Add layout: flex for automatic child placement."},
     {"Card", "Card { type color border_color corner_radius }\n\nSurface primitive used for panels, cards and dividers."},
     {"Canvas", "Canvas { x y width height }\n\nCustom drawing surface backed by an AromaCanvas op list."},
@@ -3262,7 +3174,6 @@ static bool line_declares_word(const char *line, const char *word, int *column,
         }
     }
 
-                                                                       
     if (*p == '[' && strstr(p, word))
     {
         const char *found = strstr(p, word);
@@ -3324,7 +3235,6 @@ static bool find_declaration(const char *word, int prefer_file,
             if (pass == 1 && file_index == prefer_file)
                 continue;
             const char *text = file_text(file_index);
-                                                                              
             if (!strstr(text, word))
                 continue;
             size_t word_len = strlen(word);
@@ -3448,7 +3358,6 @@ bool ide_lsp_definition(int file_index, int line, int column,
     if (find_declaration(word, file_index, target_file, target_line, target_column))
         return true;
 
-                                                                   
     if (strcmp(word, "useState") == 0 || strcmp(word, "useEffect") == 0 ||
         strcmp(word, "useMemo") == 0 || strcmp(word, "useRef") == 0)
     {

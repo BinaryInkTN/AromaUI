@@ -2,6 +2,10 @@ Window {
     width: 360
     height: 760
     title: "Buttons"
+    Theme {
+        base: material_pink
+        primary: #FF0000
+    }
     Label {
         text: "Trip to Kyoto"
         x: 16
@@ -70,12 +74,13 @@ Window {
         style: "large"
     }
     Container {
-        x: 16
-        y: 424
+        x: 17
+        y: 425
         width: 328
         height: 56
         layout: flex
         direction: row
+        gap: 20
         IconButton {
             icon: "AROMA_ICON_CALL"
             x: 0
@@ -122,6 +127,7 @@ Window {
         height: 40
         layout: flex
         direction: row
+        gap: 20
         Chip {
             label: "Travel"
             x: 0
@@ -139,11 +145,12 @@ Window {
     }
     Container {
         x: 16
-        y: 582
+        y: 597
         width: 328
         height: 40
         layout: flex
         direction: row
+        gap: 20
         Chip {
             label: "Add tag"
             x: 0
@@ -162,7 +169,7 @@ Window {
         id: "status"
         text: "Choose an action"
         x: 16
-        y: 650
+        y: 664
         style: "medium"
     }
 }

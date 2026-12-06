@@ -1,0 +1,142 @@
+make[3]: warning: -j12 forced in submake: resetting jobserver mode.
+src/libavformat/rawdec.c:106:12: warning: ‘raw_data_read_header’ defined but not used [-Wunused-function]
+  106 | static int raw_data_read_header(AVFormatContext *s)
+      |            ^~~~~~~~~~~~~~~~~~~~
+src/libavformat/vorbiscomment.c: In function ‘ff_vorbiscomment_write’:
+src/libavformat/vorbiscomment.c:103:63: warning: ‘%03d’ directive output may be truncated writing between 3 and 10 bytes into a region of size 4 [-Wformat-truncation=]
+  103 |             snprintf(chapter_number, sizeof(chapter_number), "%03d", i);
+      |                                                               ^~~~
+src/libavformat/vorbiscomment.c:103:62: note: directive argument in the range [0, 2147483647]
+  103 |             snprintf(chapter_number, sizeof(chapter_number), "%03d", i);
+      |                                                              ^~~~~~
+In file included from /usr/include/stdio.h:974,
+                 from src/libavformat/avio.h:30,
+                 from src/libavformat/vorbiscomment.c:22:
+In function ‘snprintf’,
+    inlined from ‘ff_vorbiscomment_write’ at src/libavformat/vorbiscomment.c:103:13:
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:68:10: note: ‘__builtin___snprintf_chk’ output between 4 and 11 bytes into a destination of size 4
+   68 |   return __builtin___snprintf_chk (__s, __n, __USE_FORTIFY_LEVEL - 1,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   69 |                                    __glibc_objsize (__s), __fmt,
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   70 |                                    __va_arg_pack ());
+      |                                    ~~~~~~~~~~~~~~~~~
+src/libavformat/vorbiscomment.c: In function ‘ff_vorbiscomment_write’:
+src/libavformat/vorbiscomment.c:104:69: warning: ‘%02d’ directive output may be truncated writing between 2 and 3 bytes into a region of size between 1 and 7 [-Wformat-truncation=]
+  104 |             snprintf(chapter_time, sizeof(chapter_time), "%02d:%02d:%02d.%03d", h, m, s, ms);
+      |                                                                     ^~~~
+src/libavformat/vorbiscomment.c:104:58: note: directive argument in the range [-59, 59]
+  104 |             snprintf(chapter_time, sizeof(chapter_time), "%02d:%02d:%02d.%03d", h, m, s, ms);
+      |                                                          ^~~~~~~~~~~~~~~~~~~~~
+src/libavformat/vorbiscomment.c:104:58: note: directive argument in the range [-999, 999]
+In function ‘snprintf’,
+    inlined from ‘ff_vorbiscomment_write’ at src/libavformat/vorbiscomment.c:104:13:
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:68:10: note: ‘__builtin___snprintf_chk’ output between 13 and 21 bytes into a destination of size 13
+   68 |   return __builtin___snprintf_chk (__s, __n, __USE_FORTIFY_LEVEL - 1,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   69 |                                    __glibc_objsize (__s), __fmt,
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   70 |                                    __va_arg_pack ());
+      |                                    ~~~~~~~~~~~~~~~~~
+In file included from src/libavcodec/ac3dec_float.c:34:
+src/libavcodec/ac3dec.h:269:12: warning: ‘ff_eac3_parse_header’ used but never defined
+  269 | static int ff_eac3_parse_header(AC3DecodeContext *s, const struct AC3HeaderInfo *hdr);
+      |            ^~~~~~~~~~~~~~~~~~~~
+src/libavcodec/ac3dec.h:275:13: warning: ‘ff_eac3_decode_transform_coeffs_aht_ch’ used but never defined
+  275 | static void ff_eac3_decode_transform_coeffs_aht_ch(AC3DecodeContext *s, int ch);
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+src/libavcodec/ac3dec.h:282:13: warning: ‘ff_eac3_apply_spectral_extension’ used but never defined
+  282 | static void ff_eac3_apply_spectral_extension(AC3DecodeContext *s);
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from src/libavcodec/aacsbr.c:383:
+src/libavcodec/aacsbr_template.c: In function ‘read_sbr_grid’:
+src/libavcodec/aacsbr_template.c:729:57: warning: writing 1 byte into a region of size 0 [-Wstringop-overflow=]
+  729 |             ch_data->t_env[ch_data->bs_num_env - 1 - i] =
+      |             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+  730 |                 ch_data->t_env[ch_data->bs_num_env - i] - 2 * get_bits(gb, 2) - 2;
+      |                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from src/libavcodec/aacsbr.c:31:
+src/libavcodec/sbr.h:106:24: note: at offset [2147483649, 4294967295] into destination object ‘t_env’ of size 9
+  106 |     uint8_t            t_env[9];
+      |                        ^~~~~
+src/libavcodec/aacsbr_template.c:729:57: warning: writing 1 byte into a region of size 0 [-Wstringop-overflow=]
+  729 |             ch_data->t_env[ch_data->bs_num_env - 1 - i] =
+      |             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+  730 |                 ch_data->t_env[ch_data->bs_num_env - i] - 2 * get_bits(gb, 2) - 2;
+      |                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+src/libavcodec/sbr.h:106:24: note: at offset [2147483649, 4294967294] into destination object ‘t_env’ of size 9
+  106 |     uint8_t            t_env[9];
+      |                        ^~~~~
+src/libavcodec/aacsbr_template.c:729:57: warning: writing 1 byte into a region of size 0 [-Wstringop-overflow=]
+  729 |             ch_data->t_env[ch_data->bs_num_env - 1 - i] =
+      |             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+  730 |                 ch_data->t_env[ch_data->bs_num_env - i] - 2 * get_bits(gb, 2) - 2;
+      |                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+src/libavcodec/sbr.h:106:24: note: at offset [2147483649, 4294967293] into destination object ‘t_env’ of size 9
+  106 |     uint8_t            t_env[9];
+      |                        ^~~~~
+src/libavcodec/aacsbr_template.c:729:57: warning: writing 1 byte into a region of size 0 [-Wstringop-overflow=]
+  729 |             ch_data->t_env[ch_data->bs_num_env - 1 - i] =
+      |             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+  730 |                 ch_data->t_env[ch_data->bs_num_env - i] - 2 * get_bits(gb, 2) - 2;
+      |                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+src/libavcodec/sbr.h:106:24: note: at offset [2147483649, 4294967292] into destination object ‘t_env’ of size 9
+  106 |     uint8_t            t_env[9];
+      |                        ^~~~~
+src/libavcodec/h263dec.c: In function ‘ff_h263_decode_frame’:
+src/libavcodec/h263dec.c:602:1: warning: label ‘frame_end’ defined but not used [-Wunused-label]
+  602 | frame_end:
+      | ^~~~~~~~~
+src/libavcodec/pcm.c:96:12: warning: ‘pcm_encode_frame’ defined but not used [-Wunused-function]
+   96 | static int pcm_encode_frame(AVCodecContext *avctx, AVPacket *avpkt,
+      |            ^~~~~~~~~~~~~~~~
+src/libavcodec/pcm.c:41:20: warning: ‘pcm_encode_init’ defined but not used [-Wunused-function]
+   41 | static av_cold int pcm_encode_init(AVCodecContext *avctx)
+      |                    ^~~~~~~~~~~~~~~
+In function ‘add_level’,
+    inlined from ‘add_level’ at src/libavcodec/vlc.c:457:17,
+    inlined from ‘add_level’ at src/libavcodec/vlc.c:457:17,
+    inlined from ‘add_level’ at src/libavcodec/vlc.c:457:17,
+    inlined from ‘vlc_multi_gen’ at src/libavcodec/vlc.c:508:5,
+    inlined from ‘ff_vlc_init_multi_from_lengths’ at src/libavcodec/vlc.c:564:11:
+src/libavcodec/vlc.c:443:36: warning: array subscript 3 is above array bounds of ‘uint16_t[3]’ {aka ‘short unsigned int[3]’} [-Warray-bounds=]
+  443 |             if (is16bit) info.val16[curlevel] = sym;
+      |                          ~~~~~~~~~~^~~~~~~~~~
+In file included from src/libavcodec/vlc.c:39:
+src/libavcodec/vlc.h: In function ‘ff_vlc_init_multi_from_lengths’:
+src/libavcodec/vlc.h:59:18: note: while referencing ‘val16’
+   59 |         uint16_t val16[VLC_MULTI_MAX_SYMBOLS / 2];
+      |                  ^~~~~
+In function ‘add_level’,
+    inlined from ‘add_level’ at src/libavcodec/vlc.c:457:17,
+    inlined from ‘add_level’ at src/libavcodec/vlc.c:457:17,
+    inlined from ‘add_level’ at src/libavcodec/vlc.c:457:17,
+    inlined from ‘add_level’ at src/libavcodec/vlc.c:457:17,
+    inlined from ‘vlc_multi_gen’ at src/libavcodec/vlc.c:508:5,
+    inlined from ‘ff_vlc_init_multi_from_lengths’ at src/libavcodec/vlc.c:564:11:
+src/libavcodec/vlc.c:443:36: warning: array subscript 4 is above array bounds of ‘uint16_t[3]’ {aka ‘short unsigned int[3]’} [-Warray-bounds=]
+  443 |             if (is16bit) info.val16[curlevel] = sym;
+      |                          ~~~~~~~~~~^~~~~~~~~~
+src/libavcodec/vlc.h: In function ‘ff_vlc_init_multi_from_lengths’:
+src/libavcodec/vlc.h:59:18: note: while referencing ‘val16’
+   59 |         uint16_t val16[VLC_MULTI_MAX_SYMBOLS / 2];
+      |                  ^~~~~
+In function ‘add_level’,
+    inlined from ‘add_level’ at src/libavcodec/vlc.c:457:17,
+    inlined from ‘add_level’ at src/libavcodec/vlc.c:457:17,
+    inlined from ‘add_level’ at src/libavcodec/vlc.c:457:17,
+    inlined from ‘add_level’ at src/libavcodec/vlc.c:457:17,
+    inlined from ‘add_level’ at src/libavcodec/vlc.c:457:17,
+    inlined from ‘vlc_multi_gen’ at src/libavcodec/vlc.c:508:5,
+    inlined from ‘ff_vlc_init_multi_from_lengths’ at src/libavcodec/vlc.c:564:11:
+src/libavcodec/vlc.c:443:36: warning: array subscript 5 is above array bounds of ‘uint16_t[3]’ {aka ‘short unsigned int[3]’} [-Warray-bounds=]
+  443 |             if (is16bit) info.val16[curlevel] = sym;
+      |                          ~~~~~~~~~~^~~~~~~~~~
+src/libavcodec/vlc.h: In function ‘ff_vlc_init_multi_from_lengths’:
+src/libavcodec/vlc.h:59:18: note: while referencing ‘val16’
+   59 |         uint16_t val16[VLC_MULTI_MAX_SYMBOLS / 2];
+      |                  ^~~~~
+src/libavcodec/x86/vc1dsp_init.c: In function ‘ff_vc1dsp_init_x86’:
+src/libavcodec/x86/vc1dsp_init.c:103:9: warning: unused variable ‘cpu_flags’ [-Wunused-variable]
+  103 |     int cpu_flags = av_get_cpu_flags();
+      |         ^~~~~~~~~

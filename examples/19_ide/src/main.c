@@ -21,18 +21,42 @@ static IncenseRegistry *g_registry;
 
 static AromaTheme ide_theme(void)
 {
-    AromaTheme theme = aroma_theme_create_material_black();
-    theme.colors.primary = 0xFF0A84FFu;
-    theme.colors.primary_dark = 0xFF0060DFu;
-    theme.colors.primary_light = 0xFF64D2FFu;
-    theme.colors.secondary = 0xFF5E5CE6u;
-    theme.colors.background = 0xFF1C1C1Eu;
-    theme.colors.surface = 0xFF202022u;
-    theme.colors.text_primary = 0xFFF2F2F7u;
-    theme.colors.text_secondary = 0xFFC7C7CCu;
-    theme.colors.border = 0xFF38383Au;
-    theme.colors.error = 0xFFFF453Au;
+    AromaTheme theme = aroma_theme_create_default();
+    theme.colors.primary = 0xFF0066CCu;
+    theme.colors.primary_dark = 0xFFD6E9FFu;
+    theme.colors.primary_light = 0xFF003A8Cu;
+    theme.colors.secondary = 0xFFE5F0FFu;
+    theme.colors.background = 0xFFF5F5F7u;
+    theme.colors.surface = 0xFFFFFFFFu;
+    theme.colors.text_primary = 0xFF1D1D1Fu;
+    theme.colors.text_secondary = 0xFF636366u;
+    theme.colors.border = 0xFFE5E5EAu;
+    theme.colors.error = 0xFFD70015u;
     return theme;
+}
+
+static AromaFont *ui_font(int size)
+{
+    const char *paths[] = {
+        "assets/SF-Pro-Text-Regular.ttf",
+        "assets/Inter-Regular.ttf",
+        "/usr/share/fonts/truetype/inter/Inter-Regular.ttf",
+        "/usr/share/fonts/opentype/inter/Inter-Regular.otf",
+        "assets/Roboto-Regular.ttf",
+        "examples/19_ide/assets/Roboto-Regular.ttf",
+        "../assets/Roboto-Regular.ttf",
+    };
+    for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++)
+    {
+        if (access(paths[i], R_OK) == 0)
+        {
+            AromaFont *font = aroma_font_create(paths[i], size);
+            if (font)
+                return font;
+        }
+    }
+    return aroma_font_create_from_memory(aroma_ubuntu_ttf,
+                                         aroma_ubuntu_ttf_len, size);
 }
 
 static AromaFont *mono_font(int size)
@@ -56,7 +80,7 @@ static AromaFont *mono_font(int size)
 
 static AromaFont *editor_font(void)
 {
-    return mono_font(15);
+    return mono_font(17);
 }
 
 static AromaFont *serif_font(int size)
@@ -76,15 +100,13 @@ static AromaFont *serif_font(int size)
                 return font;
         }
     }
-                                                                    
     return aroma_font_create_from_memory(aroma_ubuntu_ttf,
                                          aroma_ubuntu_ttf_len, size);
 }
 
 static bool create_fonts(void)
 {
-    g_base_font = aroma_font_create_from_memory(aroma_ubuntu_ttf,
-                                                aroma_ubuntu_ttf_len, 15);
+    g_base_font = ui_font(15);
     g_icon_font = aroma_font_create_from_memory(icon_ttf, icon_ttf_len, 24);
     if (!g_base_font || !g_icon_font)
         return false;
@@ -92,18 +114,19 @@ static bool create_fonts(void)
     for (int i = 0; i < IDE_UI_FONT_COUNT; i++)
     {
         int size = ide_ui_font_sizes[i];
-        g_assets.ui[i] = aroma_font_create_from_memory(aroma_ubuntu_ttf,
-                                                       aroma_ubuntu_ttf_len, size);
+        g_assets.ui[i] = ui_font(size);
         g_assets.ui_mono[i] = mono_font(size);
         g_assets.ui_serif[i] = serif_font(size);
-        IncenseRegisterFontSize(size, g_assets.ui[i]);
+        if (g_assets.ui[i])
+            IncenseRegisterFontSize(size, g_assets.ui[i]);
     }
     for (int i = 0; i < IDE_ICON_FONT_COUNT; i++)
     {
         int size = ide_icon_font_sizes[i];
         g_assets.icons[i] = aroma_font_create_from_memory(icon_ttf,
                                                           icon_ttf_len, size);
-        IncenseRegisterIconFontSize(size, g_assets.icons[i]);
+        if (g_assets.icons[i])
+            IncenseRegisterIconFontSize(size, g_assets.icons[i]);
     }
     for (int i = 0; i < IDE_MONO_FONT_COUNT; i++)
     {
@@ -151,6 +174,17 @@ static void destroy_fonts(void)
     g_icon_font = NULL;
 }
 
+static void register_font_sizes(void)
+{
+    for (int i = 0; i < IDE_UI_FONT_COUNT; i++)
+        if (g_assets.ui[i])
+            IncenseRegisterFontSize(ide_ui_font_sizes[i], g_assets.ui[i]);
+    for (int i = 0; i < IDE_ICON_FONT_COUNT; i++)
+        if (g_assets.icons[i])
+            IncenseRegisterIconFontSize(ide_icon_font_sizes[i],
+                                        g_assets.icons[i]);
+}
+
 static void print_load_errors(void)
 {
     int count = 0;
@@ -164,6 +198,9 @@ int main(int argc, char **argv)
     (void)argc;
     (void)argv;
     aroma_ui_init();
+
+    aroma_ui_set_custom_titlebar_default(true);
+
     AromaTheme theme = ide_theme();
     aroma_ui_set_theme(&theme);
 
@@ -175,7 +212,9 @@ int main(int argc, char **argv)
         return 1;
     }
 
-                                            
+    if (g_assets.ui[3])
+        aroma_ui_set_titlebar_font(g_assets.ui[3]);
+
     AromaWindow *window = IncenseLoadFileEx("ui/home.aroma", g_base_font,
                                             g_icon_font, &g_registry);
     if (!window)
@@ -187,7 +226,6 @@ int main(int argc, char **argv)
     }
 
     aroma_ui_set_window_decorated(window, false);
-   
     ide_home_init(g_registry, &g_assets);
 
     bool entered_ide = false;
@@ -207,44 +245,65 @@ int main(int argc, char **argv)
             }
             else if (!ide_workspace_init(sel))
             {
-                                                           
                 ide_home_fail(ide_workspace_last_error());
             }
             else
             {
-                                                                            
-                                                    
-                aroma_ui_destroy_window(window);
-                IncenseFreeRegistry(g_registry);
 
-                window = IncenseLoadFileEx("ui/app.aroma", g_base_font,
-                                           g_icon_font, &g_registry);
+                IncenseFreeRegistry(g_registry);
+                g_registry = NULL;
+                AromaWindow *new_window = IncenseLoadFileEx(
+                    "ui/app.aroma", g_base_font, g_icon_font, &g_registry);
+
+                aroma_ui_destroy_window(window);
+                window = new_window;
                 if (!window)
                 {
                     print_load_errors();
+                    ide_workspace_shutdown();
                     destroy_fonts();
                     aroma_ui_shutdown();
-                    ide_workspace_shutdown();
                     return 1;
                 }
 
-                                                                             
-                                                                
                 aroma_ui_set_window_opacity(window, IDE_WINDOW_OPACITY);
 
+                register_font_sizes();
                 ide_after_mount(g_registry, &g_assets);
                 entered_ide = true;
 
-                                                                   
-                for (int i = 0; i < IDE_UI_FONT_COUNT; i++)
-                    IncenseRegisterFontSize(ide_ui_font_sizes[i], g_assets.ui[i]);
-                for (int i = 0; i < IDE_ICON_FONT_COUNT; i++)
-                    IncenseRegisterIconFontSize(ide_icon_font_sizes[i], g_assets.icons[i]);
-
-                                                                                
-                                                  
                 ide_home_open_pending_dialog();
             }
+        }
+
+        if (entered_ide && ide_home_return_requested())
+        {
+            char last_project[512];
+            const char *root = ide_workspace_root_path();
+            snprintf(last_project, sizeof(last_project), "%s",
+                     root ? root : "");
+            ide_shutdown();
+
+            IncenseFreeRegistry(g_registry);
+            g_registry = NULL;
+            AromaWindow *home_window = IncenseLoadFileEx(
+                "ui/home.aroma", g_base_font, g_icon_font, &g_registry);
+            aroma_ui_destroy_window(window);
+            window = home_window;
+            if (!window)
+            {
+                print_load_errors();
+                destroy_fonts();
+                aroma_ui_shutdown();
+                return 1;
+            }
+            aroma_ui_set_window_decorated(window, false);
+            register_font_sizes();
+            ide_home_init(g_registry, &g_assets);
+            if (last_project[0])
+                ide_home_set_recent_project(last_project);
+            entered_ide = false;
+            continue;
         }
 
         ide_tick();
@@ -261,8 +320,11 @@ int main(int argc, char **argv)
 
     ide_shutdown();
     IncenseFreeRegistry(g_registry);
+    g_registry = NULL;
+
+    if (window)
+        aroma_ui_destroy_window(window);
     destroy_fonts();
-    aroma_ui_destroy_window(window);
     aroma_ui_shutdown();
     return 0;
 }

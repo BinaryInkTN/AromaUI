@@ -1,9 +1,44 @@
 static int s_synced_win_w = 1440;
 static int s_synced_right_x = 1226;
 
-                                                                           
-                                                                            
-                                                         
+typedef struct IdeLayoutSig
+{
+    int win_w, win_h, right_x, status_y;
+    int panel_y, panel_w, panel_h;
+    int editor_w, editor_h, editor_x, editor_y;
+    int rail_w, sidebar_w, palette_w;
+    int design_body_y, design_body_h, design_canvas_w;
+    int sidebar_hidden, sidebar_detached, panel_visible;
+} IdeLayoutSig;
+
+static IdeLayoutSig s_layout_sig;
+static bool s_layout_sig_valid = false;
+
+static void ide_layout_sig_capture(IdeLayoutSig *sig)
+{
+    memset(sig, 0, sizeof(*sig));
+    sig->win_w = win_w;
+    sig->win_h = win_h;
+    sig->right_x = right_x;
+    sig->status_y = status_y;
+    sig->panel_y = panel_y;
+    sig->panel_w = panel_w;
+    sig->panel_h = panel_h;
+    sig->editor_w = editor_w;
+    sig->editor_h = editor_h;
+    sig->editor_x = EDITOR_X;
+    sig->editor_y = EDITOR_Y;
+    sig->rail_w = s_rail_w;
+    sig->sidebar_w = s_sidebar_w;
+    sig->palette_w = s_palette_w;
+    sig->design_body_y = design_body_y;
+    sig->design_body_h = design_body_h;
+    sig->design_canvas_w = design_canvas_w;
+    sig->sidebar_hidden = s_sidebar_hidden ? 1 : 0;
+    sig->sidebar_detached = s_sidebar_detached ? 1 : 0;
+    sig->panel_visible = s_panel_visible ? 1 : 0;
+}
+
 static void ide_set_node_rect(AromaNode *node, int x, int y, int width,
                               int height)
 {
@@ -25,8 +60,6 @@ static void ide_set_node_rect(AromaNode *node, int x, int y, int width,
     aroma_node_invalidate(node);
 }
 
-                                                                           
-                                    
 static void ide_sync_layout_nodes(void)
 {
     const int content_y = TITLE_H;
@@ -35,20 +68,31 @@ static void ide_sync_layout_nodes(void)
 
     ide_set_node_rect(s_card_title_bg, 0, 0, win_w, TITLE_H);
     ide_set_node_rect(s_title_canvas, 0, 0, win_w, TITLE_H);
+    int title_actions_w =
+        win_w - TITLE_ACTION_LEFT -
+        (TITLE_WINDOW_CTRL_W * TITLE_WINDOW_CTRL_COUNT + 12);
+    ide_set_node_rect(s_title_actions_canvas, TITLE_ACTION_LEFT, 0,
+                      title_actions_w, TITLE_H);
+    if (s_title_actions_canvas)
+        aroma_node_set_hidden(s_title_actions_canvas, title_actions_w < 120);
 
     ide_set_node_rect(s_card_rail_bg, 0, content_y, s_rail_w, content_h);
     ide_set_node_rect(s_rail_canvas, 0, content_y, s_rail_w, content_h);
 
-                                                                        
-                              
     if (s_sidebar_detached)
     {
-                                                                        
-                                                                              
-                                        
         ide_set_node_rect(s_card_sidebar_bg, 0, 0, 0, 0);
         if (s_sidebar_canvas_saved)
             ide_set_node_rect(s_sidebar_canvas_saved, 0, 0, 0, 0);
+    }
+    else if (s_sidebar_hidden)
+    {
+        ide_set_node_rect(s_card_sidebar_bg, 0, 0, 0, 0);
+        ide_set_node_rect(s_sidebar_canvas, 0, 0, 0, 0);
+        if (s_card_sidebar_bg)
+            aroma_node_set_hidden(s_card_sidebar_bg, true);
+        if (s_sidebar_canvas)
+            aroma_node_set_hidden(s_sidebar_canvas, true);
     }
     else
     {
@@ -56,9 +100,13 @@ static void ide_sync_layout_nodes(void)
                           content_h);
         ide_set_node_rect(s_sidebar_canvas, SIDEBAR_X, content_y, s_sidebar_w,
                           content_h);
+        if (s_card_sidebar_bg)
+            aroma_node_set_hidden(s_card_sidebar_bg, false);
+        if (s_sidebar_canvas)
+            aroma_node_set_hidden(s_sidebar_canvas, false);
     }
 
-    int editor_x = s_sidebar_detached ? s_rail_w : EDITOR_X;
+    int editor_x = EDITOR_X;
     ide_set_node_rect(s_card_tabs_bg, editor_x, TITLE_H, editor_w, TAB_H);
     ide_set_node_rect(s_tabs_canvas, editor_x, TITLE_H, editor_w, TAB_H);
 
@@ -96,34 +144,29 @@ static void ide_sync_layout_nodes(void)
     if (s_div_panel_top)
         aroma_node_set_hidden(s_div_panel_top, !s_panel_visible);
 
-                           
     ide_set_node_rect(s_designer_toolbar, EDITOR_X, EDITOR_Y, editor_w,
                       DESIGN_TOOLBAR_H);
     ide_set_node_rect(s_designer_palette, DESIGN_PALETTE_X, design_body_y,
                       DESIGN_PALETTE_W, design_body_h);
     ide_set_node_rect(s_designer_canvas, DESIGN_CANVAS_X, design_body_y,
                       design_canvas_w, design_body_h);
-    ide_set_node_rect(s_designer_preview, DESIGN_CANVAS_X, design_body_y,
-                      design_canvas_w, design_body_h);
+
     ide_set_node_rect(s_designer_overlay, DESIGN_CANVAS_X, design_body_y,
                       design_canvas_w, design_body_h);
-    /* While a panel splitter is being dragged, skip the (expensive) preview
-     * rebuild; it is flagged dirty once when the drag ends. */
     if ((s_synced_win_w != win_w || s_synced_right_x != right_x) &&
         !s_resizing_outline && !s_resizing_sidebar && !s_resizing_panel)
         s_designer_preview_dirty = true;
 
-                                                               
-    ide_set_node_rect(s_toast_canvas, s_toast_x, s_toast_y, s_toast_w,
-                      s_toast_h);
-
     s_synced_right_x = right_x;
     s_synced_win_w = win_w;
+    ide_layout_sig_capture(&s_layout_sig);
+    s_layout_sig_valid = true;
 }
 
 void ide_tick(void)
 {
     ide_drain_ui_messages();
+    android_scan_poll();
 
     if (s_settings_close_requested)
     {
@@ -131,13 +174,9 @@ void ide_tick(void)
         settings_window_close();
     }
 
-                                                                                           
     int cur_w = g_windows[0].window_width;
     int cur_h = g_windows[0].window_height;
 
-                                                                         
-                                                                          
-                                                                         
     static int s_last_root_w = 0;
     static int s_last_root_h = 0;
     AromaRect *root_rect = g_windows[0].root_node
@@ -156,7 +195,6 @@ void ide_tick(void)
         }
     }
 
-                                                                      
     static int s_debug_resize = -1;
     static unsigned s_debug_frames = 0;
     if (s_debug_resize < 0)
@@ -186,16 +224,18 @@ void ide_tick(void)
 
     ide_layout_recalc();
     panel_sync_detached_size();
+    changelog_tick();
 
-                                                                     
     bool layout_changed = false;
-    if (win_w != s_synced_win_w || right_x != s_synced_right_x)
+    IdeLayoutSig layout_sig;
+    ide_layout_sig_capture(&layout_sig);
+    if (!s_layout_sig_valid ||
+        memcmp(&layout_sig, &s_layout_sig, sizeof(layout_sig)) != 0)
     {
         ide_sync_layout_nodes();
         layout_changed = true;
     }
 
-                                                      
     if (s_editor)
     {
         int ed_w = editor_w;
@@ -224,9 +264,18 @@ void ide_tick(void)
         }
     }
 
-                                                                           
     if (markdown_preview_fit())
         draw_all();
+
+    if (s_designer_zoom_settle_at && now_ms() >= s_designer_zoom_settle_at)
+    {
+        s_designer_zoom_settle_at = 0;
+        if (s_designer_visible && !s_designer_graph)
+        {
+            s_designer_preview_dirty = true;
+            designer_draw_canvas();
+        }
+    }
 
     if (s_pending_definition)
     {
@@ -234,8 +283,6 @@ void ide_tick(void)
         goto_definition_target(s_pending_file, s_pending_line,
                                s_pending_column, s_pending_symbol);
     }
-    if (s_toast_visible && s_toast_until > 0 && now_ms() > s_toast_until)
-        hide_toast();
     uint64_t tick_now = now_ms();
     if (s_project_ui_dirty && tick_now - s_project_ui_last >= 100)
     {
@@ -251,11 +298,18 @@ void ide_tick(void)
 
 void ide_shutdown(void)
 {
+    android_dev_cleanup();
+    s_home_requested = false;
+    s_home_request_ms = 0;
+    if (s_settings_window)
+        settings_window_close();
     aroma_ui_set_window_close_callback(NULL, NULL);
     aroma_event_set_global_key_handler(NULL, NULL);
+    aroma_shortcut_clear();
     hide_toast();
     close_menu();
     markdown_preview_destroy();
+    changelog_reset();
     if (s_panel_detached_window)
     {
         aroma_ui_destroy_window(s_panel_detached_window);
@@ -276,9 +330,20 @@ void ide_shutdown(void)
     s_design_clipboard = NULL;
     designer_history_clear();
     designer_preview_clear();
+    designer_preview_fonts_free();
+    s_designer_zoom_settle_at = 0;
+    s_layout_sig_valid = false;
+    s_dialog_open = false;
+    s_resizing_outline = false;
+    s_resizing_sidebar = false;
+    s_resizing_panel = false;
+    s_designer_visible = false;
+    s_designer_graph = false;
+    ide_design_init(&s_design_doc);
     ide_workspace_shutdown();
     s_root = NULL;
     s_title_canvas = NULL;
+    s_title_actions_canvas = NULL;
     s_rail_canvas = NULL;
     s_sidebar_canvas = NULL;
     s_tabs_canvas = NULL;
@@ -290,10 +355,9 @@ void ide_shutdown(void)
     s_settings_canvas = NULL;
     s_panel_bg = NULL;
     s_menu_canvas = NULL;
-    s_toast_canvas = NULL;
+    s_snackbar = NULL; /* owned by the root window, freed with it */
     s_editor = NULL;
 
-                          
     s_card_title_bg = NULL;
     s_card_rail_bg = NULL;
     s_card_sidebar_bg = NULL;
@@ -304,7 +368,6 @@ void ide_shutdown(void)
     s_card_panel_bg = NULL;
     s_card_status_bg = NULL;
 
-                       
     s_div_title_bottom = NULL;
     s_div_rail_right = NULL;
     s_div_outline_left = NULL;
@@ -319,7 +382,6 @@ void ide_shutdown(void)
     s_designer_preview_registry = NULL;
     s_designer_preview_ok = false;
     s_designer_preview_dirty = true;
-    s_wizard_stepper = NULL;
     s_assets = NULL;
     s_active_file = -1;
     s_tab_count = 0;
@@ -330,10 +392,6 @@ void ide_shutdown(void)
     s_settings_window_opening = false;
     s_settings_window_closing = false;
     s_settings_window_anim_opacity = 1.0f;
-    s_toast_visible = false;
-    s_toast_hiding = false;
-    s_toast_until = 0;
-    s_toast_reveal = 0.0f;
     s_menu_open = false;
     s_window_menu_open = false;
     s_menu_hiding = false;

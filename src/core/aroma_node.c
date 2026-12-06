@@ -384,6 +384,19 @@ void aroma_node_set_z_index(AromaNode *node, int32_t z)
 }
 int32_t aroma_node_get_z_index(AromaNode *node) { return node ? node->z_index : 0; }
 
+void aroma_node_set_theme_override(AromaNode *node, const AromaTheme *theme)
+{
+    if (!node || node->theme_override == theme)
+        return;
+    node->theme_override = theme;
+    aroma_node_invalidate_tree(node);
+}
+
+const AromaTheme *aroma_node_get_theme_override(AromaNode *node)
+{
+    return node ? node->theme_override : NULL;
+}
+
 AromaNode *aroma_node_get_window(AromaNode *node)
 {
     if (!node)

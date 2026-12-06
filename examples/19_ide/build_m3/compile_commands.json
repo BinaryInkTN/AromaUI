@@ -1,0 +1,428 @@
+[
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/codepoint.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/codepoint.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/codepoint.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/codepoint.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/css_length.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/css_length.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/css_length.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/css_length.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/css_selector.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/css_selector.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/css_selector.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/css_selector.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/css_tokenizer.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/css_tokenizer.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/css_tokenizer.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/css_tokenizer.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/css_parser.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/css_parser.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/css_parser.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/css_parser.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/document.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/document.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/document.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/document.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/document_container.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/document_container.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/document_container.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/document_container.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_anchor.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_anchor.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_anchor.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_anchor.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_base.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_base.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_base.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_base.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_before_after.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_before_after.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_before_after.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_before_after.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_body.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_body.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_body.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_body.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_break.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_break.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_break.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_break.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_cdata.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_cdata.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_cdata.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_cdata.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_comment.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_comment.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_comment.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_comment.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_div.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_div.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_div.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_div.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/element.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/element.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/element.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/element.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_font.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_font.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_font.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_font.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_image.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_image.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_image.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_image.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_link.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_link.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_link.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_link.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_para.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_para.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_para.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_para.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_script.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_script.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_script.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_script.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_space.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_space.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_space.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_space.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_style.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_style.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_style.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_style.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_table.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_table.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_table.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_table.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_td.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_td.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_td.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_td.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_text.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_text.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_text.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_text.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_title.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_title.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_title.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_title.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/el_tr.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/el_tr.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/el_tr.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/el_tr.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/encodings.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/encodings.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/encodings.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/encodings.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/html.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/html.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/html.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/html.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/html_tag.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/html_tag.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/html_tag.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/html_tag.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/html_microsyntaxes.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/html_microsyntaxes.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/html_microsyntaxes.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/html_microsyntaxes.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/iterators.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/iterators.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/iterators.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/iterators.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/media_query.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/media_query.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/media_query.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/media_query.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/style.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/style.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/style.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/style.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/stylesheet.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/stylesheet.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/stylesheet.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/stylesheet.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/table.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/table.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/table.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/table.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/url.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/url.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/url.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/url.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/url_path.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/url_path.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/url_path.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/url_path.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/utf8_strings.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/utf8_strings.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/utf8_strings.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/utf8_strings.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/web_color.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/web_color.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/web_color.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/web_color.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/num_cvt.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/num_cvt.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/num_cvt.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/num_cvt.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/strtod.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/strtod.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/strtod.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/strtod.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/string_id.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/string_id.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/string_id.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/string_id.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/css_properties.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/css_properties.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/css_properties.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/css_properties.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/line_box.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/line_box.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/line_box.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/line_box.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/css_borders.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/css_borders.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/css_borders.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/css_borders.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/render_item.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/render_item.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/render_item.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/render_item.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/render_block_context.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/render_block_context.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/render_block_context.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/render_block_context.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/render_block.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/render_block.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/render_block.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/render_block.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/render_inline_context.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/render_inline_context.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/render_inline_context.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/render_inline_context.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/render_table.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/render_table.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/render_table.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/render_table.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/render_flex.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/render_flex.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/render_flex.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/render_flex.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/render_image.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/render_image.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/render_image.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/render_image.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/formatting_context.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/formatting_context.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/formatting_context.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/formatting_context.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/flex_item.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/flex_item.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/flex_item.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/flex_item.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/flex_line.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/flex_line.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/flex_line.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/flex_line.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/background.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/background.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/background.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/background.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build",
+  "command": "/usr/bin/c++  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src -I/home/yassine/Projects/AromaUI/vendors/litehtml/include -I/home/yassine/Projects/AromaUI/vendors/litehtml/include/litehtml -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu++17 -fexceptions -Wall -Wextra -Wpedantic -Wfloat-conversion -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual -Wsign-promo -Wfloat-equal -Wcast-qual -Wzero-as-null-pointer-constant -Wredundant-decls -w -o CMakeFiles/litehtml.dir/src/gradient.cpp.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/gradient.cpp",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/gradient.cpp",
+  "output": "aroma_sdk/src/litehtml_build/CMakeFiles/litehtml.dir/src/gradient.cpp.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build/src/gumbo",
+  "command": "/usr/bin/cc  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu99 -w -o CMakeFiles/gumbo.dir/src/attribute.c.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/attribute.c",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/attribute.c",
+  "output": "aroma_sdk/src/litehtml_build/src/gumbo/CMakeFiles/gumbo.dir/src/attribute.c.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build/src/gumbo",
+  "command": "/usr/bin/cc  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu99 -w -o CMakeFiles/gumbo.dir/src/char_ref.c.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/char_ref.c",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/char_ref.c",
+  "output": "aroma_sdk/src/litehtml_build/src/gumbo/CMakeFiles/gumbo.dir/src/char_ref.c.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build/src/gumbo",
+  "command": "/usr/bin/cc  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu99 -w -o CMakeFiles/gumbo.dir/src/char_ref_gperf.c.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/char_ref_gperf.c",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/char_ref_gperf.c",
+  "output": "aroma_sdk/src/litehtml_build/src/gumbo/CMakeFiles/gumbo.dir/src/char_ref_gperf.c.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build/src/gumbo",
+  "command": "/usr/bin/cc  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu99 -w -o CMakeFiles/gumbo.dir/src/error.c.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/error.c",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/error.c",
+  "output": "aroma_sdk/src/litehtml_build/src/gumbo/CMakeFiles/gumbo.dir/src/error.c.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build/src/gumbo",
+  "command": "/usr/bin/cc  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu99 -w -o CMakeFiles/gumbo.dir/src/parser.c.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/parser.c",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/parser.c",
+  "output": "aroma_sdk/src/litehtml_build/src/gumbo/CMakeFiles/gumbo.dir/src/parser.c.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build/src/gumbo",
+  "command": "/usr/bin/cc  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu99 -w -o CMakeFiles/gumbo.dir/src/string_buffer.c.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/string_buffer.c",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/string_buffer.c",
+  "output": "aroma_sdk/src/litehtml_build/src/gumbo/CMakeFiles/gumbo.dir/src/string_buffer.c.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build/src/gumbo",
+  "command": "/usr/bin/cc  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu99 -w -o CMakeFiles/gumbo.dir/src/string_piece.c.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/string_piece.c",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/string_piece.c",
+  "output": "aroma_sdk/src/litehtml_build/src/gumbo/CMakeFiles/gumbo.dir/src/string_piece.c.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build/src/gumbo",
+  "command": "/usr/bin/cc  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu99 -w -o CMakeFiles/gumbo.dir/src/tag.c.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/tag.c",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/tag.c",
+  "output": "aroma_sdk/src/litehtml_build/src/gumbo/CMakeFiles/gumbo.dir/src/tag.c.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build/src/gumbo",
+  "command": "/usr/bin/cc  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu99 -w -o CMakeFiles/gumbo.dir/src/tokenizer.c.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/tokenizer.c",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/tokenizer.c",
+  "output": "aroma_sdk/src/litehtml_build/src/gumbo/CMakeFiles/gumbo.dir/src/tokenizer.c.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build/src/gumbo",
+  "command": "/usr/bin/cc  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu99 -w -o CMakeFiles/gumbo.dir/src/utf8.c.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/utf8.c",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/utf8.c",
+  "output": "aroma_sdk/src/litehtml_build/src/gumbo/CMakeFiles/gumbo.dir/src/utf8.c.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build/src/gumbo",
+  "command": "/usr/bin/cc  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu99 -w -o CMakeFiles/gumbo.dir/src/util.c.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/util.c",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/util.c",
+  "output": "aroma_sdk/src/litehtml_build/src/gumbo/CMakeFiles/gumbo.dir/src/util.c.o"
+},
+{
+  "directory": "/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/aroma_sdk/src/litehtml_build/src/gumbo",
+  "command": "/usr/bin/cc  -I/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src -O3 -DNDEBUG -std=gnu99 -w -o CMakeFiles/gumbo.dir/src/vector.c.o -c /home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/vector.c",
+  "file": "/home/yassine/Projects/AromaUI/vendors/litehtml/src/gumbo/src/vector.c",
+  "output": "aroma_sdk/src/litehtml_build/src/gumbo/CMakeFiles/gumbo.dir/src/vector.c.o"
+}
+]

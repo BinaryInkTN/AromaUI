@@ -185,6 +185,9 @@ typedef struct  AromaContainer
     bool draw_background;
 
     bool scrollable;
+    bool clip_children;
+    bool clip_children_bounds_valid;
+    AromaRect clip_children_bounds;
     bool auto_content_size;
 
     int content_width;
@@ -1053,6 +1056,61 @@ void aroma_container_set_scrollable(AromaNode *node, bool scrollable)
     aroma_node_invalidate(node);
 }
 
+void aroma_container_set_clip_children(AromaNode *node, bool clip)
+{
+    AromaContainer *c = aroma_container_get(node);
+    if (!c || c->clip_children == clip)
+        return;
+    c->clip_children = clip;
+    if (!clip)
+        c->clip_children_bounds_valid = false;
+    aroma_node_invalidate(node);
+}
+
+void aroma_container_set_clip_children_bounds(AromaNode *node, int x, int y,
+                                              int width, int height)
+{
+    AromaContainer *c = aroma_container_get(node);
+    if (!c)
+        return;
+    if (width <= 0 || height <= 0)
+    {
+        if (!c->clip_children_bounds_valid)
+            return;
+        c->clip_children_bounds_valid = false;
+    }
+    else
+    {
+        if (c->clip_children_bounds_valid &&
+            c->clip_children_bounds.x == x && c->clip_children_bounds.y == y &&
+            c->clip_children_bounds.width == width &&
+            c->clip_children_bounds.height == height)
+            return;
+        c->clip_children_bounds.x = x;
+        c->clip_children_bounds.y = y;
+        c->clip_children_bounds.width = width;
+        c->clip_children_bounds.height = height;
+        c->clip_children_bounds_valid = true;
+    }
+    aroma_node_invalidate(node);
+}
+
+bool aroma_container_get_clip_children_bounds(AromaNode *node, AromaRect *out)
+{
+    AromaContainer *c = aroma_container_get(node);
+    if (!c || !c->clip_children_bounds_valid)
+        return false;
+    if (out)
+        *out = c->clip_children_bounds;
+    return true;
+}
+
+bool aroma_container_clips_children(AromaNode *node)
+{
+    AromaContainer *c = aroma_container_get(node);
+    return c ? c->clip_children : false;
+}
+
 void aroma_container_set_content_size(AromaNode *node, int content_width, int content_height)
 {
     AromaContainer *c = aroma_container_get(node);
@@ -1289,7 +1347,8 @@ static void draw_subtree_recursive(AromaNode *node, size_t window_id,
     {
         draw_cb(node, window_id);
     }
-    if (aroma_container_is_scrollable(node))
+    if (aroma_container_is_scrollable(node) ||
+        aroma_container_clips_children(node))
         return;
 
     for (uint64_t i = 0; i < node->child_count; i++)
@@ -1304,7 +1363,6 @@ void aroma_container_draw(AromaNode *container_node, size_t window_id)
     AromaContainer *c = aroma_container_get(container_node);
     if (!c)
         return;
-
     AromaGraphicsInterface *gfx = aroma_backend_abi.get_graphics_interface();
 
     if (c->draw_background && gfx && gfx->fill_rectangle)
@@ -1315,24 +1373,27 @@ void aroma_container_draw(AromaNode *container_node, size_t window_id)
                             c->bg_color, false, 0.0f);
     }
 
-    if (c->scrollable)
+    if (c->scrollable || c->clip_children)
     {
         int parent_offset_x = 0;
         int parent_offset_y = 0;
         drawlist_proxy_get_offset(&parent_offset_x, &parent_offset_y);
+        AromaRect clip_rect = c->rect;
+        if (c->clip_children && c->clip_children_bounds_valid)
+            clip_rect = c->clip_children_bounds;
         if (gfx && gfx->graphics_set_clip)
         {
-            gfx->graphics_set_clip(c->rect.x, c->rect.y,
-                                   c->rect.width, c->rect.height);
+            gfx->graphics_set_clip(clip_rect.x, clip_rect.y,
+                                   clip_rect.width, clip_rect.height);
         }
 
-        int eff_sx = effective_scroll_x(c);
-        int eff_sy = effective_scroll_y(c);
+        int eff_sx = c->scrollable ? effective_scroll_x(c) : 0;
+        int eff_sy = c->scrollable ? effective_scroll_y(c) : 0;
         AromaRect viewport_screen = {
-            .x = c->rect.x + parent_offset_x,
-            .y = c->rect.y + parent_offset_y,
-            .width = c->rect.width,
-            .height = c->rect.height,
+            .x = clip_rect.x + parent_offset_x,
+            .y = clip_rect.y + parent_offset_y,
+            .width = clip_rect.width,
+            .height = clip_rect.height,
         };
 
         drawlist_proxy_push_offset(-eff_sx, -eff_sy);
@@ -1354,14 +1415,17 @@ void aroma_container_draw(AromaNode *container_node, size_t window_id)
             gfx->graphics_clear_clip();
         }
 
-        if (c->show_scrollbar)
+        if (c->scrollable && c->show_scrollbar)
         {
             draw_scrollbar_indicators(c, window_id);
         }
 
-        c->prev_scroll_x = scroll_x_int(c);
-        c->prev_scroll_y = scroll_y_int(c);
-        c->content_dirty = false;
+        if (c->scrollable)
+        {
+            c->prev_scroll_x = scroll_x_int(c);
+            c->prev_scroll_y = scroll_y_int(c);
+            c->content_dirty = false;
+        }
     }
 
 }

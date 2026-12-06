@@ -36,6 +36,9 @@ typedef struct IdeDesignNode
     int abs_y;
     int abs_width;
     int abs_height;
+   
+    int scroll_x;
+    int scroll_y;
 } IdeDesignNode;
 
 typedef struct IdeDesignDocument
@@ -88,5 +91,19 @@ int ide_design_container_at(const IdeDesignDocument *doc, int page_x,
 bool ide_design_serialize_node(const IdeDesignDocument *doc, int index,
                                char *out, size_t cap);
 int ide_design_paste(IdeDesignDocument *doc, const char *source);
+
+
+void ide_design_child_origin(const IdeDesignDocument *doc, int parent, int *x,
+                             int *y);
+
+int ide_design_scroll_target(const IdeDesignDocument *doc, int index);
+
+void ide_design_scroll_range(const IdeDesignDocument *doc, int scroll_view,
+                             int *max_x, int *max_y);
+
+bool ide_design_any_scrolled(const IdeDesignDocument *doc);
+
+bool ide_design_scroll_by(IdeDesignDocument *doc, int scroll_view, int dx,
+                          int dy);
 
 #endif

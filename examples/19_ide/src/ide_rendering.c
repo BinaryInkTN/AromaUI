@@ -1,5 +1,6 @@
 static int android_dev_visible_rows(void);
 static void android_dev_clamp_scroll(void);
+static void draw_title_actions(void);
 
 static int title_menu_text_width(int index)
 {
@@ -7,10 +8,9 @@ static int title_menu_text_width(int index)
         return 0;
     static AromaFont *ui11;
     if (!ui11)
-        ui11 = font_ui(11);
+        ui11 = font_ui(13);
     return text_width(ui11, k_menus[index]);
 }
-
 
 static int title_menu_x(int index)
 {
@@ -20,15 +20,21 @@ static int title_menu_x(int index)
     return x;
 }
 
-
 static int title_menu_end(void)
 {
     return title_menu_x(TITLE_MENU_COUNT - 1) +
            title_menu_text_width(TITLE_MENU_COUNT - 1);
 }
+static int title_action_right(void)
+{
+    /* Leave the framework titlebar's window controls untouched. */
+    return win_w - TITLE_WINDOW_CTRL_W * TITLE_WINDOW_CTRL_COUNT - 12;
+}
+
 static int title_search_x(void)
 {
-    return win_w - TITLE_CTRL_W * TITLE_CTRL_COUNT - 12 - TITLE_SEARCH_W;
+    return title_action_right() - TITLE_CTRL_W * TITLE_CTRL_COUNT - 12 -
+           TITLE_SEARCH_W;
 }
 
 static bool title_search_visible(void)
@@ -53,13 +59,10 @@ static bool title_actions_visible(void)
 
 static int title_ctrl_center(int index)
 {
-    return win_w - TITLE_CTRL_W * TITLE_CTRL_COUNT + TITLE_CTRL_W / 2 +
-           index * TITLE_CTRL_W;
+    return title_action_right() -
+           (TITLE_CTRL_COUNT - 1 - index) * TITLE_CTRL_W - TITLE_CTRL_W / 2;
 }
 
-                                                                           
-                                                                             
-                                                                    
 #define RAIL_TOP 52
 #define RAIL_ITEM_H 44
 #define RAIL_ITEM_COUNT 2
@@ -73,8 +76,6 @@ static int rail_settings_y(void)
     return y < min_y ? min_y : y;
 }
 
-                                                                       
-                                                  
 static int rail_hit(int x, int y)
 {
     if (x < 0 || x >= s_rail_w)
@@ -94,9 +95,6 @@ static int sidebar_action_count(void)
     return s_sidebar_mode == 0 ? 3 : 2;
 }
 
-                                                                           
-                                                                            
-                                                   
 static int sidebar_action_x(int i, int count)
 {
     int right = SIDEBAR_DRAW_X + s_sidebar_w - 38;
@@ -123,9 +121,6 @@ static int sidebar_action_hit(int x, int y)
     return -1;
 }
 
-                                                                          
-                                                                              
-                          
 static void debug_click(const char *where, const AromaEvent *event)
 {
     static int enabled = -1;
@@ -139,108 +134,167 @@ static void debug_click(const char *where, const AromaEvent *event)
 
 static void draw_title(void)
 {
+    draw_title_actions();
     if (!s_title_canvas)
         return;
     aroma_canvas_reset(s_title_canvas);
     fill(s_title_canvas, 0, 0, win_w, TITLE_H, 12, M3_SURFACE);
     fill(s_title_canvas, 0, 12, win_w, TITLE_H - 12, 0, M3_SURFACE);
-    line(s_title_canvas, 12, TITLE_H - 1, win_w - 12, TITLE_H - 1,
-         C_PRIMARY, 1);
+    line(s_title_canvas, 0, TITLE_H - 1, win_w, TITLE_H - 1, C_BORDER, 1);
     AromaFont *ui10 = font_ui(10);
     AromaFont *ui11 = font_ui(11);
 
-                                                                           
     for (int i = 0; i < TITLE_MENU_COUNT; i++)
     {
         int mx = title_menu_x(i);
         int mw = title_menu_text_width(i);
         if (s_title_hover == i)
-            fill(s_title_canvas, mx - 8, 7, mw + 16, 24, 12, C_HOVER);
-        text(s_title_canvas, k_menus[i], mx, 12,
-             i == s_title_hover ? C_TEXT : M3_ON_SURFACE, ui11);
+            fill(s_title_canvas, mx - 12, 4, mw + 24, 28, 10, C_HOVER_SOFT);
+        text(s_title_canvas, k_menus[i], mx, 9,
+             i == s_title_hover ? C_TEXT : C_TEXT_SOFT, font_ui(13));
     }
 
-    if (s_menu_open)
-    {
-        int mx = title_menu_x(s_menu_index);
-        int mw = title_menu_text_width(s_menu_index);
-        fill(s_title_canvas, mx, 31, mw, 3, 1, M3_SURFACE);
-    }
-
-                                                                             
     int path_left = title_menu_end() + 24;
     int path_right = title_actions_visible()
                          ? title_build_x() - 16
                          : (title_search_visible()
                                 ? title_search_x() - 16
                                 : win_w - TITLE_CTRL_W * TITLE_CTRL_COUNT - 16);
-          
+    if (path_right > path_left + 48)
+        text_fit(s_title_canvas, ide_workspace_project_name(), path_left, 12,
+                 path_right - path_left, C_TEXT_DIM, ui10);
+
     if (title_actions_visible())
     {
-        int by = 6;
-        int bh = 24;
+        int by = 4;
+        int bh = 28;
         int bx = title_build_x();
         int rx = title_run_x();
-        fill(s_title_canvas, bx, by, TITLE_BUILD_W, bh, 5,
-             s_btn_hover == 0 ? C_HOVER : M3_SURFACE_CONTAINER);
-        icon_center(s_title_canvas, AROMA_ICON_BUILD, bx + 14, by + bh / 2, 12,
-                    C_TEXT_SOFT);
-        text(s_title_canvas, "Build", bx + 25, by + 6, C_TEXT_SOFT, ui10);
+        uint32_t build_bg = s_btn_hover == 0 ? M3_SURFACE_CONTAINER_HIGH
+                                             : M3_SECONDARY_CONTAINER;
+        uint32_t build_fg = s_btn_hover == 0 ? C_TEXT_SOFT : C_ON_SELECT;
+        fill(s_title_canvas, bx, by, TITLE_BUILD_W, bh, 14, build_bg);
+        icon_center(s_title_canvas, AROMA_ICON_BUILD, bx + 16, by + bh / 2, 12,
+                    build_fg);
+        text(s_title_canvas, "Build", bx + 30, by + 8, build_fg, ui10);
 
-        fill(s_title_canvas, rx, by, TITLE_RUN_W, bh, 5,
-             s_btn_hover == 1 ? C_HOVER : M3_SURFACE_CONTAINER);
-        icon_center(s_title_canvas, AROMA_ICON_PLAY_ARROW, rx + 14, by + bh / 2,
-                    12, C_GREEN);
-        text(s_title_canvas, "Run", rx + 25, by + 6, C_TEXT_SOFT, ui10);
+        uint32_t run_bg = s_btn_hover == 1 ? M3_PRIMARY_CONTAINER : M3_PRIMARY;
+        uint32_t run_fg = s_btn_hover == 1 ? M3_ON_PRIMARY_CONTAINER : M3_ON_PRIMARY;
+        fill(s_title_canvas, rx, by, TITLE_RUN_W, bh, 14, run_bg);
+        icon_center(s_title_canvas, AROMA_ICON_PLAY_ARROW, rx + 16, by + bh / 2,
+                    12, run_fg);
+        text(s_title_canvas, "Run", rx + 30, by + 8, run_fg, ui10);
     }
 
-                    
     if (title_search_visible())
     {
         int search_w = TITLE_SEARCH_W;
-        int search_h = 24;
+        int search_h = 28;
         int search_x = title_search_x();
-        int search_y = 6;
-        if (s_title_search_hover)
-            fill(s_title_canvas, search_x - 4, search_y - 2, search_w + 8,
-                 search_h + 4, 4, C_HOVER);
-        fill(s_title_canvas, search_x, search_y, search_w, search_h, 5,
-             M3_SURFACE_LOW);
-        line(s_title_canvas, search_x, search_y, search_x + search_w, search_y,
-             C_BORDER, 1);
-        line(s_title_canvas, search_x, search_y + search_h - 1,
-             search_x + search_w, search_y + search_h - 1, C_BORDER, 1);
-        line(s_title_canvas, search_x, search_y, search_x,
-             search_y + search_h, C_BORDER, 1);
-        line(s_title_canvas, search_x + search_w - 1, search_y,
-             search_x + search_w - 1, search_y + search_h, C_BORDER, 1);
-        icon_center(s_title_canvas, AROMA_ICON_SEARCH, search_x + 14,
+        int search_y = 4;
+        fill(s_title_canvas, search_x, search_y, search_w, search_h, 14,
+             s_title_search_hover ? M3_SURFACE_CONTAINER_HIGHEST
+                                  : M3_SURFACE_CONTAINER_HIGH);
+        icon_center(s_title_canvas, AROMA_ICON_SEARCH, search_x + 16,
                     search_y + search_h / 2, 13, C_TEXT_DIM);
-        text_fit(s_title_canvas, "Search entire project", search_x + 32,
-                 search_y + 7, search_w - 40, C_TEXT_DIM, ui10);
+        text_fit(s_title_canvas, "Search entire project", search_x + 34,
+                 search_y + 9, search_w - 44, C_TEXT_DIM, ui10);
     }
 
-                                                           
     for (int i = 0; i < TITLE_CTRL_COUNT; i++)
     {
         int cx = title_ctrl_center(i);
         if (s_title_ctrl_hover == i)
-            fill(s_title_canvas, cx - 12, 4, 24, 28, 4, C_HOVER);
+            fill(s_title_canvas, cx - 14, 4, 28, 28, 14,
+                 C_HOVER_SOFT);
     }
     icon_center(s_title_canvas, AROMA_ICON_SETTINGS, title_ctrl_center(0), 18,
                 14, s_settings_visible ? M3_PRIMARY : C_TEXT_DIM);
     icon_center(s_title_canvas, AROMA_ICON_FILTER_LIST, title_ctrl_center(1),
                 18, 14, s_panel_visible ? C_TEXT : C_TEXT_DIM);
     icon_center(s_title_canvas, AROMA_ICON_PHONE_ANDROID, title_ctrl_center(2), 18, 14,
-                s_project.target == 1 ? C_GREEN : C_TEXT_DIM);
-    icon_center(s_title_canvas, AROMA_ICON_REMOVE, title_ctrl_center(3), 18, 15,
-                C_TEXT_SOFT);
-    icon_center(s_title_canvas,
-                s_title_fullscreen ? AROMA_ICON_FULLSCREEN_EXIT
-                                   : AROMA_ICON_FULLSCREEN,
-                title_ctrl_center(4), 18, 14, C_TEXT_SOFT);
-    icon_center(s_title_canvas, AROMA_ICON_CLOSE, title_ctrl_center(5), 18, 12,
-                C_TEXT_SOFT);
+                s_project.target == 1 ? M3_SUCCESS : C_TEXT_DIM);
+}
+
+/* The framework titlebar owns the top strip of the window.  Draw the IDE's
+ * own menu/action controls into a transparent overlay just below it in the
+ * z-order so they remain usable without giving up the native-like chrome. */
+static void draw_title_actions(void)
+{
+    AromaNode *c = s_title_actions_canvas;
+    if (!c)
+        return;
+    aroma_canvas_reset(c);
+    AromaFont *ui10 = font_ui(10);
+    AromaFont *ui11 = font_ui(11);
+
+    for (int i = 0; i < TITLE_MENU_COUNT; i++)
+    {
+        int mx = title_menu_x(i);
+        int mw = title_menu_text_width(i);
+        if (s_title_hover == i)
+            fill(c, mx - 12, 4, mw + 24, 28, 10, C_HOVER_SOFT);
+        text(c, k_menus[i], mx, 9,
+             i == s_title_hover ? C_TEXT : C_TEXT_SOFT, font_ui(13));
+    }
+
+    int path_left = title_menu_end() + 24;
+    int path_right = title_actions_visible()
+                         ? title_build_x() - 16
+                         : (title_search_visible()
+                                ? title_search_x() - 16
+                                : title_ctrl_center(0) - 16);
+    if (path_right > path_left + 48)
+        text_fit(c, ide_workspace_project_name(), path_left, 12,
+                 path_right - path_left, C_TEXT_DIM, ui10);
+
+    if (title_actions_visible())
+    {
+        int by = 4;
+        int bh = 28;
+        int bx = title_build_x();
+        int rx = title_run_x();
+        uint32_t build_bg = s_btn_hover == 0 ? M3_SURFACE_CONTAINER_HIGH
+                                             : M3_SECONDARY_CONTAINER;
+        uint32_t build_fg = s_btn_hover == 0 ? C_TEXT_SOFT : C_ON_SELECT;
+        fill(c, bx, by, TITLE_BUILD_W, bh, 14, build_bg);
+        icon_center(c, AROMA_ICON_BUILD, bx + 16, by + bh / 2, 12, build_fg);
+        text(c, "Build", bx + 30, by + 8, build_fg, ui10);
+
+        uint32_t run_bg = s_btn_hover == 1 ? M3_PRIMARY_CONTAINER : M3_PRIMARY;
+        uint32_t run_fg = s_btn_hover == 1 ? M3_ON_PRIMARY_CONTAINER : M3_ON_PRIMARY;
+        fill(c, rx, by, TITLE_RUN_W, bh, 14, run_bg);
+        icon_center(c, AROMA_ICON_PLAY_ARROW, rx + 16, by + bh / 2, 12, run_fg);
+        text(c, "Run", rx + 30, by + 8, run_fg, ui10);
+    }
+
+    if (title_search_visible())
+    {
+        int search_w = TITLE_SEARCH_W;
+        int search_h = 28;
+        int search_x = title_search_x();
+        int search_y = 4;
+        fill(c, search_x, search_y, search_w, search_h, 14,
+             s_title_search_hover ? M3_SURFACE_CONTAINER_HIGHEST
+                                  : M3_SURFACE_CONTAINER_HIGH);
+        icon_center(c, AROMA_ICON_SEARCH, search_x + 16,
+                    search_y + search_h / 2, 13, C_TEXT_DIM);
+        text_fit(c, "Search entire project", search_x + 34, search_y + 9,
+                 search_w - 44, C_TEXT_DIM, ui10);
+    }
+
+    for (int i = 0; i < TITLE_CTRL_COUNT; i++)
+    {
+        int cx = title_ctrl_center(i);
+        if (s_title_ctrl_hover == i)
+            fill(c, cx - 14, 4, 28, 28, 14, C_HOVER_SOFT);
+    }
+    icon_center(c, AROMA_ICON_SETTINGS, title_ctrl_center(0), 18, 14,
+                s_settings_visible ? M3_PRIMARY : C_TEXT_DIM);
+    icon_center(c, AROMA_ICON_FILTER_LIST, title_ctrl_center(1), 18, 14,
+                s_panel_visible ? C_TEXT : C_TEXT_DIM);
+    icon_center(c, AROMA_ICON_PHONE_ANDROID, title_ctrl_center(2), 18, 14,
+                s_project.target == 1 ? M3_SUCCESS : C_TEXT_DIM);
 }
 
 static void draw_rail(void)
@@ -260,17 +314,26 @@ static void draw_rail(void)
         int y = RAIL_TOP + i * RAIL_ITEM_H;
         bool active = s_sidebar_mode == i;
         bool hovered = s_rail_hover == i;
+        if (active)
+            fill(s_rail_canvas, 11, y + 7, 32, 28, 14, M3_SECONDARY_CONTAINER);
+        else if (hovered)
+            fill(s_rail_canvas, 11, y + 7, 32, 28, 14, C_HOVER_SOFT);
         icon_center(s_rail_canvas, icons[i], 27, y + 21, 22,
-                    active ? M3_PRIMARY
+                    active ? M3_ON_SECONDARY_CONTAINER
                            : (hovered ? C_TEXT : C_TEXT_DIM));
     }
 
     int settings_y = rail_settings_y();
     bool settings_active = s_settings_visible;
-    bool settings_lit = s_rail_hover == RAIL_SETTINGS_INDEX || settings_active;
+    bool settings_hover = s_rail_hover == RAIL_SETTINGS_INDEX;
+    if (settings_active)
+        fill(s_rail_canvas, 11, settings_y + 4, 32, 28, 14,
+             M3_SECONDARY_CONTAINER);
+    else if (settings_hover)
+        fill(s_rail_canvas, 11, settings_y + 4, 32, 28, 14, C_HOVER_SOFT);
     icon_center(s_rail_canvas, AROMA_ICON_SETTINGS, 27, settings_y + 18, 22,
-                settings_active ? M3_PRIMARY
-                                : (settings_lit ? C_TEXT : C_TEXT_DIM));
+                settings_active ? M3_ON_SECONDARY_CONTAINER
+                                : (settings_hover ? C_TEXT : C_TEXT_DIM));
 }
 
 static void draw_sidebar_header(void)
@@ -282,9 +345,9 @@ static void draw_sidebar_header(void)
 
     int sx = SIDEBAR_DRAW_X;
 
-    text(s_sidebar_canvas, titles[s_sidebar_mode], sx + 68, 44, C_TEXT_SOFT, ui11);
-    text_fit(s_sidebar_canvas, ide_workspace_project_name(), sx + 68, 62, 180,
-             C_TEXT_FAINT, ui10);
+    text(s_sidebar_canvas, titles[s_sidebar_mode], sx + 14, 44, C_TEXT_SOFT, ui11);
+    text_fit(s_sidebar_canvas, ide_workspace_project_name(), sx + 14, 62,
+             s_sidebar_w - 28, C_TEXT_FAINT, ui10);
 
     int icon_count = sidebar_action_count();
     const char *icons[3];
@@ -303,12 +366,15 @@ static void draw_sidebar_header(void)
     for (int i = 0; i < icon_count; i++)
     {
         int x = sidebar_action_x(i, icon_count);
+        if (s_sidebar_action_hover == i)
+            fill(s_sidebar_canvas, x - 1, 43, 20, 20, 10, C_HOVER_SOFT);
         icon_center(s_sidebar_canvas, icons[i], x + 9, 53, 14,
                     s_sidebar_action_hover == i ? C_TEXT : C_TEXT_DIM);
     }
 
-                                           
     int detach_x = sx + s_sidebar_w - 26;
+    if (s_sidebar_detach_hover)
+        fill(s_sidebar_canvas, detach_x - 1, 43, 20, 20, 10, C_HOVER_SOFT);
     icon_center(s_sidebar_canvas,
                 s_sidebar_detached ? AROMA_ICON_OPEN_IN_NEW
                                    : AROMA_ICON_OPEN_WITH,
@@ -322,7 +388,7 @@ static void draw_explorer(void)
 {
     AromaFont *ui11 = font_ui(11);
     AromaFont *ui10 = font_ui(10);
-    int bottom = s_panel_visible ? panel_y : status_y;
+    int bottom = sidebar_bottom();
     int visible = tree_row_capacity();
     if (s_tree_scroll > s_tree_row_count - visible)
         s_tree_scroll = s_tree_row_count - visible;
@@ -343,44 +409,45 @@ static void draw_explorer(void)
         if (node_index < 0 || node_index >= s_tree_node_count)
             continue;
         IdeTreeItem *node = &s_tree_nodes[node_index];
-    int icon_x = SIDEBAR_DRAW_X + 68 + node->depth * 14;
-    bool active = !node->is_dir && node->file_index == s_active_file;
-    bool hovered = s_sidebar_row_hover == display_row;
-    if (active)
-    {
-        fill(s_sidebar_canvas, SIDEBAR_DRAW_X + 2, y - 1, s_sidebar_w - 4,
-             TREE_ROW_HEIGHT, 8, C_SELECT);
-        fill(s_sidebar_canvas, SIDEBAR_DRAW_X + 2, y + 2, 2, 14, 1, C_PRIMARY);
-    }
-    else if (hovered)
-    {
-        fill(s_sidebar_canvas, SIDEBAR_DRAW_X + 2, y - 1, s_sidebar_w - 4,
-             TREE_ROW_HEIGHT, 3, C_HOVER_SOFT);
-    }
+        int icon_x = SIDEBAR_DRAW_X + 12 + node->depth * 14;
+        bool active = !node->is_dir && node->file_index == s_active_file;
+        bool hovered = s_sidebar_row_hover == display_row;
+        if (active)
+            fill(s_sidebar_canvas, SIDEBAR_DRAW_X + 6, y - 1, s_sidebar_w - 12,
+                 TREE_ROW_HEIGHT, 8, C_SELECT);
+        else if (hovered)
+            fill(s_sidebar_canvas, SIDEBAR_DRAW_X + 6, y - 1, s_sidebar_w - 12,
+                 TREE_ROW_HEIGHT, 8, C_HOVER_SOFT);
 
-    if (node->is_dir)
-    {
-        icon_center(s_sidebar_canvas,
-                    node->expanded ? AROMA_ICON_EXPAND_MORE
-                                   : AROMA_ICON_CHEVRON_RIGHT,
-                    icon_x + 2, y + 10, 13, C_TEXT_DIM);
-        icon_center(s_sidebar_canvas,
-                    node->expanded ? AROMA_ICON_FOLDER_OPEN : AROMA_ICON_FOLDER,
-                    icon_x + 17, y + 10, 16, M3_YELLOW);
-        text_fit(s_sidebar_canvas, node->name, icon_x + 30, y + 3, 166,
-                 C_TEXT, ui11);
-    }
-    else
-    {
-        icon_center(s_sidebar_canvas, file_icon(node->file_index), icon_x + 9,
-                    y + 10, 16, file_icon_color(node->file_index));
-        text_fit(s_sidebar_canvas, node->name, icon_x + 22, y + 3, 180,
-                 active ? C_TEXT : C_TEXT_SOFT, ui11);
-        if (node->file_index >= 0 && node->file_index < ide_file_count &&
-            ide_files[node->file_index].dirty)
-            fill(s_sidebar_canvas, SIDEBAR_DRAW_X + s_sidebar_w - 14, y + 8, 5,
-                 5, 2, C_PRIMARY);
-    }
+        if (node->is_dir)
+        {
+            icon_center(s_sidebar_canvas,
+                        node->expanded ? AROMA_ICON_EXPAND_MORE
+                                       : AROMA_ICON_CHEVRON_RIGHT,
+                        icon_x + 2, y + 10, 13,
+                        hovered ? C_TEXT : C_TEXT_DIM);
+            icon_center(s_sidebar_canvas,
+                        node->expanded ? AROMA_ICON_FOLDER_OPEN
+                                       : AROMA_ICON_FOLDER,
+                        icon_x + 17, y + 10, 16,
+                        hovered ? C_TEXT_SOFT : C_TEXT_DIM);
+            int text_w = s_sidebar_w - (icon_x - SIDEBAR_DRAW_X) - 46;
+            text_fit(s_sidebar_canvas, node->name, icon_x + 30, y + 3, text_w,
+                     hovered ? C_TEXT : C_TEXT_SOFT, ui11);
+        }
+        else
+        {
+            icon_center(s_sidebar_canvas, file_icon(node->file_index),
+                        icon_x + 9, y + 10, 16,
+                        active ? C_ON_SELECT : C_TEXT_DIM);
+            int text_w = s_sidebar_w - (icon_x - SIDEBAR_DRAW_X) - 42;
+            text_fit(s_sidebar_canvas, node->name, icon_x + 22, y + 3, text_w,
+                     active ? C_ON_SELECT : C_TEXT_SOFT, ui11);
+            if (node->file_index >= 0 && node->file_index < ide_file_count &&
+                ide_files[node->file_index].dirty)
+                fill(s_sidebar_canvas, SIDEBAR_DRAW_X + s_sidebar_w - 14,
+                     y + 8, 5, 5, 2, C_PRIMARY);
+        }
     }
 
     if (s_tree_row_count > visible)
@@ -436,19 +503,20 @@ static void draw_search(void)
     int sx = SIDEBAR_DRAW_X;
     AromaFont *ui11 = font_ui(11);
     AromaFont *ui10 = font_ui(10);
-    fill(s_sidebar_canvas, sx + 10, 94, 240, 30, 5, M3_SURFACE_LOW);
-    icon_center(s_sidebar_canvas, AROMA_ICON_SEARCH, sx + 24, 109, 14,
+    fill(s_sidebar_canvas, sx + 10, 94, 240, 36, 18,
+         M3_SURFACE_CONTAINER_HIGH);
+    icon_center(s_sidebar_canvas, AROMA_ICON_SEARCH, sx + 26, 112, 14,
                 C_TEXT_DIM);
     text_fit(s_sidebar_canvas, s_search_query[0] ? s_search_query : "Search workspace",
-             sx + 38, 101, 184, s_search_query[0] ? C_TEXT : C_TEXT_DIM, ui11);
-    icon_center(s_sidebar_canvas, AROMA_ICON_TUNE, sx + 236, 109, 14,
+             sx + 40, 103, 180, s_search_query[0] ? C_TEXT : C_TEXT_DIM, ui11);
+    icon_center(s_sidebar_canvas, AROMA_ICON_TUNE, sx + 236, 112, 14,
                 C_TEXT_FAINT);
 
-    text(s_sidebar_canvas, s_search_summary, sx + 10, 136, C_TEXT_DIM, ui10);
+    text(s_sidebar_canvas, s_search_summary, sx + 10, 138, C_TEXT_DIM, ui10);
 
-    int bottom = s_panel_visible ? panel_y : status_y;
+    int bottom = sidebar_bottom();
     int row_height = 38;
-    int visible = (bottom - 158) / row_height;
+    int visible = (bottom - 164) / row_height;
     int maximum = s_search_hit_count - visible;
     if (maximum < 0)
         maximum = 0;
@@ -467,7 +535,7 @@ static void draw_search(void)
         return;
     }
 
-    int y = 158;
+    int y = 164;
     for (int row = 0; row < visible; row++)
     {
         int index = row + s_search_scroll;
@@ -478,10 +546,10 @@ static void draw_search(void)
         if (hit->file < 0 || hit->file >= ide_file_count)
             continue;
         if (s_sidebar_row_hover == index)
-            fill(s_sidebar_canvas, sx + 4, y - 4, 248, 36, 4, C_HOVER_SOFT);
-        icon_center(s_sidebar_canvas, file_icon(hit->file), sx + 16, y + 4, 14,
-                    file_icon_color(hit->file));
-        text_fit(s_sidebar_canvas, ide_files[hit->file].name, sx + 30, y - 2, 150,
+            fill(s_sidebar_canvas, sx + 6, y - 4, 248, 36, 8, C_HOVER_SOFT);
+        icon_center(s_sidebar_canvas, file_icon(hit->file), sx + 18, y + 4, 14,
+                    C_TEXT_DIM);
+        text_fit(s_sidebar_canvas, ide_files[hit->file].name, sx + 32, y - 2, 150,
                  C_TEXT_SOFT, ui11);
         char location[24];
         snprintf(location, sizeof(location), ":%d", hit->line);
@@ -494,44 +562,6 @@ static void draw_search(void)
     }
 }
 
-static void draw_run(void)
-{
-    AromaFont *ui11 = font_ui(11);
-    AromaFont *ui10 = font_ui(10);
-    int sx = SIDEBAR_DRAW_X;
-
-    fill(s_sidebar_canvas, sx + 10, 94, 240, 36, 6, C_PRIMARY);
-    icon_center(s_sidebar_canvas, AROMA_ICON_PLAY_ARROW, sx + 26, 112, 16,
-                M3_ON_PRIMARY);
-    text(s_sidebar_canvas, "Run and Debug", sx + 44, 103, M3_ON_PRIMARY, ui11);
-
-    icon_center(s_sidebar_canvas, AROMA_ICON_PLAY_CIRCLE_OUTLINE, sx + 18, 150,
-                14, C_TEXT_DIM);
-    text(s_sidebar_canvas, "Start Without Debugging", sx + 32, 142, C_TEXT_SOFT,
-         ui11);
-
-    text(s_sidebar_canvas, "Tasks", sx + 10, 184, C_TEXT_FAINT, ui10);
-
-    static const char *const configs[4] = {
-        "Build project", "Run application", "Clean build output",
-        "Language server trace"};
-    int y = 204;
-    for (int i = 0; i < 4; i++)
-    {
-        s_run_y[i] = y;
-        if (s_sidebar_row_hover == i)
-            fill(s_sidebar_canvas, sx + 4, y - 3, 248, 24, 3, C_HOVER_SOFT);
-        icon_center(s_sidebar_canvas, AROMA_ICON_SETTINGS_APPLICATIONS, sx + 18,
-                    y + 8, 14, C_TEXT_DIM);
-        text(s_sidebar_canvas, configs[i], sx + 34, y + 1, C_TEXT_SOFT, ui11);
-        y += 24;
-    }
-}
-
-                                                                           
-           
-                                                                            
-
 static const char *const k_setting_cat_labels[SETTING_CAT_COUNT] = {
     "Editor", "Theme", "Window", "Output", "File", "About"};
 static const char *const k_setting_cat_icons[SETTING_CAT_COUNT] = {
@@ -539,356 +569,6 @@ static const char *const k_setting_cat_icons[SETTING_CAT_COUNT] = {
     AROMA_ICON_DASHBOARD, AROMA_ICON_DESCRIPTION,
     AROMA_ICON_INFO};
 static const int k_setting_cat_rows[SETTING_CAT_COUNT] = {7, 3, 3, 3, 4, 1};
-
-static void draw_setting_toggle(AromaNode *canvas, int y, int item_x,
-                                int item_w, bool *value, const char *label,
-                                const char *desc, bool draw_control)
-{
-    int yy = y + 2;
-    
-    text(canvas, label, item_x + 36, yy + 4, C_TEXT, font_ui(11));
-    text(canvas, desc, item_x + 36, yy + 18, C_TEXT_DIM, font_ui(10));
-    if (!draw_control)
-        return;
-    int sw = 40, sh = 18;
-    int toggle_x = item_x + item_w - sw - 20;
-    fill(canvas, toggle_x, yy + 4, sw, sh, 6,
-         *value ? C_PRIMARY : M3_SURFACE_HIGHEST);
-    fill(canvas, toggle_x + (*value ? sh - 6 : 4), yy + 8, 6, 6, 3,
-         0xFFFFFFFFu);
-}
-
-static void draw_setting_select(AromaNode *canvas, int y, int item_x,
-                                int item_w, int *value,
-                                const char *const *options, int opt_count,
-                                const char *label, const char *desc,
-                                bool draw_control)
-{
-    int yy = y + 2;
-  
-    text(canvas, label, item_x + 36, yy + 4, C_TEXT, font_ui(11));
-    text(canvas, desc, item_x + 36, yy + 18, C_TEXT_DIM, font_ui(10));
-    if (!draw_control)
-        return;
-    int index = *value;
-    if (index < 0 || index >= opt_count)
-        index = 0;
-    char val[64];
-    snprintf(val, sizeof(val), "%s", options[index]);
-    int vw = text_width(font_ui(10), val);
-    int val_x = item_x + item_w - vw - 30;
-    fill(canvas, val_x - 6, yy + 2, vw + 16, 20, 4, M3_SURFACE_LOW);
-    text(canvas, val, val_x, yy + 6, C_TEXT_SOFT, font_ui(10));
-    icon_center(canvas, AROMA_ICON_KEYBOARD_ARROW_DOWN,
-                val_x + vw + 6, yy + 12, 12, C_TEXT_DIM);
-}
-
-static void draw_setting_button(AromaNode *canvas, int y, int item_x,
-                                int item_w, const char *label,
-                                const char *desc)
-{
-    int yy = y + 2;
-    
-    text(canvas, label, item_x + 36, yy + 4, C_TEXT, font_ui(11));
-    text(canvas, desc, item_x + 36, yy + 18, C_TEXT_DIM, font_ui(10));
-}
-
-                                                                         
-                                        
-static void draw_setting_entry(AromaNode *canvas, int y, int cat, int row,
-                               int entry_idx, int item_x, int item_w,
-                               bool draw_controls)
-{
-    if (!canvas)
-        return;
-
-    bool hover = (s_setting_category == cat && s_setting_row_hover == entry_idx);
-    if (hover)
-        fill(canvas, item_x - 6, y - 4, item_w + 12, 42, 5, C_HOVER_SOFT);
-
-    if (cat == SETTING_CAT_EDITOR)
-    {
-        if (row == 0)
-            draw_setting_toggle(canvas, y, item_x, item_w,
-                                &s_setting_line_numbers, "Line numbers",
-                                "Show line numbers in the editor", draw_controls);
-        else if (row == 1)
-            draw_setting_toggle(canvas, y, item_x, item_w,
-                                &s_setting_minimap, "Minimap",
-                                "Show code minimap", draw_controls);
-        else if (row == 2)
-        {
-            static const char *const opts[] = {"2 spaces", "4 spaces",
-                                               "8 spaces"};
-            int value = s_setting_tab_width / 2 - 1;
-            if (value < 0 || value > 2)
-                value = 0;
-            draw_setting_select(canvas, y, item_x, item_w, &value, opts, 3,
-                                "Tab width",
-                                "Spaces per indentation level", draw_controls);
-        }
-        else if (row == 3)
-        {
-            static const char *const opts[] = {"10", "11", "12", "14", "16"};
-            static const int values[] = {10, 11, 12, 14, 16};
-            int value = 2;
-            for (int i = 0; i < 5; i++)
-            {
-                if (values[i] == s_setting_font_size)
-                {
-                    value = i;
-                    break;
-                }
-            }
-            draw_setting_select(canvas, y, item_x, item_w, &value, opts, 5,
-                                "Font size", "Editor font size in px",
-                                draw_controls);
-        }
-        else if (row == 4)
-            draw_setting_toggle(canvas, y, item_x, item_w,
-                                &s_setting_word_wrap, "Word wrap",
-                                "Wrap long lines", draw_controls);
-        else if (row == 5)
-            draw_setting_toggle(canvas, y, item_x, item_w,
-                                &s_setting_auto_indent, "Auto indent",
-                                "Automatic indentation", draw_controls);
-        else if (row == 6)
-            draw_setting_toggle(canvas, y, item_x, item_w,
-                                &s_setting_bracket_match, "Bracket matching",
-                                "Highlight matching brackets", draw_controls);
-    }
-    else if (cat == SETTING_CAT_THEME)
-    {
-        if (row == 0)
-            draw_setting_toggle(canvas, y, item_x, item_w,
-                                &s_setting_theme_dark, "Dark theme",
-                                "Use dark color theme", draw_controls);
-        else if (row == 1)
-        {
-            static const char *const opts[] = {"Blue", "Purple", "Green",
-                                               "Orange", "Red"};
-            draw_setting_select(canvas, y, item_x, item_w, &s_setting_accent,
-                                opts, 5, "Accent color", "UI accent color",
-                                draw_controls);
-        }
-        else if (row == 2)
-        {
-            static const char *const opts[] = {"Monospace", "Sans", "Serif"};
-            draw_setting_select(canvas, y, item_x, item_w,
-                                &s_setting_font_family, opts, 3,
-                                "Font family", "UI font family", draw_controls);
-        }
-    }
-    else if (cat == SETTING_CAT_WINDOW)
-    {
-        if (row == 0)
-            draw_setting_toggle(canvas, y, item_x, item_w,
-                                &s_setting_transparency, "Transparency",
-                                "Make application windows translucent",
-                                draw_controls);
-        else if (row == 1)
-        {
-            static const char *const opts[] = {"80%", "86%", "90%", "94%",
-                                               "100%"};
-            int value = s_setting_opacity_index;
-            if (value < 0 || value > 4)
-                value = 3;
-            draw_setting_select(canvas, y, item_x, item_w, &value, opts, 5,
-                                "Window opacity",
-                                "Translucency used when transparency is on",
-                                draw_controls);
-        }
-        else if (row == 2)
-            draw_setting_toggle(canvas, y, item_x, item_w,
-                                &s_setting_experimental,
-                                "Experimental features",
-                                "Enable in-development UI effects and badges",
-                                draw_controls);
-    }
-    else if (cat == SETTING_CAT_OUTPUT)
-    {
-        if (row == 0)
-            draw_setting_toggle(canvas, y, item_x, item_w,
-                                &s_setting_show_build_output,
-                                "Show build output",
-                                "Display build output in panel", draw_controls);
-        else if (row == 1)
-            draw_setting_toggle(canvas, y, item_x, item_w,
-                                &s_setting_show_run_output,
-                                "Show run output",
-                                "Display run output in panel", draw_controls);
-        else if (row == 2)
-            draw_setting_toggle(canvas, y, item_x, item_w,
-                                &s_setting_auto_scroll_output,
-                                "Auto-scroll output",
-                                "Scroll output to bottom automatically",
-                                draw_controls);
-    }
-    else if (cat == SETTING_CAT_FILE)
-    {
-        if (row == 0)
-            draw_setting_toggle(canvas, y, item_x, item_w,
-                                &s_setting_auto_save, "Auto save",
-                                "Save files automatically", draw_controls);
-        else if (row == 1)
-            draw_setting_toggle(canvas, y, item_x, item_w,
-                                &s_setting_save_on_focus, "Save on focus change",
-                                "Save when editor loses focus", draw_controls);
-        else if (row == 2)
-            draw_setting_toggle(canvas, y, item_x, item_w,
-                                &s_setting_trim_trailing,
-                                "Trim trailing whitespace",
-                                "Remove trailing whitespace on save",
-                                draw_controls);
-        else if (row == 3)
-            draw_setting_toggle(canvas, y, item_x, item_w,
-                                &s_setting_final_newline, "Final newline",
-                                "Ensure file ends with newline", draw_controls);
-    }
-    else if (cat == SETTING_CAT_ABOUT)
-    {
-        if (row == 0)
-        {
-            text(canvas, "AromaUI Studio", item_x + 36, y + 6, C_TEXT,
-                 font_ui(11));
-            text(canvas, "Alpha 0.0.1", item_x + 36, y + 20, C_TEXT_DIM,
-                 font_ui(10));
-        }
-        else if (row == 1)
-        {
-            text(canvas, "Built with AromaUI", item_x + 36, y + 6,
-                 C_TEXT_SOFT, font_ui(10));
-        }
-    }
-}
-
-static void draw_settings(void)
-{
-    if (!s_sidebar_canvas)
-        return;
-    aroma_canvas_reset(s_sidebar_canvas);
-    int sx = SIDEBAR_DRAW_X;
-    fill(s_sidebar_canvas, sx, TITLE_H, s_sidebar_w,
-         (s_panel_visible ? panel_y : status_y) - TITLE_H, 0, C_SIDEBAR);
-
-    AromaFont *ui11 = font_ui(11);
-    AromaFont *ui10 = font_ui(10);
-
-    int cat_w = s_sidebar_w / 2;
-    int item_x = sx + cat_w + 20;
-
-                
-    fill(s_sidebar_canvas, sx, TITLE_H, cat_w, 60, 0, C_SIDEBAR);
-    icon_center(s_sidebar_canvas, AROMA_ICON_SETTINGS, sx + 34,
-                TITLE_H + 30, 20, C_PRIMARY);
-    text(s_sidebar_canvas, "Settings", sx + 64, TITLE_H + 24, C_TEXT,
-         ui11);
-    text(s_sidebar_canvas, "IDE preferences", sx + 64, TITLE_H + 42,
-         C_TEXT_DIM, ui10);
-
-                       
-    int cy = TITLE_H + 80;
-    int cat_h = 44;
-    for (int i = 0; i < SETTING_CAT_COUNT; i++)
-    {
-        bool active = (s_setting_category == i);
-        int row_y = cy + i * cat_h;
-        if (active)
-            fill(s_sidebar_canvas, sx, row_y, cat_w, cat_h, 4,
-                 C_SELECT);
-        icon_center(s_sidebar_canvas, k_setting_cat_icons[i],
-                    sx + 34, row_y + cat_h / 2, 16,
-                    active ? C_PRIMARY : C_TEXT_DIM);
-        text(s_sidebar_canvas, k_setting_cat_labels[i], sx + 64, row_y + 10,
-             active ? C_TEXT : C_TEXT_SOFT, ui11);
-    }
-
-                                                                    
-    int iy = TITLE_H + 80;
-    int item_h = 46;
-    int bottom = s_panel_visible ? panel_y : status_y;
-    int visible = (bottom - iy) / item_h;
-    if (visible < 1)
-        visible = 1;
-
-    int start = s_setting_scroll;
-    int shown = 0;
-
-                                                                               
-    typedef struct
-    {
-        int cat;
-        int row;
-        bool is_header;
-    } SettingEntry;
-    static SettingEntry entries[64];
-    int entry_count = 0;
-    for (int c = 0; c < SETTING_CAT_COUNT; c++)
-    {
-        entries[entry_count].cat = c;
-        entries[entry_count].row = -1;
-        entries[entry_count].is_header = true;
-        entry_count++;
-        for (int r = 0; r < k_setting_cat_rows[c]; r++)
-        {
-            entries[entry_count].cat = c;
-            entries[entry_count].row = r;
-            entries[entry_count].is_header = false;
-            entry_count++;
-        }
-    }
-    int total = entry_count;
-
-                      
-    int max_scroll = total - visible;
-    if (max_scroll < 0)
-        max_scroll = 0;
-    if (start > max_scroll)
-        start = max_scroll;
-    if (start < 0)
-        start = 0;
-    s_setting_scroll = start;
-
-    int item_y = iy;
-    for (int i = start; i < total && shown < visible; i++, shown++)
-    {
-        int c = entries[i].cat;
-        int r = entries[i].row;
-        bool is_header = entries[i].is_header;
-        int ry = item_y;
-
-        if (is_header)
-        {
-                                    
-            fill(s_sidebar_canvas, item_x, ry, s_sidebar_w - cat_w - 40, 1, 0,
-                 C_BORDER_SOFT);
-            text(s_sidebar_canvas, k_setting_cat_labels[c], item_x, ry + 4,
-                 C_TEXT_FAINT, ui10);
-            item_y += 22;
-        }
-        else
-        {
-            int item_w = s_sidebar_w - cat_w - 40;
-            draw_setting_entry(s_sidebar_canvas, ry, c, r, i, item_x, item_w,
-                               true);
-            item_y += item_h;
-        }
-    }
-
-                     
-    if (total > visible)
-    {
-        text(s_sidebar_canvas, "Scroll to see more", item_x,
-             bottom - 24, C_TEXT_DIM, ui10);
-    }
-
-    text(s_sidebar_canvas, "Changes apply immediately.", item_x, bottom - 50,
-         C_TEXT_FAINT, ui10);
-}
-
-                                                                           
-                                                      
-                                                                              
 
 #define SETTINGS_WIN_W 900
 #define SETTINGS_WIN_H 620
@@ -902,6 +582,18 @@ static void draw_settings(void)
 #define SETTINGS_WIN_ROWS_Y 150
 #define SETTINGS_WIN_ROW_H 52
 #define SETTINGS_WIN_FOOTER_H 58
+#define SETTINGS_WIN_SEARCH_Y 65
+#define SETTINGS_WIN_SEARCH_H (SETTINGS_WIN_H - SETTINGS_WIN_SEARCH_Y - SETTINGS_WIN_FOOTER_H)
+#define SETTINGS_WIN_SEARCH_BOX_X 304
+#define SETTINGS_WIN_SEARCH_BOX_Y 17
+#define SETTINGS_WIN_SEARCH_BOX_W 300
+#define SETTINGS_WIN_SEARCH_BOX_H 30
+#define SETTINGS_SEARCH_X 0
+#define SETTINGS_SEARCH_W SETTINGS_WIN_W
+#define SETTINGS_SEARCH_TOP 8
+#define SETTINGS_SEARCH_ROW_H 52
+#define SETTINGS_SEARCH_VISIBLE 8
+#define SETTINGS_SEARCH_MAX 64
 
 static const char *const k_setting_cat_desc[SETTING_CAT_COUNT] = {
     "Text editor behavior",
@@ -936,7 +628,8 @@ typedef enum
     SETTINGS_DD_FONT_SIZE,
     SETTINGS_DD_ACCENT,
     SETTINGS_DD_FONT_FAMILY,
-    SETTINGS_DD_OPACITY
+    SETTINGS_DD_OPACITY,
+    SETTINGS_DD_PRESET
 } SettingsDropdownKind;
 
 typedef struct
@@ -949,6 +642,43 @@ static SettingsDropdownBinding s_settings_dropdowns[SETTINGS_DROPDOWN_MAX];
 static int s_settings_dropdown_count;
 
 static AromaNode *s_settings_close_button;
+static AromaNode *s_settings_search_box;
+static AromaNode *s_settings_search_canvas;
+
+#define SETTINGS_SEARCH_CTRL_W 130
+
+typedef struct
+{
+    const char *title;
+    const char *desc;
+    int category;
+    int row;
+    bool *flag;       /* switch setting, or NULL */
+    int dd_kind;      /* SettingsDropdownKind, or -1 */
+    AromaNode *widget; /* the real widget on the category page */
+} SettingsSearchEntry;
+
+typedef struct
+{
+    int category;
+    int row;
+    const char *title;
+    const char *desc;
+    bool *flag;
+    int dd_kind;
+    AromaNode *widget;
+} SettingsSearchResult;
+
+static SettingsSearchEntry s_settings_search_entries[SETTINGS_SEARCH_MAX];
+static int s_settings_search_entry_count;
+static SettingsSearchResult s_settings_search_results[SETTINGS_SEARCH_MAX];
+static int s_settings_search_result_count;
+static char s_settings_search_query[128];
+static int s_settings_search_hover = -1;
+static int s_settings_search_scroll;
+static int s_settings_building_category;
+static bool s_settings_search_active;
+static bool s_settings_search_resetting;
 
 static uint32_t settings_label_color(int role)
 {
@@ -998,6 +728,8 @@ static AromaNode *settings_add_label(AromaNode *parent, const char *value,
 
 static void settings_refresh_label_colors(void)
 {
+    if (!s_settings_window_root)
+        return;
     for (int i = 0; i < s_settings_label_count; i++)
     {
         if (s_settings_labels[i].node)
@@ -1076,8 +808,6 @@ static void settings_apply_windows(void)
     if (!s_settings_window)
         return;
 
-    /* A setting change or an explicit opacity request should win over an
-     * in-flight entrance animation instead of fighting it every frame. */
     if (s_settings_window_opening)
     {
         if (s_settings_window_root)
@@ -1118,24 +848,108 @@ static int settings_font_size_index(void)
     return 2;
 }
 
+static const char *const k_dd_tab[] = {"2 spaces", "4 spaces", "8 spaces"};
+static const char *const k_dd_size[] = {"10", "11", "12", "14", "16"};
+static const char *const k_dd_accent[] = {"Blue", "Purple", "Green", "Orange",
+                                          "Red"};
+static const char *const k_dd_preset[] = {
+    "Aroma Light", "Aroma Dark", "Solarized Light", "Solarized Dark",
+    "Dracula", "One Dark", "Nord", "Monokai", "GitHub Light", "GitHub Dark",
+    "Gruvbox Dark", "Tokyo Night"};
+_Static_assert(sizeof(k_dd_preset) / sizeof(k_dd_preset[0]) ==
+                   IDE_THEME_PRESET_COUNT,
+               "k_dd_preset must list every theme preset");
+static const char *const k_dd_family[] = {"Monospace", "Sans", "Serif"};
+static const char *const k_dd_opacity[] = {"80%", "86%", "90%", "94%", "100%"};
+
+static const char *const *settings_dropdown_labels(int kind, int *count)
+{
+    switch (kind)
+    {
+    case SETTINGS_DD_TAB_WIDTH:
+        *count = 3;
+        return k_dd_tab;
+    case SETTINGS_DD_FONT_SIZE:
+        *count = 5;
+        return k_dd_size;
+    case SETTINGS_DD_ACCENT:
+        *count = 5;
+        return k_dd_accent;
+    case SETTINGS_DD_FONT_FAMILY:
+        *count = 3;
+        return k_dd_family;
+    case SETTINGS_DD_PRESET:
+        *count = IDE_THEME_PRESET_COUNT;
+        return k_dd_preset;
+    case SETTINGS_DD_OPACITY:
+    default:
+        *count = 5;
+        return k_dd_opacity;
+    }
+}
+
+static int settings_dropdown_index(int kind)
+{
+    int idx = 0;
+    switch (kind)
+    {
+    case SETTINGS_DD_TAB_WIDTH:
+        return settings_tab_width_index();
+    case SETTINGS_DD_FONT_SIZE:
+        return settings_font_size_index();
+    case SETTINGS_DD_ACCENT:
+        idx = s_setting_accent;
+        break;
+    case SETTINGS_DD_FONT_FAMILY:
+        idx = s_setting_font_family;
+        break;
+    case SETTINGS_DD_OPACITY:
+        idx = s_setting_opacity_index;
+        break;
+    case SETTINGS_DD_PRESET:
+        idx = s_setting_preset;
+        break;
+    }
+    int count = 0;
+    settings_dropdown_labels(kind, &count);
+    if (idx < 0)
+        idx = 0;
+    if (idx >= count)
+        idx = count - 1;
+    return idx;
+}
+
+/* The Dark switch (or a config reload) can move the active preset; keep the
+ * Theme preset dropdown showing the preset that is really active. */
+static void settings_sync_preset_dropdown(void)
+{
+    static bool syncing = false;
+    if (syncing)
+        return;
+    syncing = true;
+    for (int i = 0; i < s_settings_search_entry_count; i++)
+    {
+        SettingsSearchEntry *e = &s_settings_search_entries[i];
+        if (e->dd_kind == (int)SETTINGS_DD_PRESET && e->widget)
+            aroma_dropdown_set_selected(e->widget,
+                                        settings_dropdown_index(SETTINGS_DD_PRESET));
+    }
+    syncing = false;
+}
+
 static bool settings_switch_changed(AromaNode *node, void *user_data)
 {
     bool *value = (bool *)user_data;
     if (value)
         *value = aroma_switch_get_state(node);
     settings_apply_all();
+    settings_sync_preset_dropdown();
     return true;
 }
 
-static void settings_dropdown_changed(int index, const char *option,
-                                      void *user_data)
+static void settings_dropdown_apply(int kind, int index)
 {
-    (void)option;
-    SettingsDropdownBinding *binding = (SettingsDropdownBinding *)user_data;
-    if (!binding)
-        return;
-
-    switch (binding->kind)
+    switch (kind)
     {
     case SETTINGS_DD_TAB_WIDTH:
         if (index < 0)
@@ -1172,24 +986,539 @@ static void settings_dropdown_changed(int index, const char *option,
             index = 4;
         s_setting_opacity_index = index;
         break;
+    case SETTINGS_DD_PRESET:
+        if (index < 0)
+            index = 0;
+        if (index >= IDE_THEME_PRESET_COUNT)
+            index = IDE_THEME_PRESET_COUNT - 1;
+        s_setting_preset = index;
+        s_setting_theme_dark = k_theme_presets[index].dark;
+        break;
     default:
         break;
     }
-    settings_apply_all();
 }
 
-static bool settings_keybindings_clicked(AromaNode *node, void *user_data)
+static void settings_dropdown_changed(int index, const char *option,
+                                      void *user_data)
 {
-    (void)node;
-    (void)user_data;
-    toast("Ctrl+P open · Ctrl+S save · F7 build · F5 run · F12 definition");
-    return true;
+    (void)option;
+    SettingsDropdownBinding *binding = (SettingsDropdownBinding *)user_data;
+    if (!binding)
+        return;
+    settings_dropdown_apply(binding->kind, index);
+    settings_apply_all();
 }
 
 static void settings_close_button_clicked(void *user_data)
 {
     (void)user_data;
     s_settings_close_requested = true;
+}
+
+static bool settings_search_contains(const char *haystack, const char *needle)
+{
+    if (!haystack || !needle || !needle[0])
+        return false;
+
+    for (const char *h = haystack; *h; h++)
+    {
+        const char *a = h;
+        const char *b = needle;
+        while (*a && *b)
+        {
+            char ca = *a;
+            char cb = *b;
+            if (ca >= 'A' && ca <= 'Z')
+                ca = (char)(ca + ('a' - 'A'));
+            if (cb >= 'A' && cb <= 'Z')
+                cb = (char)(cb + ('a' - 'A'));
+            if (ca != cb)
+                break;
+            a++;
+            b++;
+        }
+        if (!*b)
+            return true;
+    }
+    return false;
+}
+
+static SettingsSearchEntry *settings_search_register(const char *title,
+                                                     const char *desc, int row)
+{
+    if (!title || s_settings_search_entry_count >= SETTINGS_SEARCH_MAX)
+        return NULL;
+    SettingsSearchEntry *entry =
+        &s_settings_search_entries[s_settings_search_entry_count++];
+    entry->title = title;
+    entry->desc = desc ? desc : "";
+    entry->category = s_settings_building_category;
+    entry->row = row;
+    entry->flag = NULL;
+    entry->dd_kind = -1;
+    entry->widget = NULL;
+    return entry;
+}
+
+static void settings_search_add_result(int category, int row,
+                                       const char *title, const char *desc,
+                                       const SettingsSearchEntry *entry)
+{
+    if (!title || s_settings_search_result_count >= SETTINGS_SEARCH_MAX)
+        return;
+    SettingsSearchResult *result =
+        &s_settings_search_results[s_settings_search_result_count++];
+    result->category = category;
+    result->row = row;
+    result->title = title;
+    result->desc = desc ? desc : "";
+    result->flag = entry ? entry->flag : NULL;
+    result->dd_kind = entry ? entry->dd_kind : -1;
+    result->widget = entry ? entry->widget : NULL;
+}
+
+static void settings_search_compute(void)
+{
+    s_settings_search_result_count = 0;
+    if (!s_settings_search_query[0])
+        return;
+
+    for (int c = 0; c < SETTING_CAT_COUNT; c++)
+    {
+        if (settings_search_contains(k_setting_cat_labels[c],
+                                     s_settings_search_query) ||
+            settings_search_contains(k_setting_cat_desc[c],
+                                     s_settings_search_query))
+        {
+            settings_search_add_result(c, -1, k_setting_cat_labels[c],
+                                       k_setting_cat_desc[c], NULL);
+        }
+
+        for (int i = 0; i < s_settings_search_entry_count; i++)
+        {
+            SettingsSearchEntry *entry = &s_settings_search_entries[i];
+            if (entry->category != c)
+                continue;
+            if (settings_search_contains(entry->title,
+                                         s_settings_search_query) ||
+                settings_search_contains(entry->desc,
+                                         s_settings_search_query))
+            {
+                settings_search_add_result(entry->category, entry->row,
+                                           entry->title, entry->desc, entry);
+            }
+        }
+    }
+}
+
+/* The results canvas is opaque, full width and above the sidebar, so showing
+ * it hides the sidebar visually.  The sidebar node itself is deliberately not
+ * hidden: toggling widget visibility while the search box has keyboard focus
+ * can disturb focus.  Only act when the state really changes (this runs on
+ * every keystroke). */
+static bool s_settings_search_shown;
+
+static void settings_search_set_visible(bool visible)
+{
+    if (visible == s_settings_search_shown)
+        return;
+    s_settings_search_shown = visible;
+    if (s_settings_search_canvas)
+        aroma_node_set_hidden(s_settings_search_canvas, !visible);
+}
+
+static void settings_search_draw(void)
+{
+    if (!s_settings_search_canvas)
+        return;
+
+    aroma_canvas_reset(s_settings_search_canvas);
+    if (!s_settings_search_active)
+        return;
+
+    AromaNode *c = s_settings_search_canvas;
+    fill(c, SETTINGS_SEARCH_X, SETTINGS_WIN_SEARCH_Y,
+         SETTINGS_SEARCH_W, SETTINGS_WIN_SEARCH_H, 0, C_BG);
+
+    if (s_settings_search_result_count == 0)
+    {
+        text(c, "No settings found", SETTINGS_SEARCH_X + 12,
+             SETTINGS_WIN_SEARCH_Y + 20, C_TEXT, font_ui(12));
+        text_fit(c, "Try a different search term.", SETTINGS_SEARCH_X + 12,
+                 SETTINGS_WIN_SEARCH_Y + 42, SETTINGS_SEARCH_W - 24,
+                 C_TEXT_DIM, font_ui(10));
+        return;
+    }
+
+    int visible = s_settings_search_result_count;
+    if (visible > SETTINGS_SEARCH_VISIBLE)
+        visible = SETTINGS_SEARCH_VISIBLE;
+
+    int max_scroll = s_settings_search_result_count - visible;
+    if (s_settings_search_scroll > max_scroll)
+        s_settings_search_scroll = max_scroll;
+    if (s_settings_search_scroll < 0)
+        s_settings_search_scroll = 0;
+
+    for (int slot = 0; slot < visible; slot++)
+    {
+        int index = s_settings_search_scroll + slot;
+        SettingsSearchResult *result = &s_settings_search_results[index];
+        int y = SETTINGS_WIN_SEARCH_Y + SETTINGS_SEARCH_TOP +
+                slot * SETTINGS_SEARCH_ROW_H;
+        if (s_settings_search_hover == index)
+        {
+            fill(c, SETTINGS_SEARCH_X + 4, y,
+                 SETTINGS_SEARCH_W - 8, SETTINGS_SEARCH_ROW_H - 2, 8,
+                 C_SIDEBAR);
+        }
+
+        bool has_ctrl = result->flag != NULL || result->dd_kind >= 0;
+        int tw = SETTINGS_SEARCH_W - 28 -
+                 (has_ctrl ? SETTINGS_SEARCH_CTRL_W : 0);
+        text_fit(c, result->title, SETTINGS_SEARCH_X + 14, y + 8, tw,
+                 C_TEXT, font_ui(12));
+
+        char detail[256];
+        if (result->row >= 0)
+        {
+            snprintf(detail, sizeof(detail), "%s  ·  %s",
+                     k_setting_cat_labels[result->category], result->desc);
+        }
+        else
+        {
+            snprintf(detail, sizeof(detail), "%s", result->desc);
+        }
+        text_fit(c, detail, SETTINGS_SEARCH_X + 14, y + 27, tw,
+                 C_TEXT_DIM, font_ui(10));
+
+        if (result->flag)
+        {
+            bool on = *result->flag;
+            int sx = SETTINGS_SEARCH_X + SETTINGS_SEARCH_W - 14 - 44;
+            int sy = y + (SETTINGS_SEARCH_ROW_H - 2 - 24) / 2;
+            fill(c, sx, sy, 44, 24, 12, on ? M3_PRIMARY : C_BORDER);
+            fill(c, on ? sx + 22 : sx + 2, sy + 2, 20, 20, 10, 0xFFFFFFFFu);
+        }
+        else if (result->dd_kind >= 0)
+        {
+            int count = 0;
+            const char *const *labels =
+                settings_dropdown_labels(result->dd_kind, &count);
+            int idx = settings_dropdown_index(result->dd_kind);
+            int bw = 110, bh = 28;
+            int bx = SETTINGS_SEARCH_X + SETTINGS_SEARCH_W - 14 - bw;
+            int by = y + (SETTINGS_SEARCH_ROW_H - 2 - bh) / 2;
+            fill(c, bx, by, bw, bh, 8, C_BORDER);
+            fill(c, bx + 1, by + 1, bw - 2, bh - 2, 7, C_BG);
+            text_fit(c, labels[idx], bx + 10, by + 7, bw - 32, C_TEXT,
+                     font_ui(11));
+            line(c, bx + bw - 19, by + 11, bx + bw - 14, by + 16, C_TEXT_DIM, 2);
+            line(c, bx + bw - 14, by + 16, bx + bw - 9, by + 11, C_TEXT_DIM, 2);
+        }
+
+        line(c, SETTINGS_SEARCH_X + 14, y + SETTINGS_SEARCH_ROW_H - 1,
+             SETTINGS_SEARCH_X + SETTINGS_SEARCH_W - 14,
+             y + SETTINGS_SEARCH_ROW_H - 1, C_BORDER_SOFT, 1);
+    }
+
+    if (s_settings_search_result_count > visible)
+    {
+        char footer[64];
+        snprintf(footer, sizeof(footer), "%d-%d of %d results",
+                 s_settings_search_scroll + 1,
+                 s_settings_search_scroll + visible,
+                 s_settings_search_result_count);
+        text_fit(c, footer, SETTINGS_SEARCH_X + 14,
+                 SETTINGS_WIN_SEARCH_Y + SETTINGS_WIN_SEARCH_H - 24,
+                 SETTINGS_SEARCH_W - 28, C_TEXT_FAINT, font_ui(10));
+    }
+}
+
+static void settings_select_category(int category)
+{
+    if (category < 0 || category >= SETTING_CAT_COUNT)
+        return;
+
+    s_setting_category = category;
+    s_setting_tab_scroll = 0;
+    s_setting_row_hover = -1;
+    if (s_settings_title_label)
+        aroma_label_set_text(s_settings_title_label, k_setting_cat_labels[category]);
+    if (s_settings_desc_label)
+        aroma_label_set_text(s_settings_desc_label, k_setting_cat_desc[category]);
+    if (s_settings_sidebar)
+        aroma_sidebar_set_selected(s_settings_sidebar, category);
+}
+
+static void settings_search_clear(void)
+{
+    if (!s_settings_search_box && !s_settings_search_active)
+        return;
+
+    s_settings_search_resetting = true;
+    if (s_settings_search_box)
+        aroma_textbox_set_text(s_settings_search_box, "");
+    s_settings_search_resetting = false;
+
+    s_settings_search_query[0] = '\0';
+    s_settings_search_active = false;
+    s_settings_search_result_count = 0;
+    s_settings_search_hover = -1;
+    s_settings_search_scroll = 0;
+    settings_search_set_visible(false);
+}
+
+/* Flip a switch / cycle a dropdown directly from a search result, keeping
+ * the real widget on its category page in sync. */
+static void settings_search_toggle(int index)
+{
+    if (index < 0 || index >= s_settings_search_result_count)
+        return;
+    SettingsSearchResult *r = &s_settings_search_results[index];
+
+    if (r->flag)
+    {
+        *r->flag = !*r->flag;
+        if (r->widget)
+            aroma_switch_set_state(r->widget, *r->flag);
+    }
+    else if (r->dd_kind >= 0)
+    {
+        int count = 0;
+        settings_dropdown_labels(r->dd_kind, &count);
+        int next = (settings_dropdown_index(r->dd_kind) + 1) % count;
+        settings_dropdown_apply(r->dd_kind, next);
+        if (r->widget)
+            aroma_dropdown_set_selected(r->widget, next);
+    }
+    else
+    {
+        return;
+    }
+
+    settings_apply_all();
+    settings_search_draw();
+}
+
+static void settings_search_activate(int index)
+{
+    if (index < 0 || index >= s_settings_search_result_count)
+        return;
+
+    SettingsSearchResult result = s_settings_search_results[index];
+    settings_search_clear();
+    settings_select_category(result.category);
+    if (s_settings_search_box)
+        aroma_textbox_set_focused(s_settings_search_box, false);
+    settings_window_redraw();
+}
+
+static bool settings_search_changed(AromaNode *node, const char *text,
+                                    void *user_data)
+{
+    (void)node;
+    (void)user_data;
+    if (s_settings_search_resetting)
+        return true;
+
+    snprintf(s_settings_search_query, sizeof(s_settings_search_query), "%s",
+             text ? text : "");
+    s_settings_search_active = s_settings_search_query[0] != '\0';
+    s_settings_search_hover = -1;
+    s_settings_search_scroll = 0;
+
+    if (s_settings_search_active)
+    {
+        settings_search_compute();
+        settings_search_set_visible(true);
+    }
+    else
+    {
+        s_settings_search_result_count = 0;
+        settings_search_set_visible(false);
+    }
+
+    settings_search_draw();
+    settings_window_redraw();
+    return true;
+}
+
+static bool settings_search_on_click(AromaEvent *event, void *user_data)
+{
+    (void)user_data;
+    if (!s_settings_search_active || !event)
+        return false;
+
+    int x = event->data.mouse.x - SETTINGS_SEARCH_X;
+    int y = event->data.mouse.y - SETTINGS_WIN_SEARCH_Y;
+    if (x < 0 || x >= SETTINGS_SEARCH_W ||
+        y < 0 || y >= SETTINGS_WIN_SEARCH_H)
+    {
+        return false;
+    }
+
+    int slot = (y - SETTINGS_SEARCH_TOP) / SETTINGS_SEARCH_ROW_H;
+    int index = s_settings_search_scroll + slot;
+    if (y >= SETTINGS_SEARCH_TOP && slot >= 0 && slot < SETTINGS_SEARCH_VISIBLE &&
+        index >= 0 && index < s_settings_search_result_count)
+    {
+        SettingsSearchResult *r = &s_settings_search_results[index];
+        bool in_ctrl = x >= SETTINGS_SEARCH_W - SETTINGS_SEARCH_CTRL_W;
+        if (in_ctrl && (r->flag || r->dd_kind >= 0))
+            settings_search_toggle(index);
+        else
+            settings_search_activate(index);
+    }
+    return true;
+}
+
+static bool settings_search_on_move(AromaEvent *event, void *user_data)
+{
+    (void)user_data;
+    if (!s_settings_search_active || !event)
+        return false;
+
+    int x = event->data.mouse.x - SETTINGS_SEARCH_X;
+    int y = event->data.mouse.y - SETTINGS_WIN_SEARCH_Y;
+    int hover = -1;
+    if (x >= 0 && x < SETTINGS_SEARCH_W &&
+        y >= SETTINGS_SEARCH_TOP && y < SETTINGS_WIN_SEARCH_H)
+    {
+        int slot = (y - SETTINGS_SEARCH_TOP) / SETTINGS_SEARCH_ROW_H;
+        int index = s_settings_search_scroll + slot;
+        if (slot >= 0 && slot < SETTINGS_SEARCH_VISIBLE &&
+            index >= 0 && index < s_settings_search_result_count)
+        {
+            hover = index;
+        }
+    }
+
+    if (hover != s_settings_search_hover)
+    {
+        s_settings_search_hover = hover;
+        settings_search_draw();
+    }
+    return true;
+}
+
+static bool settings_search_on_scroll(AromaEvent *event, void *user_data)
+{
+    (void)user_data;
+    if (!s_settings_search_active || !event)
+        return false;
+
+    int x = event->data.mouse.x - SETTINGS_SEARCH_X;
+    int y = event->data.mouse.y - SETTINGS_WIN_SEARCH_Y;
+    if (x < 0 || x >= SETTINGS_SEARCH_W ||
+        y < 0 || y >= SETTINGS_WIN_SEARCH_H)
+    {
+        return false;
+    }
+
+    float delta = event->data.mouse.scroll_y;
+    if (delta == 0.0f)
+        return true;
+
+    int step = delta > 0.0f ? -1 : 1;
+    int max_scroll = s_settings_search_result_count - SETTINGS_SEARCH_VISIBLE;
+    if (max_scroll <= 0)
+        return true;
+
+    int next = s_settings_search_scroll + step;
+    if (next < 0)
+        next = 0;
+    if (next > max_scroll)
+        next = max_scroll;
+    if (next != s_settings_search_scroll)
+    {
+        s_settings_search_scroll = next;
+        s_settings_search_hover = -1;
+        settings_search_draw();
+    }
+    return true;
+}
+
+static bool settings_search_on_exit(AromaEvent *event, void *user_data)
+{
+    (void)event;
+    (void)user_data;
+    if (s_settings_search_active && s_settings_search_hover != -1)
+    {
+        s_settings_search_hover = -1;
+        settings_search_draw();
+    }
+    return false;
+}
+
+static bool settings_search_on_key(AromaEvent *event, void *user_data)
+{
+    (void)user_data;
+    if (!s_settings_search_active || !event ||
+        event->event_type != EVENT_TYPE_KEY_PRESS)
+        return false;
+
+    uint32_t key = event->data.key.key_code;
+    if (key == 0xFF1B || key == 27)
+    {
+        settings_search_clear();
+        if (s_settings_search_box)
+            aroma_textbox_set_focused(s_settings_search_box, false);
+        settings_window_redraw();
+        return true;
+    }
+
+    if (key == 0xFF52 || key == 0xFF54)
+    {
+        if (s_settings_search_result_count == 0)
+            return true;
+
+        int index = s_settings_search_hover;
+        if (index < 0)
+            index = s_settings_search_scroll;
+        index += key == 0xFF54 ? 1 : -1;
+        if (index < 0)
+            index = 0;
+        if (index >= s_settings_search_result_count)
+            index = s_settings_search_result_count - 1;
+        s_settings_search_hover = index;
+
+        int visible = s_settings_search_result_count;
+        if (visible > SETTINGS_SEARCH_VISIBLE)
+            visible = SETTINGS_SEARCH_VISIBLE;
+        if (index < s_settings_search_scroll)
+            s_settings_search_scroll = index;
+        if (index >= s_settings_search_scroll + visible)
+            s_settings_search_scroll = index - visible + 1;
+
+        settings_search_draw();
+        settings_window_redraw();
+        return true;
+    }
+
+    if (key == 13 || key == 10 || key == 0xFF0D)
+    {
+        if (s_settings_search_result_count > 0)
+        {
+            int index = s_settings_search_hover;
+            if (index < 0)
+                index = s_settings_search_scroll;
+            SettingsSearchResult *r = &s_settings_search_results[index];
+            if (r->flag || r->dd_kind >= 0)
+                settings_search_toggle(index);
+            else
+                settings_search_activate(index);
+        }
+        return true;
+    }
+
+    return false;
+}
+
+bool settings_search_handle_key(AromaEvent *event)
+{
+    return settings_search_on_key(event, NULL);
 }
 
 static void settings_add_switch_row(AromaNode *parent, int row,
@@ -1202,10 +1531,16 @@ static void settings_add_switch_row(AromaNode *parent, int row,
                        SETTINGS_LABEL_TEXT);
     settings_add_label(parent, desc, x + 8, y + 27, font_ui(10),
                        SETTINGS_LABEL_DIM);
+    SettingsSearchEntry *entry = settings_search_register(title, desc, row);
 
     AromaNode *sw = aroma_ui_switch(parent, x + SETTINGS_WIN_CONTENT_W - 62,
                                     y + 12, 46, 24, value,
                                     settings_switch_changed, binding);
+    if (entry)
+    {
+        entry->flag = binding;
+        entry->widget = sw;
+    }
     if (sw)
     {
         aroma_node_set_z_index(sw, 4);
@@ -1224,6 +1559,7 @@ static void settings_add_dropdown_row(AromaNode *parent, int row,
                        SETTINGS_LABEL_TEXT);
     settings_add_label(parent, desc, x + 8, y + 27, font_ui(10),
                        SETTINGS_LABEL_DIM);
+    SettingsSearchEntry *entry = settings_search_register(title, desc, row);
 
     SettingsDropdownBinding *binding = NULL;
     if (s_settings_dropdown_count < SETTINGS_DROPDOWN_MAX)
@@ -1236,6 +1572,11 @@ static void settings_add_dropdown_row(AromaNode *parent, int row,
         parent, x + SETTINGS_WIN_CONTENT_W - 182, y + 9, 170, 32,
         options, option_count, settings_dropdown_changed, binding,
         font_ui(11));
+    if (entry)
+    {
+        entry->dd_kind = (int)kind;
+        entry->widget = dd;
+    }
     if (dd)
     {
         aroma_node_set_z_index(dd, 4);
@@ -1252,13 +1593,9 @@ static void settings_sidebar_on_select(AromaNode *node, int index,
     (void)user_data;
     if (index < 0 || index >= SETTING_CAT_COUNT)
         return;
-    s_setting_category = index;
-    s_setting_tab_scroll = 0;
-    s_setting_row_hover = -1;
-    if (s_settings_title_label)
-        aroma_label_set_text(s_settings_title_label, k_setting_cat_labels[index]);
-    if (s_settings_desc_label)
-        aroma_label_set_text(s_settings_desc_label, k_setting_cat_desc[index]);
+    if (s_settings_search_active)
+        settings_search_clear();
+    settings_select_category(index);
     settings_window_redraw();
 }
 
@@ -1274,6 +1611,13 @@ static bool settings_window_header_drag(AromaEvent *event, void *user_data)
         return false;
     int x = event->data.mouse.x;
     int y = event->data.mouse.y;
+    if (x >= SETTINGS_WIN_SEARCH_BOX_X - 30 &&
+        x < SETTINGS_WIN_SEARCH_BOX_X + SETTINGS_WIN_SEARCH_BOX_W &&
+        y >= SETTINGS_WIN_SEARCH_BOX_Y - 6 &&
+        y < SETTINGS_WIN_SEARCH_BOX_Y + SETTINGS_WIN_SEARCH_BOX_H + 6)
+    {
+        return false;
+    }
     if (x >= 0 && x < SETTINGS_WIN_W - 58 &&
         y >= 0 && y < SETTINGS_WIN_HEADER_H)
     {
@@ -1325,8 +1669,12 @@ static void draw_settings_window(void)
 static void settings_window_redraw(void)
 {
     draw_settings_window();
+    if (s_settings_search_active)
+        settings_search_draw();
     if (s_settings_window_canvas)
         aroma_node_invalidate(s_settings_window_canvas);
+    if (s_settings_search_canvas)
+        aroma_node_invalidate(s_settings_search_canvas);
     if (s_settings_window)
         aroma_ui_request_redraw(s_settings_window);
 }
@@ -1355,6 +1703,13 @@ static void settings_window_finish_close(void)
     s_settings_desc_label = NULL;
     s_settings_experimental_badge = NULL;
     s_settings_close_button = NULL;
+    s_settings_search_box = NULL;
+    s_settings_search_canvas = NULL;
+    s_settings_search_active = false;
+    s_settings_search_resetting = false;
+    s_settings_search_result_count = 0;
+    s_settings_search_hover = -1;
+    s_settings_search_scroll = 0;
     s_settings_label_count = 0;
     s_settings_dropdown_count = 0;
 
@@ -1391,8 +1746,6 @@ static void settings_window_close(void)
         return;
     }
 
-    /* A close during the entrance fade should start from the opacity that is
-     * actually on screen, not from the configured target value. */
     if (s_settings_window_opening)
     {
         aroma_animation_stop(s_settings_window_root);
@@ -1455,8 +1808,10 @@ static void settings_window_open(void)
         return;
     }
 
-    s_settings_window = aroma_ui_create_window("Settings", SETTINGS_WIN_W,
-                                               SETTINGS_WIN_H);
+    s_settings_window = aroma_ui_create_window_with_titlebar("Settings",
+                                                              SETTINGS_WIN_W,
+                                                              SETTINGS_WIN_H,
+                                                              false);
     if (!s_settings_window)
     {
         toast("Could not open Settings window");
@@ -1488,6 +1843,14 @@ static void settings_window_open(void)
 
     s_settings_label_count = 0;
     s_settings_dropdown_count = 0;
+    s_settings_search_entry_count = 0;
+    s_settings_search_result_count = 0;
+    s_settings_search_query[0] = '\0';
+    s_settings_search_hover = -1;
+    s_settings_search_scroll = 0;
+    s_settings_search_active = false;
+    s_settings_search_resetting = false;
+    s_settings_search_shown = false;
 
     s_settings_window_canvas = aroma_canvas_create(
         s_settings_window_root, 0, 0, SETTINGS_WIN_W, SETTINGS_WIN_H);
@@ -1515,6 +1878,29 @@ static void settings_window_open(void)
         aroma_node_set_hit_test_cb(header_title, settings_no_hit, NULL);
     if (header_subtitle)
         aroma_node_set_hit_test_cb(header_subtitle, settings_no_hit, NULL);
+
+    AromaNode *search_icon = settings_add_label(
+        s_settings_window_root, AROMA_ICON_SEARCH,
+        SETTINGS_WIN_SEARCH_BOX_X - 26, 23, font_icon(16),
+        SETTINGS_LABEL_FAINT);
+    if (search_icon)
+        aroma_node_set_hit_test_cb(search_icon, settings_no_hit, NULL);
+
+    s_settings_search_box = aroma_ui_textbox(
+        s_settings_window_root, SETTINGS_WIN_SEARCH_BOX_X,
+        SETTINGS_WIN_SEARCH_BOX_Y, SETTINGS_WIN_SEARCH_BOX_W,
+        SETTINGS_WIN_SEARCH_BOX_H, "Search settings",
+        settings_search_changed, NULL, font_ui(11));
+    if (s_settings_search_box)
+    {
+        aroma_node_set_z_index(s_settings_search_box, 6);
+        aroma_layout_note_placed(s_settings_search_box);
+        aroma_textbox_set_icon_font(s_settings_search_box, font_icon(14));
+        subscribe_node(s_settings_search_box, EVENT_TYPE_KEY_PRESS,
+                       settings_search_on_key);
+        subscribe_node(s_settings_window_root, EVENT_TYPE_KEY_PRESS,
+                       settings_search_on_key);
+    }
 
     s_settings_close_button = aroma_ui_iconbutton(
         s_settings_window_root, AROMA_ICON_CLOSE, SETTINGS_WIN_W - 48, 17,
@@ -1555,6 +1941,31 @@ static void settings_window_open(void)
         s_settings_window_root, k_setting_cat_desc[selected],
         SETTINGS_WIN_CONTENT_X, 109, font_ui(10), SETTINGS_LABEL_DIM);
 
+    s_settings_search_canvas = aroma_canvas_create(
+        s_settings_window_root, SETTINGS_SEARCH_X, SETTINGS_WIN_SEARCH_Y,
+        SETTINGS_SEARCH_W, SETTINGS_WIN_SEARCH_H);
+    if (s_settings_search_canvas)
+    {
+        aroma_node_set_z_index(s_settings_search_canvas, 5);
+        aroma_layout_note_placed(s_settings_search_canvas);
+        aroma_node_set_hidden(s_settings_search_canvas, true);
+        subscribe_node(s_settings_search_canvas, EVENT_TYPE_MOUSE_CLICK,
+                       settings_search_on_click);
+        subscribe_node(s_settings_search_canvas, EVENT_TYPE_MOUSE_MOVE,
+                       settings_search_on_move);
+        subscribe_node(s_settings_search_canvas, EVENT_TYPE_MOUSE_SCROLL,
+                       settings_search_on_scroll);
+        subscribe_node(s_settings_search_canvas, EVENT_TYPE_MOUSE_EXIT,
+                       settings_search_on_exit);
+        settings_search_draw();
+    }
+    else
+    {
+        settings_window_close();
+        toast("Could not build Settings search");
+        return;
+    }
+
     for (int i = 0; i < SETTING_CAT_COUNT; i++)
     {
         int height = k_setting_cat_rows[i] * SETTINGS_WIN_ROW_H;
@@ -1565,6 +1976,7 @@ static void settings_window_open(void)
             continue;
         aroma_node_set_z_index(content, 1);
         aroma_layout_note_placed(content);
+        s_settings_building_category = i;
 
         if (i == SETTING_CAT_EDITOR)
         {
@@ -1598,7 +2010,14 @@ static void settings_window_open(void)
         }
         else if (i == SETTING_CAT_THEME)
         {
-            settings_add_switch_row(content, 0, "Dark theme",
+            char *preset_options[IDE_THEME_PRESET_COUNT];
+            for (int pi = 0; pi < IDE_THEME_PRESET_COUNT; pi++)
+                preset_options[pi] = (char *)k_theme_presets[pi].name;
+            settings_add_dropdown_row(content, 0, "Theme preset",
+                                      "Colors for the interface and editor",
+                                      preset_options, IDE_THEME_PRESET_COUNT,
+                                      s_setting_preset, SETTINGS_DD_PRESET);
+            settings_add_switch_row(content, 1, "Dark theme",
                                     "Use dark color theme",
                                     s_setting_theme_dark,
                                     &s_setting_theme_dark);
@@ -1609,8 +2028,8 @@ static void settings_window_open(void)
                 accent = 0;
             if (accent > 4)
                 accent = 4;
-            settings_add_dropdown_row(content, 1, "Accent color",
-                                      "UI accent color", accent_options, 5,
+            settings_add_dropdown_row(content, 2, "Accent color",
+                                      "UI accent color (Aroma presets)", accent_options, 5,
                                       accent, SETTINGS_DD_ACCENT);
             char *font_options[] = {"Monospace", "Sans", "Serif"};
             int family = s_setting_font_family;
@@ -1618,7 +2037,7 @@ static void settings_window_open(void)
                 family = 0;
             if (family > 2)
                 family = 2;
-            settings_add_dropdown_row(content, 2, "Font family",
+            settings_add_dropdown_row(content, 3, "Font family",
                                       "UI font family", font_options, 3, family,
                                       SETTINGS_DD_FONT_FAMILY);
         }
@@ -1676,7 +2095,6 @@ static void settings_window_open(void)
                                     s_setting_final_newline,
                                     &s_setting_final_newline);
         }
-      
         else if (i == SETTING_CAT_ABOUT)
         {
             settings_add_label(content, "AromaUI Studio", 232, 158,
@@ -1710,8 +2128,6 @@ static void settings_window_open(void)
     s_settings_visible = true;
     s_settings_close_requested = false;
 
-    /* The settings window fades in through the Aroma animation system while
-     * the main window stays at its configured opacity. */
     AromaWindow *main_window = aroma_ui_get_window_at(0);
     if (main_window)
         aroma_ui_set_window_opacity(main_window, settings_window_opacity());
@@ -1721,10 +2137,6 @@ static void settings_window_open(void)
     s_settings_window_opening = true;
     settings_window_apply_opacity(0.0f);
 
-    /* Hold the window at zero opacity through its first content render.  The
-     * one-shot animation completes on the next tick, after the layout and
-     * first paint have had time to finish, so the entrance fade starts with a
-     * real frame instead of losing most of its duration to setup cost. */
     AromaAnimation *hold = aroma_animation_start_custom(
         s_settings_window_root, 0.0f, 0.0f, 1u, NULL, NULL);
     if (!hold)
@@ -1754,7 +2166,7 @@ static void settings_apply_ui_fonts(void)
 
 static void settings_apply_theme(void)
 {
-    s_theme_is_dark = s_setting_theme_dark;
+    ide_theme_apply_preset();
 
     AromaTheme theme = s_theme_is_dark ? aroma_theme_create_material_black()
                                        : aroma_theme_create_default();
@@ -1763,13 +2175,15 @@ static void settings_apply_theme(void)
     theme.colors.primary_light = M3_ON_PRIMARY_CONTAINER;
     theme.colors.secondary = M3_SECONDARY_CONTAINER;
     theme.colors.background = M3_SURFACE;
-    theme.colors.surface = M3_SURFACE_LOW;
+    theme.colors.surface = M3_SURFACE_CONTAINER_LOW;
     theme.colors.text_primary = M3_ON_SURFACE;
-    theme.colors.text_secondary = M3_TEXT_DIM;
-    theme.colors.border = M3_OUTLINE_VAR;
+    theme.colors.text_secondary = M3_ON_SURFACE_VARIANT;
+    theme.colors.border = M3_OUTLINE_VARIANT;
     theme.colors.error = M3_ERROR;
     aroma_ui_set_theme(&theme);
     s_ide_theme = theme;
+    if (s_editor_bg)
+        aroma_card_set_colors(s_editor_bg, C_EDITOR, C_BORDER);
     settings_refresh_label_colors();
     settings_apply_ui_fonts();
     apply_editor_palette();
@@ -1799,108 +2213,7 @@ static void settings_apply_all(void)
     draw_all();
     if (s_settings_visible)
         settings_window_redraw();
-}
-
-static void settings_row_toggle(int category, int row)
-{
-    if (category == SETTING_CAT_EDITOR)
-    {
-        if (row == 0)
-            s_setting_line_numbers = !s_setting_line_numbers;
-        else if (row == 1)
-            s_setting_minimap = !s_setting_minimap;
-        else if (row == 4)
-            s_setting_word_wrap = !s_setting_word_wrap;
-        else if (row == 5)
-            s_setting_auto_indent = !s_setting_auto_indent;
-        else if (row == 6)
-            s_setting_bracket_match = !s_setting_bracket_match;
-    }
-    else if (category == SETTING_CAT_THEME)
-    {
-        if (row == 0)
-            s_setting_theme_dark = !s_setting_theme_dark;
-    }
-    else if (category == SETTING_CAT_WINDOW)
-    {
-        if (row == 0)
-            s_setting_transparency = !s_setting_transparency;
-        else if (row == 2)
-            s_setting_experimental = !s_setting_experimental;
-    }
-    else if (category == SETTING_CAT_OUTPUT)
-    {
-        if (row == 0)
-            s_setting_show_build_output = !s_setting_show_build_output;
-        else if (row == 1)
-            s_setting_show_run_output = !s_setting_show_run_output;
-        else if (row == 2)
-            s_setting_auto_scroll_output = !s_setting_auto_scroll_output;
-    }
-    else if (category == SETTING_CAT_FILE)
-    {
-        if (row == 0)
-            s_setting_auto_save = !s_setting_auto_save;
-        else if (row == 1)
-            s_setting_save_on_focus = !s_setting_save_on_focus;
-        else if (row == 2)
-            s_setting_trim_trailing = !s_setting_trim_trailing;
-        else if (row == 3)
-            s_setting_final_newline = !s_setting_final_newline;
-    }
-    settings_apply_all();
-}
-
-static void settings_row_cycle(int category, int row)
-{
-    if (category == SETTING_CAT_EDITOR)
-    {
-        if (row == 2)
-        {
-            s_setting_tab_width += 2;
-            if (s_setting_tab_width > 8)
-                s_setting_tab_width = 2;
-        }
-        else if (row == 3)
-        {
-            static const int sizes[] = {10, 11, 12, 14, 16};
-            int index = 2;
-            for (int i = 0; i < 5; i++)
-            {
-                if (sizes[i] == s_setting_font_size)
-                {
-                    index = i;
-                    break;
-                }
-            }
-            s_setting_font_size = sizes[(index + 1) % 5];
-        }
-    }
-    else if (category == SETTING_CAT_THEME)
-    {
-        if (row == 1)
-        {
-            s_setting_accent++;
-            if (s_setting_accent > 4)
-                s_setting_accent = 0;
-        }
-        else if (row == 2)
-        {
-            s_setting_font_family++;
-            if (s_setting_font_family > 2)
-                s_setting_font_family = 0;
-        }
-    }
-    else if (category == SETTING_CAT_WINDOW)
-    {
-        if (row == 1)
-        {
-            s_setting_opacity_index++;
-            if (s_setting_opacity_index > 4)
-                s_setting_opacity_index = 0;
-        }
-    }
-    settings_apply_all();
+    ide_settings_save();
 }
 
 static bool settings_on_click(int x, int y)
@@ -1912,7 +2225,6 @@ static bool settings_on_click(int x, int y)
     int cy = TITLE_H + 80;
     int cat_h = 44;
 
-                        
     if (x >= sx && x < sx + cat_w && y >= cy)
     {
         int cat = (y - cy) / cat_h;
@@ -1926,7 +2238,6 @@ static bool settings_on_click(int x, int y)
         }
     }
 
-                           
     int iy = TITLE_H + 80;
     int item_h = 46;
     int bottom = s_panel_visible ? panel_y : status_y;
@@ -1936,7 +2247,6 @@ static bool settings_on_click(int x, int y)
 
     const int *cat_rows = k_setting_cat_rows;
 
-                                                       
     typedef struct
     {
         int cat;
@@ -1961,7 +2271,6 @@ static bool settings_on_click(int x, int y)
     }
     int total = entry_count;
 
-                      
     int max_scroll = total - visible;
     if (max_scroll < 0)
         max_scroll = 0;
@@ -1990,7 +2299,6 @@ static bool settings_on_click(int x, int y)
                 x < sx + s_sidebar_w - 40)
             {
                 s_setting_row_hover = i;
-                
                 return true;
             }
             item_y += item_h;
@@ -2001,11 +2309,11 @@ static bool settings_on_click(int x, int y)
 
 static void draw_sidebar(void)
 {
-    if (!s_sidebar_canvas)
+    if (!s_sidebar_canvas || s_sidebar_hidden)
         return;
     aroma_canvas_reset(s_sidebar_canvas);
     fill(s_sidebar_canvas, SIDEBAR_DRAW_X, TITLE_H, s_sidebar_w,
-         (s_panel_visible ? panel_y : status_y) - TITLE_H, 0, C_SIDEBAR);
+         sidebar_bottom() - TITLE_H, 0, C_SIDEBAR);
     for (int i = 0; i < 4; i++)
         s_script_y[i] = -1;
     for (int i = 0; i < SEARCH_MAX_HITS; i++)
@@ -2050,22 +2358,25 @@ static void draw_tabs(void)
         int file_index = s_tabs[i];
         bool active = file_index == s_active_file;
         bool hovered = s_tab_hover == i;
-        if (active && draw_width > 20)
+        if (active && draw_width > 8)
         {
-            fill(s_tabs_canvas, x + 10, TITLE_H + TAB_H - 3, draw_width - 20, 3, 2,
-                 C_PRIMARY);
+            /* rounded "pill" tab with a hairline instead of an underline */
+            fill(s_tabs_canvas, x + 3, TITLE_H + 4, draw_width - 6,
+                 TAB_H - 8, 9, C_BORDER);
+            fill(s_tabs_canvas, x + 4, TITLE_H + 5, draw_width - 8,
+                 TAB_H - 10, 8, C_TAB_ACTIVE);
         }
         else if (hovered && draw_width > 4)
         {
-            fill(s_tabs_canvas, x + 2, TITLE_H + 4, draw_width - 4, TAB_H - 8, 12,
+            fill(s_tabs_canvas, x + 2, TITLE_H + 4, draw_width - 4, TAB_H - 8, 8,
                  C_HOVER_SOFT);
         }
 
         icon_center(s_tabs_canvas, file_icon(file_index), x + 14, TITLE_H + 18, 14,
-                    file_icon_color(file_index));
+                    active ? C_PRIMARY : C_TEXT_DIM);
         text_fit(s_tabs_canvas, base_name(ide_files[file_index].path), x + 28,
                  TITLE_H + 10, draw_width > 90 ? draw_width - 90 : 0,
-                 active ? C_PRIMARY : C_TEXT_SOFT, ui12);
+                 active ? C_TEXT : C_TEXT_SOFT, ui12);
 
         if (active && draw_width >= 28)
         {
@@ -2139,22 +2450,31 @@ static void draw_breadcrumb(void)
 
         const char *label = language_label(file->language);
         int label_width = text_width(ui10, label);
-        int design_reserved = s_designer_available ? 92 : 0;
+        bool md_file = markdown_is_active_file();
+        const char *toggle = s_designer_available
+                                 ? (s_designer_visible ? "Code" : "Design")
+                                 : (md_file ? (s_markdown_visible ? "Source"
+                                                                  : "Preview")
+                                            : NULL);
+        int pill_w = toggle ? text_width(ui10, toggle) + 34 : 0;
+        int design_reserved = toggle ? pill_w + 12 : 0;
         text(s_breadcrumb_canvas, label,
-             right_x - 38 - design_reserved - label_width,
+             right_x - 16 - design_reserved - label_width,
              TITLE_H + TAB_H + 8, C_TEXT_FAINT, ui10);
-        if (s_designer_available)
+        if (toggle)
         {
-            const char *toggle = s_designer_visible ? "Code" : "Design";
-            int toggle_width = text_width(ui10, toggle);
-            text(s_breadcrumb_canvas, toggle, right_x - 34 - toggle_width,
-                 TITLE_H + TAB_H + 8,
-                 s_designer_visible ? C_PRIMARY : C_TEXT_SOFT, ui10);
+            int pill_x = right_x - 16 - pill_w;
+            int pill_y = TITLE_H + TAB_H + 3;
+            fill(s_breadcrumb_canvas, pill_x, pill_y, pill_w, 22, 11,
+                 M3_SECONDARY_CONTAINER);
             icon_center(s_breadcrumb_canvas,
-                        s_designer_visible ? AROMA_ICON_CODE
-                                           : AROMA_ICON_WIDGETS,
-                        right_x - 20, TITLE_H + TAB_H + 14, 13,
-                        s_designer_visible ? C_PRIMARY : C_TEXT_DIM);
+                        md_file ? (s_markdown_visible ? AROMA_ICON_CODE
+                                                      : AROMA_ICON_DESCRIPTION)
+                                : (s_designer_visible ? AROMA_ICON_CODE
+                                                      : AROMA_ICON_WIDGETS),
+                        pill_x + 12, pill_y + 11, 13, C_ON_SELECT);
+            text(s_breadcrumb_canvas, toggle, pill_x + 23, pill_y + 7,
+                 C_ON_SELECT, ui10);
         }
         else
         {
@@ -2167,7 +2487,7 @@ static void draw_breadcrumb(void)
          C_BORDER, 1);
 }
 
-#define OUTLINE_ROWS_TOP (TITLE_H + 74)
+#define OUTLINE_ROWS_TOP (TITLE_H + 54)
 #define OUTLINE_ROW_H 20
 #define OUTLINE_FOOTER_H 84
 
@@ -2218,11 +2538,9 @@ static void draw_outline(void)
     fill(s_outline_canvas, right_x, TITLE_H, w, status_y - TITLE_H, 0,
          C_SIDEBAR);
 
-    /* Resize handle strip on the left edge */
     uint32_t handle_col = s_resizing_outline ? C_PRIMARY : C_BORDER;
     fill(s_outline_canvas, right_x, TITLE_H, 3, status_y - TITLE_H, 0, handle_col);
 
-                
     icon_center(s_outline_canvas, AROMA_ICON_LIST, right_x + 16,
                 TITLE_H + 15, 12, C_TEXT_DIM);
     text(s_outline_canvas, "OUTLINE", right_x + 28, TITLE_H + 9, C_TEXT, ui10);
@@ -2238,8 +2556,6 @@ static void draw_outline(void)
     }
     line(s_outline_canvas, right_x + 10, TITLE_H + 44, right_x + w - 10,
          TITLE_H + 44, C_BORDER, 1);
-    text(s_outline_canvas, s_designer_visible ? "LAYERS" : "SYMBOLS",
-         right_x + 14, TITLE_H + 54, C_TEXT_DIM, ui9);
 
     outline_clamp_scroll();
     int count = outline_row_count();
@@ -2292,7 +2608,7 @@ static void draw_outline(void)
                  OUTLINE_ROW_H, 8, C_SELECT);
         else if (hovered)
             fill(s_outline_canvas, right_x + 6, row_y - 2, w - 12,
-                 OUTLINE_ROW_H, 3, C_HOVER_SOFT);
+                 OUTLINE_ROW_H, 8, C_HOVER_SOFT);
 
         if (label)
         {
@@ -2300,18 +2616,17 @@ static void draw_outline(void)
             int right_pad = detail[0] ? 34 : 8;
             icon_center(s_outline_canvas, icon, right_x + 15 + indent,
                         row_y + 7, 11,
-                        selected ? C_PRIMARY : C_TEXT_FAINT);
+                        selected ? C_ON_SELECT : C_TEXT_FAINT);
             text_fit(s_outline_canvas, label, text_x, row_y,
                      right_x + w - right_pad - text_x,
-                     selected ? C_TEXT : C_TEXT_SOFT, ui10);
+                     selected ? C_ON_SELECT : C_TEXT_SOFT, ui10);
             if (detail[0])
                 text(s_outline_canvas, detail, right_x + w - 26, row_y + 1,
-                     C_TEXT_FAINT, ui9);
+                     selected ? C_ON_SELECT : C_TEXT_FAINT, ui9);
         }
         row_y += OUTLINE_ROW_H;
     }
 
-                   
     if (count > visible)
     {
         int track_y = OUTLINE_ROWS_TOP - 2;
@@ -2329,34 +2644,31 @@ static void draw_outline(void)
              C_TEXT_FAINT);
     }
 
-                                                       
     if (s_designer_visible)
     {
         int footer_y = status_y - OUTLINE_FOOTER_H;
         line(s_outline_canvas, right_x + 10, footer_y, right_x + w - 10,
              footer_y, C_BORDER, 1);
-        text(s_outline_canvas, "SELECTED", right_x + 14, footer_y + 10,
-             C_TEXT_DIM, ui9);
         if (s_design_doc.selected > 0 &&
             s_design_doc.selected < s_design_doc.node_count)
         {
             const IdeDesignNode *node = &s_design_doc.nodes[s_design_doc.selected];
             char detail[64];
-            text_fit(s_outline_canvas, node->tag, right_x + 14, footer_y + 25,
+            text_fit(s_outline_canvas, node->tag, right_x + 14, footer_y + 15,
                      w - 28, C_PRIMARY, ui11);
             snprintf(detail, sizeof(detail), "%d, %d  ·  %dx%d", node->x,
                      node->y, node->width, node->height);
-            text_fit(s_outline_canvas, detail, right_x + 14, footer_y + 42,
+            text_fit(s_outline_canvas, detail, right_x + 14, footer_y + 32,
                      w - 28, C_TEXT_SOFT, ui9);
             text_fit(s_outline_canvas, "Double-click to edit properties",
-                     right_x + 14, footer_y + 58, w - 28, C_TEXT_FAINT, ui9);
+                     right_x + 14, footer_y + 48, w - 28, C_TEXT_FAINT, ui9);
         }
         else
         {
             text_fit(s_outline_canvas, "Nothing selected", right_x + 14,
-                     footer_y + 27, w - 28, C_TEXT_FAINT, ui10);
+                     footer_y + 17, w - 28, C_TEXT_FAINT, ui10);
             text_fit(s_outline_canvas, "Click a layer to select it",
-                     right_x + 14, footer_y + 46, w - 28, C_TEXT_FAINT, ui9);
+                     right_x + 14, footer_y + 36, w - 28, C_TEXT_FAINT, ui9);
         }
     }
         else
@@ -2366,36 +2678,6 @@ static void draw_outline(void)
                      count == 1 ? "" : "s");
         text(s_outline_canvas, detail, right_x + 14, status_y - 22,
              C_TEXT_FAINT, ui9);
-    }
-}
-
-static void draw_designer_tree(AromaNode *canvas, int x, int *y, int w, int depth)
-{
-    int indent = depth * 14;
-    for (int i = 0; i < s_design_doc.node_count; i++)
-    {
-        if (s_design_doc.nodes[i].depth != depth)
-            continue;
-        bool is_root = i == s_design_doc.root;
-        bool is_selected = i == s_design_doc.selected;
-        const char *tag = s_design_doc.nodes[i].tag;
-        const char *text_val = ide_design_attr(&s_design_doc, i, "text");
-        char label[96];
-        if (text_val && text_val[0])
-            snprintf(label, sizeof(label), "%s · %s", tag, text_val);
-        else
-            snprintf(label, sizeof(label), "%s", tag);
-        if (is_selected)
-            fill(canvas, x - 4, *y - 2, w - 4, 18, 8, C_SELECT);
-        text_fit(canvas, label, x + indent, *y, w - indent - 10,
-                 is_selected ? C_TEXT : C_TEXT_SOFT, font_ui(10));
-        if (is_root)
-            text(canvas, "[root]", x + indent + text_width(font_ui(10), label) + 4,
-                 *y, C_TEXT_FAINT, font_ui(9));
-        *y += 18;
-        if (*y > status_y - 30)
-            return;
-        draw_designer_tree(canvas, x, y, w, depth + 1);
     }
 }
 
@@ -2497,8 +2779,6 @@ static void draw_panel(void)
     if (!s_panel_visible)
         return;
 
-                                                                           
-                                                                            
     int pw = s_panel_detached ? s_panel_detached_w : panel_w;
     int ph = s_panel_detached ? s_panel_detached_h : panel_h;
     if (pw <= 0)
@@ -2506,7 +2786,7 @@ static void draw_panel(void)
     if (ph <= 0)
         ph = panel_h;
     int px = s_panel_detached ? 0 : SIDEBAR_X;
-    int py = s_panel_detached ? 0 : panel_y;
+    int py = s_panel_detached ? s_panel_detached_inset : panel_y;
     int right_x = px + pw;
 
     s_panel_draw_canvas = canvas;
@@ -2517,7 +2797,7 @@ static void draw_panel(void)
     s_panel_draw_h = ph;
 
     fill(canvas, px, py, pw, ph, 0, C_PANEL);
-    fill(canvas, px, py, pw, PANEL_HEADER_H, 0, M3_SURFACE_LOW);
+    fill(canvas, px, py, pw, PANEL_HEADER_H, 0, M3_SURFACE_CONTAINER);
 
     AromaFont *ui11 = font_ui(11);
     int problems = 0;
@@ -2537,19 +2817,19 @@ static void draw_panel(void)
         bool active = s_panel_tab == i;
         int width = text_width(ui11, k_panel_tabs[i]);
         if (s_panel_tab_hover == i && !active)
-            fill(canvas, tab_x - 5, tab_bar_y, width + 10, 20, 3,
+            fill(canvas, tab_x - 6, tab_bar_y - 2, width + 12, 24, 8,
                  C_HOVER_SOFT);
         text(canvas, label, tab_x, tab_text_y,
-             active ? C_TEXT : C_TEXT_DIM, ui11);
+             active ? C_PRIMARY : C_TEXT_DIM, ui11);
         if (active)
             fill(canvas, tab_x, py + PANEL_HEADER_H - 3,
-                 width, 2, 0, C_PRIMARY);
+                 width, 3, 2, C_PRIMARY);
     }
 
     if (s_panel_icon_hover == 1)
-        fill(canvas, right_x - 56, tab_bar_y, 20, 20, 4, C_HOVER);
+        fill(canvas, right_x - 58, tab_bar_y - 2, 24, 24, 12, C_HOVER_SOFT);
     if (s_panel_icon_hover == 2)
-        fill(canvas, right_x - 30, tab_bar_y, 20, 20, 4, C_HOVER);
+        fill(canvas, right_x - 32, tab_bar_y - 2, 24, 24, 12, C_HOVER_SOFT);
     icon_center(canvas, AROMA_ICON_REFRESH, right_x - 46, tab_text_y + 6,
                 14, C_TEXT_DIM);
     if (s_panel_detached)
@@ -2577,9 +2857,8 @@ static void draw_panel(void)
         break;
     }
 
-                                              
     if (!s_panel_detached && !s_menu_hover)
-        fill(canvas, SIDEBAR_X, panel_y - 4, panel_w, 4, 0,
+        fill(canvas, SIDEBAR_X, panel_y - 2, panel_w, 2, 0,
              s_resizing_panel ? C_PRIMARY : C_BORDER);
 
     if (s_panel_detached)
@@ -2610,10 +2889,6 @@ static AromaNode *window_root_node(AromaWindow *window)
     return NULL;
 }
 
-                                                                       
-                                                                           
-                                                                      
-                                                     
 static void ide_refit_after_dock_change(void)
 {
     ide_layout_recalc();
@@ -2632,12 +2907,12 @@ static void ide_refit_after_dock_change(void)
 
 static void panel_restore_attached(bool destroy_window, bool announce)
 {
-                                                                              
-                                 
+    (void)announce;
     s_panel_detached = false;
     s_panel_detached_canvas = NULL;
     s_panel_detached_w = 0;
     s_panel_detached_h = 0;
+    s_panel_detached_inset = 0;
 
     if (destroy_window && s_panel_detached_window)
         aroma_ui_destroy_window(s_panel_detached_window);
@@ -2654,8 +2929,6 @@ static void panel_restore_attached(bool destroy_window, bool announce)
     ide_refit_after_dock_change();
     if (s_panel_visible && s_panel_canvas)
         aroma_ui_set_focused_node(s_panel_canvas);
-    if (announce)
-        toast("Panel docked");
 }
 
 static void panel_detach(void)
@@ -2666,12 +2939,9 @@ static void panel_detach(void)
     if (!s_panel_visible)
         s_panel_visible = true;
 
-                                                                           
-                                          
     int detach_w = panel_w < 520 ? 520 : panel_w;
     int detach_h = panel_h < 260 ? 260 : panel_h;
 
-                                                    
     if (s_panel_canvas)
         aroma_node_set_hidden(s_panel_canvas, true);
     if (s_panel_bg)
@@ -2679,7 +2949,8 @@ static void panel_detach(void)
     if (s_div_panel_top)
         aroma_node_set_hidden(s_div_panel_top, true);
 
-    s_panel_detached_window = aroma_ui_create_window("Panel", detach_w, detach_h);
+    s_panel_detached_window =
+        aroma_ui_create_window_with_titlebar("Panel", detach_w, detach_h, true);
     AromaNode *root = window_root_node(s_panel_detached_window);
     if (!root)
     {
@@ -2712,8 +2983,12 @@ static void panel_detach(void)
         return;
     }
 
-                                                                             
     aroma_node_set_layout_fill(s_panel_detached_canvas);
+    s_panel_detached_inset = root->content_inset_top;
+    /* The canvas was added after the window's initial layout pass.  Lay it out
+     * once so its origin moves below the framework titlebar. */
+    aroma_node_update_layout(root, 0, 0, detach_w,
+                             detach_h + s_panel_detached_inset);
     subscribe_node(s_panel_detached_canvas, EVENT_TYPE_KEY_PRESS, panel_on_key);
     subscribe_node(s_panel_detached_canvas, EVENT_TYPE_MOUSE_MOVE, panel_on_move);
     subscribe_node(s_panel_detached_canvas, EVENT_TYPE_MOUSE_CLICK, panel_on_click);
@@ -2732,12 +3007,8 @@ static void panel_detach(void)
     aroma_node_invalidate(s_panel_detached_canvas);
     aroma_ui_request_redraw(s_panel_detached_window);
     aroma_ui_request_frame();
-    toast("Panel detached - use the dock icon to reattach");
 }
 
-                                                                           
-                                                                             
-                                                         
 static bool panel_detached_on_resize(AromaEvent *event, void *user_data)
 {
     (void)user_data;
@@ -2748,8 +3019,6 @@ static bool panel_detached_on_resize(AromaEvent *event, void *user_data)
     return true;
 }
 
-                                                                        
-                                          
 static bool panel_detached_on_focus_gained(AromaEvent *event, void *user_data)
 {
     (void)event;
@@ -2775,9 +3044,6 @@ static void panel_toggle_detach(void)
         panel_detach();
 }
 
-                                                                           
-                                                                          
-                                           
 static void panel_sync_detached_size(void)
 {
     if (!s_panel_detached || !s_panel_detached_canvas)
@@ -2795,8 +3061,6 @@ static void panel_sync_detached_size(void)
         aroma_ui_request_redraw(s_panel_detached_window);
 }
 
-                                                                         
-                                                                               
 static bool sidebar_detached_on_resize(AromaEvent *event, void *user_data)
 {
     (void)user_data;
@@ -2825,19 +3089,11 @@ static bool sidebar_detached_on_focus_gained(AromaEvent *event,
     return true;
 }
 
-static AromaNode *sidebar_get_canvas(void)
-{
-    if (s_sidebar_detached && s_sidebar_detached_canvas)
-        return s_sidebar_detached_canvas;
-    return s_sidebar_canvas;
-}
-
 static void sidebar_restore_attached(bool destroy_window, bool announce)
 {
+    (void)announce;
     s_sidebar_detached = false;
 
-                                                                       
-                                                     
     if (s_sidebar_canvas_saved)
     {
         s_sidebar_canvas = s_sidebar_canvas_saved;
@@ -2857,8 +3113,6 @@ static void sidebar_restore_attached(bool destroy_window, bool announce)
         aroma_node_set_hidden(s_div_rail_right, false);
 
     ide_refit_after_dock_change();
-    if (announce)
-        toast("Sidebar docked");
 }
 
 static void sidebar_detach(void)
@@ -2881,8 +3135,8 @@ static void sidebar_detach(void)
     if (detach_h < 420)
         detach_h = 420;
 
-    s_sidebar_detached_window = aroma_ui_create_window("Sidebar", s_sidebar_w,
-                                                       detach_h);
+    s_sidebar_detached_window = aroma_ui_create_window_with_titlebar(
+        "Sidebar", s_sidebar_w, detach_h, true);
     AromaNode *root = window_root_node(s_sidebar_detached_window);
     if (!root)
     {
@@ -2920,6 +3174,10 @@ static void sidebar_detach(void)
     }
 
     aroma_node_set_layout_fill(s_sidebar_detached_canvas);
+    /* Match the panel's detached window: run the first layout pass after the
+     * canvas is attached so it starts below the framework titlebar. */
+    aroma_node_update_layout(root, 0, 0, s_sidebar_w,
+                             detach_h + root->content_inset_top);
     subscribe_node(s_sidebar_detached_canvas, EVENT_TYPE_MOUSE_MOVE,
                    sidebar_on_move);
     subscribe_node(s_sidebar_detached_canvas, EVENT_TYPE_MOUSE_CLICK,
@@ -2939,7 +3197,6 @@ static void sidebar_detach(void)
     aroma_node_invalidate(s_sidebar_detached_canvas);
     aroma_ui_request_redraw(s_sidebar_detached_window);
     aroma_ui_request_frame();
-    toast("Sidebar detached - use the dock icon to reattach");
 }
 
 static void sidebar_attach(void)
@@ -2951,13 +3208,14 @@ static void sidebar_attach(void)
 
 static void sidebar_toggle_detach(void)
 {
+    if (!s_sidebar_detached && s_sidebar_hidden)
+        return;
     if (s_sidebar_detached)
         sidebar_attach();
     else
         sidebar_detach();
 }
 
-/* Kept only so markup that references the "new_note" callback still loads. */
 static void preview_new_note(void *user_data)
 {
     (void)user_data;
@@ -2984,14 +3242,6 @@ static void ide_window_closed(AromaWindow *window, void *user_data)
 {
     (void)user_data;
 
-    if (window == s_changelog_window)
-    {
-        s_changelog_window = NULL;
-        s_changelog_visible = false;
-        s_home_dirty = true;
-        ide_home_draw();
-        aroma_node_invalidate(s_home_canvas);
-    }
     if (window == s_settings_window)
     {
         s_settings_window = NULL;
@@ -3007,6 +3257,13 @@ static void ide_window_closed(AromaWindow *window, void *user_data)
         s_settings_desc_label = NULL;
         s_settings_experimental_badge = NULL;
         s_settings_close_button = NULL;
+        s_settings_search_box = NULL;
+        s_settings_search_canvas = NULL;
+        s_settings_search_active = false;
+        s_settings_search_resetting = false;
+        s_settings_search_result_count = 0;
+        s_settings_search_hover = -1;
+        s_settings_search_scroll = 0;
         s_settings_label_count = 0;
         s_settings_dropdown_count = 0;
         draw_rail();
@@ -3034,28 +3291,22 @@ static void draw_status(void)
     int center_y = status_y + STATUS_H / 2;
     int text_y = status_y + 9;
 
-
-    text(s_status_canvas, "0", 84, text_y, C_STATUS_SOFT, mono);
-    icon_center(s_status_canvas, AROMA_ICON_KEYBOARD_ARROW_UP, 96, center_y, 11,
-                C_STATUS_SOFT);
-    text(s_status_canvas, "1", 106, text_y, C_STATUS_SOFT, mono);
-
     int errors = 0;
     int warnings = 0;
     count_diagnostics(&errors, &warnings, NULL);
-    icon_center(s_status_canvas, AROMA_ICON_ERROR, 134, center_y, 12, C_STATUS_TEXT);
+    icon_center(s_status_canvas, AROMA_ICON_ERROR, 16, center_y, 12, C_STATUS_TEXT);
     char error_text[16];
     snprintf(error_text, sizeof(error_text), "%d", errors);
-    text(s_status_canvas, error_text, 146, text_y, C_STATUS_TEXT, mono);
-    icon_center(s_status_canvas, AROMA_ICON_WARNING, 170, center_y, 12, C_STATUS_TEXT);
+    text(s_status_canvas, error_text, 28, text_y, C_STATUS_TEXT, mono);
+    icon_center(s_status_canvas, AROMA_ICON_WARNING, 52, center_y, 12, C_STATUS_TEXT);
     char warning_text[16];
     snprintf(warning_text, sizeof(warning_text), "%d", warnings);
-    text(s_status_canvas, warning_text, 182, text_y, C_STATUS_TEXT, mono);
+    text(s_status_canvas, warning_text, 64, text_y, C_STATUS_TEXT, mono);
 
-    icon_center(s_status_canvas, AROMA_ICON_CHECK_CIRCLE, 214, center_y, 12,
+    icon_center(s_status_canvas, AROMA_ICON_CHECK_CIRCLE, 96, center_y, 12,
                 C_STATUS_TEXT);
     text(s_status_canvas, s_lsp_connected ? "LSP: Connected" : "LSP: Starting",
-         226, text_y, C_STATUS_TEXT, ui11);
+         108, text_y, C_STATUS_TEXT, ui11);
 
     char cursor_text[48];
     snprintf(cursor_text, sizeof(cursor_text), "Ln %d, Col %d", s_line, s_column);
@@ -3094,15 +3345,13 @@ static void draw_status(void)
     right -= width;
     text(s_status_canvas, cursor_text, right, text_y, C_STATUS_TEXT, mono);
 
-    /* Anchor the language label to the left edge of the trailing cluster so a
-     * long file-type name can never run into the tab/encoding fields. */
     const char *language = s_active_file >= 0
                                ? language_label(ide_files[s_active_file].language)
                                : "AromaUI";
     int language_width = text_width(ui11, language);
     int language_x = right - 16 - language_width;
     int center_right = right_x;
-    if (language_x >= 340 + 40)
+    if (language_x >= 260 + 40)
     {
         text(s_status_canvas, language, language_x, text_y, C_STATUS_SOFT, ui11);
         if (language_x - 12 < center_right)
@@ -3110,31 +3359,29 @@ static void draw_status(void)
     }
     else
     {
-        /* Too tight for the label; drop it instead of drawing over the
-         * cursor position or the centered project summary. */
         center_right = right - 12;
     }
-    if (center_right < 340)
-        center_right = 340;
+    if (center_right < 260)
+        center_right = 260;
 
     char status_center[256];
     if (s_project.target == 1)
         snprintf(status_center, sizeof(status_center),
-                 "AromaUI Studio  ·  %s  ·  Android: %s  ·  %d files",
+                 "%s  ·  Android: %s  ·  %d files",
                  ide_workspace_project_name(),
                  s_project.android_serial[0] ? s_project.android_serial
                                              : "no device",
                  ide_file_count);
     else
         snprintf(status_center, sizeof(status_center),
-                 "AromaUI Studio  ·  %s  ·  Linux  ·  %d files",
+                 "%s  ·  Linux  ·  %d files",
                  ide_workspace_project_name(), ide_file_count);
-    if (center_right > 340)
-        text_fit(s_status_canvas, status_center, 340, text_y,
-                 center_right - 340, C_STATUS_SOFT, ui11);
+    if (center_right > 260)
+        text_fit(s_status_canvas, status_center, 260, text_y,
+                 center_right - 260, C_STATUS_SOFT, ui11);
     if (s_status_hover == 1)
-        fill(s_status_canvas, win_w - 63, status_y + 5, 26, 22, 4,
-             M3_PRIMARY_CONTAINER);
+        fill(s_status_canvas, win_w - 62, status_y + 4, 24, 24, 12,
+             C_HOVER_SOFT);
     icon_center(s_status_canvas, AROMA_ICON_DASHBOARD, win_w - 50, center_y, 14,
                 C_STATUS_TEXT);
     icon_center(s_status_canvas, AROMA_ICON_ADD_ALERT, win_w - 22, center_y, 13,
@@ -3146,8 +3393,8 @@ static int menu_item_y(int index)
     int y = MENU_panel_y + 6;
     for (int i = 0; i < index; i++)
     {
-        y += MENU_ITEM_H;
-        if (i == 3)
+        y += MENU_DROPDOWN_ITEM_H;
+        if (i == k_menu_separator_before[s_menu_index] - 1)
             y += 8;
     }
     return y;
@@ -3177,9 +3424,6 @@ static int s_wiz_h;
 #define WIZ_CONTENT_Y (s_wiz_y + 152)
 #define WIZ_FOOTER_Y (s_wiz_y + s_wiz_h - 58)
 
-                                                                        
-                                                                        
-                                                                        
 #define PROPS_ROW_H 22
 #define PROPS_HEADER_H 74
 #define PROPS_FOOTER_H 44
@@ -3206,7 +3450,6 @@ static int props_count(void)
     return n;
 }
 
-                                                         
 static int props_schema_at(int row)
 {
     int sel = s_design_doc.selected;
@@ -3272,7 +3515,6 @@ static const char *const *props_options(int schema_idx, int *count)
                                  k_prop_schema_all[schema_idx].key, count);
 }
 
-                                                                           
 static bool props_apply(int schema_idx, const char *value)
 {
     int index = s_design_doc.selected;
@@ -3307,7 +3549,7 @@ static bool props_apply(int schema_idx, const char *value)
     if (current && strcmp(current, value) == 0)
     {
         s_dialog_error[0] = '\0';
-        return true;                                              
+        return true;
     }
 
     bool quoted = !schema->is_numeric || has_unit;
@@ -3348,7 +3590,7 @@ static void props_begin_edit(int row)
     int count = 0;
     if (props_options(schema_idx, &count) && count > 0)
     {
-        props_cycle(schema_idx, 1);                                        
+        props_cycle(schema_idx, 1);
         return;
     }
     const char *cur = ide_design_attr(&s_design_doc, s_design_doc.selected,
@@ -3366,8 +3608,6 @@ static bool props_on_key(uint32_t key)
     bool bs = key == 8 || key == 0xFF08 || key == 0x7F;
     int sel = s_design_doc.selected;
 
-                                                                            
-                                                                         
     if (esc)
     {
         close_dialog();
@@ -3438,8 +3678,6 @@ static bool props_hit_test(AromaNode *node, int x, int y, void *user_data)
 {
     (void)node;
     (void)user_data;
-    /* Only the docked panel belongs to the properties overlay. Clicks
-       elsewhere must reach the editor or designer underneath it. */
     props_update_geometry();
     return x >= s_dialog_x && x < s_dialog_x + s_dialog_w &&
            y >= s_dialog_y && y < s_dialog_y + s_dialog_h;
@@ -3447,8 +3685,6 @@ static bool props_hit_test(AromaNode *node, int x, int y, void *user_data)
 
 static bool props_on_click(int x, int y)
 {
-    /* ide_layout_recalc() restores the centered modal rect each frame, so
-       refresh the docked properties panel bounds before hit-testing. */
     props_update_geometry();
     if (x < s_dialog_x || x >= s_dialog_x + s_dialog_w || y < s_dialog_y ||
         y >= s_dialog_y + s_dialog_h)
@@ -3474,7 +3710,7 @@ static bool props_on_click(int x, int y)
     {
         properties_dialog_submit();
         if (s_dialog_prop_edit_row >= 0)
-            return true;                                  
+            return true;
     }
     if (s_dialog_prop_edit_row == row)
         return true;
@@ -3584,18 +3820,7 @@ static void open_dialog(IdeDialogMode mode, const char *initial)
     }
     else if (mode == IDE_DIALOG_ANDROID_DEVICES)
     {
-        s_dialog_w = win_w - 160;
-        if (s_dialog_w > 700)
-            s_dialog_w = 700;
-        if (s_dialog_w < 480)
-            s_dialog_w = win_w - 40;
-        s_dialog_h = win_h - 140;
-        if (s_dialog_h > 560)
-            s_dialog_h = 560;
-        if (s_dialog_h < 380)
-            s_dialog_h = win_h - 60;
-        s_dialog_x = (win_w - s_dialog_w) / 2;
-        s_dialog_y = (win_h - s_dialog_h) / 2;
+        android_dev_dialog_geometry();
         s_android_device_scroll = 0;
         s_android_device_hover = -1;
     }
@@ -3620,6 +3845,93 @@ static void open_dialog(IdeDialogMode mode, const char *initial)
     draw_dialog();
 }
 
+/* Writes <project>/.studio/bug-reports/bug-<epoch>.txt with the user's
+ * description plus context that makes the report reproducible. */
+static bool bug_report_write(const char *description, char *path_out,
+                             size_t path_cap)
+{
+    const char *root = ide_workspace_root_path();
+    if (!root || !root[0])
+        root = ".";
+    char dir[IDE_PATH_MAX + 32];
+    snprintf(dir, sizeof(dir), "%s/.studio", root);
+    if (mkdir(dir, 0755) != 0 && errno != EEXIST)
+        return false;
+    snprintf(dir, sizeof(dir), "%s/.studio/bug-reports", root);
+    if (mkdir(dir, 0755) != 0 && errno != EEXIST)
+        return false;
+
+    time_t now = time(NULL);
+    FILE *f = NULL;
+    /* "wx" never overwrites: two reports in the same second get -2, -3, ... */
+    for (int attempt = 1; attempt <= 99 && !f; attempt++)
+    {
+        int n;
+        if (attempt == 1)
+            n = snprintf(path_out, path_cap, "%s/bug-%lld.txt", dir,
+                         (long long)now);
+        else
+            n = snprintf(path_out, path_cap, "%s/bug-%lld-%d.txt", dir,
+                         (long long)now, attempt);
+        if (n < 0 || (size_t)n >= path_cap)
+        {
+            errno = ENAMETOOLONG;
+            return false;
+        }
+        f = fopen(path_out, "wx");
+        if (!f && errno != EEXIST)
+            return false;
+    }
+    if (!f)
+        return false;
+
+    char stamp[32] = "";
+    struct tm tmv;
+    if (localtime_r(&now, &tmv))
+        strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &tmv);
+
+    fprintf(f, "AromaUI Studio bug report\n");
+    fprintf(f, "Time: %s\n", stamp);
+    const char *project_name = ide_workspace_project_name();
+    fprintf(f, "Project: %s (%s)\n\n",
+            project_name && project_name[0] ? project_name : "(unnamed)", root);
+    fprintf(f, "Description:\n%s\n\n", description);
+    fprintf(f, "Window: %dx%d\n", win_w, win_h);
+    fprintf(f, "LSP: %s\n", s_lsp_connected ? "connected" : "not connected");
+    if (s_active_file >= 0 && s_active_file < ide_file_count)
+        fprintf(f, "Active file: %s%s\n", ide_files[s_active_file].path,
+                ide_files[s_active_file].dirty ? " (unsaved changes)" : "");
+    else
+        fprintf(f, "Active file: none\n");
+    if (s_designer_visible && s_design_doc.valid)
+    {
+        fprintf(f, "Designer: open, %d nodes, zoom %s",
+                s_design_doc.node_count,
+                s_designer_zoom_scale > 0 ? "" : "fit");
+        if (s_designer_zoom_scale > 0)
+            fprintf(f, "%d%%", (s_designer_zoom_scale * 100) / 256);
+        fprintf(f, "\n");
+        int sel = s_design_doc.selected;
+        if (sel >= 0 && sel < s_design_doc.node_count)
+            fprintf(f, "Selected widget: %s\n", s_design_doc.nodes[sel].tag);
+    }
+    else
+        fprintf(f, "Designer: not open\n");
+
+    fprintf(f, "\nRecent log (newest last):\n");
+    int first = s_log_count > 25 ? s_log_count - 25 : 0;
+    for (int i = first; i < s_log_count && i < LOG_CAPACITY; i++)
+        fprintf(f, "[%s] %s %s\n", s_logs[i].time_text, s_logs[i].method,
+                s_logs[i].message);
+
+    if (fclose(f) != 0)
+    {
+        remove(path_out);
+        return false;
+    }
+    return true;
+}
+
 static void dialog_submit(void)
 {
     char value[IDE_PATH_MAX];
@@ -3634,6 +3946,22 @@ static void dialog_submit(void)
     {
         snprintf(s_dialog_error, sizeof(s_dialog_error), "Enter a value first");
         draw_dialog();
+        return;
+    }
+
+    if (s_dialog_mode == IDE_DIALOG_BUG_REPORT)
+    {
+        char report_path[IDE_PATH_MAX + 64];
+        if (!bug_report_write(start, report_path, sizeof(report_path)))
+        {
+            snprintf(s_dialog_error, sizeof(s_dialog_error),
+                     "Could not save the report: %s", strerror(errno));
+            draw_dialog();
+            return;
+        }
+        close_dialog();
+        log_add("studio/bugReport", "Saved %s", report_path);
+        toast("Bug report saved to %s", report_path);
         return;
     }
 
@@ -3662,7 +3990,6 @@ static void dialog_submit(void)
         close_dialog();
         ide_open_file(index, false);
         log_add("workspace/applyEdit", "Created %s", ide_files[index].path);
-        toast("Created %s", ide_files[index].path);
         draw_all();
         return;
     }
@@ -3695,7 +4022,6 @@ static void dialog_submit(void)
 
     if (s_dialog_mode == IDE_DIALOG_NEW_PROJECT)
     {
-                                              
         char name[PROJECT_NAME_MAX];
         char path[PROJECT_PATH_MAX];
         name[0] = '\0';
@@ -3774,7 +4100,6 @@ static void dialog_submit(void)
             snprintf(s_home_project_path, sizeof(s_home_project_path), "%s", start);
             s_home_mode = false;
 
-                                                                                
             snprintf(s_home_recent_project_path, sizeof(s_home_recent_project_path),
                      "%s", start);
             snprintf(s_home_recent_project_name, sizeof(s_home_recent_project_name),
@@ -3804,12 +4129,10 @@ static void dialog_submit(void)
         if (strcmp(start, "build") == 0 || strcmp(start, "> build") == 0)
         {
             project_build();
-            toast("Build started");
         }
         else if (strcmp(start, "run") == 0 || strcmp(start, "> run") == 0)
         {
             project_run();
-            toast("Run started");
         }
         else if (strcmp(start, "new file") == 0 || strcmp(start, "> new file") == 0)
         {
@@ -4039,6 +4362,21 @@ static void wizard_cmake_identifier(const char *name, char *out,
     out[used] = '\0';
 }
 
+#define WIZARD_THEME_BLOCK \
+    "    Theme {\n" \
+    "        base: material_black\n" \
+    "        primary: #FF64D2FF\n" \
+    "        primary_dark: #FF0E7490\n" \
+    "        primary_light: #FFA5E8FF\n" \
+    "        secondary: #FFC9A7FF\n" \
+    "        background: #FF0E1116\n" \
+    "        surface: #FF151A21\n" \
+    "        text_primary: #FFF2F5F8\n" \
+    "        text_secondary: #FFA7B0BA\n" \
+    "        border: #FF2C3642\n" \
+    "        error: #FFFFB4AB\n" \
+    "    }\n"
+
 static void wizard_default_markup(int template_id, const char *title,
                                   char *out, size_t out_size)
 {
@@ -4046,128 +4384,190 @@ static void wizard_default_markup(int template_id, const char *title,
     {
         snprintf(out, out_size,
                  "Window {\n"
-                 "    width: 800\n"
-                 "    height: 600\n"
+                 "    width: 960\n"
+                 "    height: 640\n"
                  "    title: \"%s\"\n"
+                 WIZARD_THEME_BLOCK
                  "\n"
-                 "    Card {\n"
-                 "        x: 0\n"
-                 "        y: 0\n"
-                 "        width: 228\n"
-                 "        height: 600\n"
-                 "        type: filled\n"
-                 "        color: \"#171A21\"\n"
-                 "        corner_radius: 0\n"
+                 "    Card { x: 0 y: 0 width: 960 height: 640 type: filled color: \"#0E1116\" corner_radius: 0 }\n"
+                 "    Card { x: 0 y: 0 width: 240 height: 640 type: filled color: \"#121820\" corner_radius: 0 }\n"
+                 "    Card { x: 239 y: 0 width: 1 height: 640 type: filled color: \"#232C36\" corner_radius: 0 }\n"
                  "\n"
-                 "        Label { text: \"%s\" x: 24 y: 28 style: \"large\" }\n"
-                 "        Label { text: \"NOTES\" x: 24 y: 62 style: \"small\" }\n"
-                 "        Button {\n"
-                 "            text: \"New note\"\n"
-                 "            x: 24\n"
-                 "            y: 94\n"
-                 "            width: 180\n"
-                 "            height: 44\n"
-                 "            type: filled\n"
-                 "            on_click: \"new_note\"\n"
-                 "        }\n"
-                 "        Label { text: \"Welcome\" x: 24 y: 172 style: \"medium\" }\n"
-                 "        Label { text: \"Drag a Label or Button onto this page.\" x: 24 y: 198 style: \"small\" }\n"
-                 "    }\n"
+                 "    Icon { x: 24 y: 24 size: 20 icon_size: 20 text: \"AROMA_ICON_NOTE\" color: \"#64D2FF\" }\n"
+                 "    Label { text: \"Notes\" x: 54 y: 22 size: 22 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"Workspace\" x: 54 y: 50 size: 11 color: \"#707B86\" }\n"
+                 "    Button { text: \"New note\" x: 20 y: 88 width: 200 height: 42 type: filled size: 14 color: \"#64D2FF\" text_color: \"#0E1116\" on_click: \"new_note\" }\n"
                  "\n"
-                 "    Label { text: \"Today\" x: 260 y: 32 style: \"large\" }\n"
-                 "    Card {\n"
-                 "        x: 260\n"
-                 "        y: 80\n"
-                 "        width: 500\n"
-                 "        height: 150\n"
-                 "        type: elevated\n"
-                 "        corner_radius: 12\n"
+                 "    Label { text: \"LIBRARY\" x: 24 y: 152 size: 10 color: \"#707B86\" }\n"
+                 "    Card { x: 16 y: 174 width: 208 height: 38 type: filled color: \"#17333F\" corner_radius: 10 }\n"
+                 "    Icon { x: 32 y: 186 size: 16 icon_size: 16 text: \"AROMA_ICON_NOTE\" color: \"#64D2FF\" }\n"
+                 "    Label { text: \"All notes\" x: 58 y: 184 size: 12 color: \"#EAF8FF\" }\n"
+                 "    Icon { x: 32 y: 224 size: 16 icon_size: 16 text: \"AROMA_ICON_STAR\" color: \"#707B86\" }\n"
+                 "    Label { text: \"Favorites\" x: 58 y: 222 size: 12 color: \"#A7B0BA\" }\n"
+                 "    Icon { x: 32 y: 260 size: 16 icon_size: 16 text: \"AROMA_ICON_ARCHIVE\" color: \"#707B86\" }\n"
+                 "    Label { text: \"Archive\" x: 58 y: 258 size: 12 color: \"#A7B0BA\" }\n"
                  "\n"
-                 "        Label { text: \"Your first card\" x: 22 y: 20 style: \"large\" }\n"
-                 "        Label { text: \"Edit the markup in Code view or drop widgets here.\" x: 22 y: 56 style: \"small\" }\n"
-                 "    }\n"
-                 "    Card {\n"
-                 "        x: 260\n"
-                 "        y: 250\n"
-                 "        width: 500\n"
-                 "        height: 120\n"
-                 "        type: outlined\n"
-                 "        corner_radius: 12\n"
+                 "    Label { text: \"TAGS\" x: 24 y: 310 size: 10 color: \"#707B86\" }\n"
+                 "    Card { x: 24 y: 338 width: 8 height: 8 type: filled color: \"#64D2FF\" corner_radius: 4 }\n"
+                 "    Label { text: \"Work\" x: 40 y: 334 size: 12 color: \"#A7B0BA\" }\n"
+                 "    Card { x: 24 y: 370 width: 8 height: 8 type: filled color: \"#C9A7FF\" corner_radius: 4 }\n"
+                 "    Label { text: \"Personal\" x: 40 y: 366 size: 12 color: \"#A7B0BA\" }\n"
+                 "    Card { x: 24 y: 402 width: 8 height: 8 type: filled color: \"#7BE0B0\" corner_radius: 4 }\n"
+                 "    Label { text: \"Ideas\" x: 40 y: 398 size: 12 color: \"#A7B0BA\" }\n"
                  "\n"
-                 "        Label { text: \"Next steps\" x: 22 y: 20 style: \"medium\" }\n"
-                 "        Label { text: \"Press F7 to build and F5 to run the project.\" x: 22 y: 52 style: \"small\" }\n"
-                 "    }\n"
-                 "    Label { id: \"status\" text: \"Ready\" x: 260 y: 410 style: \"small\" }\n"
+                 "    Label { text: \"WEEKLY ACTIVITY\" x: 24 y: 448 size: 10 color: \"#707B86\" }\n"
+                 "    Chart { x: 20 y: 472 width: 200 height: 96 type: \"bar\" series: \"2,4,3,6,4,7,5\" line_color: \"#64D2FF\" bar_gap: 8 grid: 0 frame: 0 pad_left: 0 pad_top: 0 pad_right: 0 pad_bottom: 0 size: 9 }\n"
+                 "    Label { text: \"12 notes · 3 shared\" x: 24 y: 582 size: 10 color: \"#707B86\" }\n"
+                 "    Label { id: \"status\" text: \"Ready\" x: 24 y: 610 size: 10 color: \"#707B86\" }\n"
+                 "\n"
+                 "    Label { text: \"All notes\" x: 272 y: 30 size: 28 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"12 notes · Updated just now\" x: 272 y: 68 size: 11 color: \"#707B86\" }\n"
+                 "    Card { x: 640 y: 28 width: 236 height: 38 type: filled color: \"#1A222C\" corner_radius: 19 }\n"
+                 "    Icon { x: 656 y: 40 size: 14 icon_size: 14 text: \"AROMA_ICON_SEARCH\" color: \"#707B86\" }\n"
+                 "    Label { text: \"Search notes\" x: 678 y: 38 size: 11 color: \"#707B86\" }\n"
+                 "    IconButton { x: 888 y: 28 size: 38 icon_size: 16 icon: \"AROMA_ICON_TUNE\" variant: filled color: \"#1A222C\" icon_color: \"#A7B0BA\" }\n"
+                 "\n"
+                 "    Card { x: 272 y: 112 width: 656 height: 132 type: filled color: \"#151A21\" corner_radius: 16 }\n"
+                 "    Card { x: 272 y: 124 width: 4 height: 108 type: filled color: \"#64D2FF\" corner_radius: 2 }\n"
+                 "    Label { text: \"Design review notes\" x: 296 y: 132 size: 18 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"The new dashboard direction is ready for review.\" x: 296 y: 164 size: 12 color: \"#A7B0BA\" }\n"
+                 "    Label { text: \"Focus on the chart hierarchy and sidebar rhythm.\" x: 296 y: 184 size: 12 color: \"#A7B0BA\" }\n"
+                 "    Label { text: \"Updated 12 min ago\" x: 296 y: 214 size: 10 color: \"#707B86\" }\n"
+                 "    Card { x: 784 y: 132 width: 112 height: 24 type: filled color: \"#17333F\" corner_radius: 12 }\n"
+                 "    Label { text: \"Product\" x: 802 y: 137 size: 10 color: \"#64D2FF\" }\n"
+                 "\n"
+                 "    Card { x: 272 y: 264 width: 320 height: 130 type: filled color: \"#151A21\" corner_radius: 16 }\n"
+                 "    Label { text: \"Weekly planning\" x: 292 y: 282 size: 16 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"Priorities for the week and open decisions.\" x: 292 y: 310 size: 11 color: \"#A7B0BA\" }\n"
+                 "    Label { text: \"Mon · 4 min read\" x: 292 y: 360 size: 10 color: \"#707B86\" }\n"
+                 "    Card { x: 512 y: 282 width: 60 height: 22 type: filled color: \"#2A2233\" corner_radius: 11 }\n"
+                 "    Label { text: \"Work\" x: 526 y: 287 size: 9 color: \"#C9A7FF\" }\n"
+                 "\n"
+                 "    Card { x: 608 y: 264 width: 320 height: 130 type: filled color: \"#151A21\" corner_radius: 16 }\n"
+                 "    Label { text: \"Product ideas\" x: 628 y: 282 size: 16 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"Small experiments worth testing next sprint.\" x: 628 y: 310 size: 11 color: \"#A7B0BA\" }\n"
+                 "    Label { text: \"Sun · 2 min read\" x: 628 y: 360 size: 10 color: \"#707B86\" }\n"
+                 "    Card { x: 848 y: 282 width: 60 height: 22 type: filled color: \"#17332B\" corner_radius: 11 }\n"
+                 "    Label { text: \"Ideas\" x: 860 y: 287 size: 9 color: \"#7BE0B0\" }\n"
+                 "\n"
+                 "    Card { x: 272 y: 410 width: 320 height: 130 type: filled color: \"#151A21\" corner_radius: 16 }\n"
+                 "    Label { text: \"Reading list\" x: 292 y: 428 size: 16 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"Design systems, motion and type references.\" x: 292 y: 456 size: 11 color: \"#A7B0BA\" }\n"
+                 "    Label { text: \"Sat · 6 min read\" x: 292 y: 506 size: 10 color: \"#707B86\" }\n"
+                 "    Card { x: 492 y: 428 width: 80 height: 22 type: filled color: \"#2A2233\" corner_radius: 11 }\n"
+                 "    Label { text: \"Personal\" x: 504 y: 433 size: 9 color: \"#C9A7FF\" }\n"
+                 "\n"
+                 "    Card { x: 608 y: 410 width: 320 height: 130 type: filled color: \"#151A21\" corner_radius: 16 }\n"
+                 "    Label { text: \"Meeting notes\" x: 628 y: 428 size: 16 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"Decisions from the weekly design sync.\" x: 628 y: 456 size: 11 color: \"#A7B0BA\" }\n"
+                 "    Label { text: \"Fri · 3 min read\" x: 628 y: 506 size: 10 color: \"#707B86\" }\n"
+                 "    Card { x: 848 y: 428 width: 60 height: 22 type: filled color: \"#2A2233\" corner_radius: 11 }\n"
+                 "    Label { text: \"Work\" x: 862 y: 433 size: 9 color: \"#C9A7FF\" }\n"
+                 "\n"
+                 "    Label { text: \"Showing 4 of 12 notes\" x: 272 y: 566 size: 10 color: \"#707B86\" }\n"
                  "}\n",
-                 title, title);
+                 title);
         return;
     }
     if (template_id == 2)
     {
         snprintf(out, out_size,
                  "Window {\n"
-                 "    width: 900\n"
-                 "    height: 620\n"
+                 "    width: 1000\n"
+                 "    height: 700\n"
                  "    title: \"%s\"\n"
+                 WIZARD_THEME_BLOCK
                  "\n"
-                 "    Card {\n"
-                 "        x: 0\n"
-                 "        y: 0\n"
-                 "        width: 900\n"
-                 "        height: 64\n"
-                 "        type: filled\n"
-                 "        color: \"#171A21\"\n"
-                 "        corner_radius: 0\n"
+                 "    Card { x: 0 y: 0 width: 1000 height: 700 type: filled color: \"#0E1116\" corner_radius: 0 }\n"
+                 "    Card { x: 0 y: 0 width: 232 height: 700 type: filled color: \"#121820\" corner_radius: 0 }\n"
+                 "    Card { x: 231 y: 0 width: 1 height: 700 type: filled color: \"#232C36\" corner_radius: 0 }\n"
                  "\n"
-                 "        Label { text: \"%s\" x: 28 y: 22 style: \"large\" }\n"
-                 "    }\n"
-                 "    Label { text: \"OVERVIEW\" x: 28 y: 92 style: \"small\" }\n"
-                 "    Card {\n"
-                 "        x: 28\n"
-                 "        y: 122\n"
-                 "        width: 260\n"
-                 "        height: 120\n"
-                 "        type: elevated\n"
-                 "        corner_radius: 12\n"
+                 "    Icon { x: 24 y: 24 size: 20 icon_size: 20 text: \"AROMA_ICON_DASHBOARD\" color: \"#64D2FF\" }\n"
+                 "    Label { text: \"Nova\" x: 54 y: 22 size: 22 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"Analytics\" x: 54 y: 50 size: 11 color: \"#707B86\" }\n"
                  "\n"
-                 "        Label { text: \"Active users\" x: 20 y: 18 style: \"small\" }\n"
-                 "        Label { text: \"12,480\" x: 20 y: 48 style: \"large\" }\n"
-                 "    }\n"
-                 "    Card {\n"
-                 "        x: 304\n"
-                 "        y: 122\n"
-                 "        width: 260\n"
-                 "        height: 120\n"
-                 "        type: elevated\n"
-                 "        corner_radius: 12\n"
+                 "    Label { text: \"MENU\" x: 24 y: 96 size: 10 color: \"#707B86\" }\n"
+                 "    Card { x: 16 y: 120 width: 200 height: 40 type: filled color: \"#17333F\" corner_radius: 12 }\n"
+                 "    Icon { x: 32 y: 132 size: 16 icon_size: 16 text: \"AROMA_ICON_DASHBOARD\" color: \"#64D2FF\" }\n"
+                 "    Label { text: \"Overview\" x: 58 y: 130 size: 12 color: \"#EAF8FF\" }\n"
+                 "    Icon { x: 32 y: 174 size: 16 icon_size: 16 text: \"AROMA_ICON_MULTILINE_CHART\" color: \"#707B86\" }\n"
+                 "    Label { text: \"Reports\" x: 58 y: 172 size: 12 color: \"#A7B0BA\" }\n"
+                 "    Icon { x: 32 y: 210 size: 16 icon_size: 16 text: \"AROMA_ICON_GROUP\" color: \"#707B86\" }\n"
+                 "    Label { text: \"Customers\" x: 58 y: 208 size: 12 color: \"#A7B0BA\" }\n"
+                 "    Icon { x: 32 y: 246 size: 16 icon_size: 16 text: \"AROMA_ICON_SETTINGS\" color: \"#707B86\" }\n"
+                 "    Label { text: \"Settings\" x: 58 y: 244 size: 12 color: \"#A7B0BA\" }\n"
                  "\n"
-                 "        Label { text: \"Sessions\" x: 20 y: 18 style: \"small\" }\n"
-                 "        Label { text: \"38,921\" x: 20 y: 48 style: \"large\" }\n"
-                 "    }\n"
-                 "    Card {\n"
-                 "        x: 580\n"
-                 "        y: 122\n"
-                 "        width: 260\n"
-                 "        height: 120\n"
-                 "        type: outlined\n"
-                 "        corner_radius: 12\n"
+                 "    Label { text: \"WEEKLY ACTIVITY\" x: 24 y: 310 size: 10 color: \"#707B86\" }\n"
+                 "    Chart { x: 20 y: 334 width: 192 height: 92 type: \"bar\" series: \"18,24,20,32,28,40,36\" line_color: \"#64D2FF\" bar_gap: 8 grid: 0 frame: 0 pad_left: 0 pad_top: 0 pad_right: 0 pad_bottom: 0 size: 9 }\n"
+                 "    Label { text: \"12%% more than last week\" x: 24 y: 434 size: 10 color: \"#7BE0B0\" }\n"
                  "\n"
-                 "        Label { text: \"Conversion\" x: 20 y: 18 style: \"small\" }\n"
-                 "        Label { text: \"4.8%%\" x: 20 y: 48 style: \"large\" }\n"
-                 "    }\n"
-                 "    Card {\n"
-                 "        x: 28\n"
-                 "        y: 274\n"
-                 "        width: 812\n"
-                 "        height: 270\n"
-                 "        type: outlined\n"
-                 "        corner_radius: 12\n"
+                 "    Card { x: 16 y: 596 width: 200 height: 72 type: filled color: \"#1A222C\" corner_radius: 14 }\n"
+                 "    Card { x: 32 y: 612 width: 32 height: 32 type: filled color: \"#64D2FF\" corner_radius: 16 }\n"
+                 "    Label { text: \"A\" x: 43 y: 619 size: 14 color: \"#0E1116\" }\n"
+                 "    Label { text: \"Ava Chen\" x: 76 y: 612 size: 12 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"Admin\" x: 76 y: 630 size: 10 color: \"#707B86\" }\n"
                  "\n"
-                 "        Label { text: \"Activity\" x: 24 y: 20 style: \"medium\" }\n"
-                 "        Canvas { x: 24 y: 58 width: 764 height: 180 }\n"
-                 "    }\n"
+                 "    Label { text: \"Overview\" x: 272 y: 30 size: 28 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"Welcome back, Ava. Here's your weekly summary.\" x: 272 y: 68 size: 11 color: \"#A7B0BA\" }\n"
+                 "    Card { x: 700 y: 28 width: 196 height: 36 type: filled color: \"#1A222C\" corner_radius: 18 }\n"
+                 "    Icon { x: 716 y: 40 size: 14 icon_size: 14 text: \"AROMA_ICON_SEARCH\" color: \"#707B86\" }\n"
+                 "    Label { text: \"Search\" x: 738 y: 38 size: 11 color: \"#707B86\" }\n"
+                 "    IconButton { x: 912 y: 28 size: 36 icon_size: 16 icon: \"AROMA_ICON_NOTIFICATIONS\" variant: filled color: \"#1A222C\" icon_color: \"#A7B0BA\" }\n"
+                 "\n"
+                 "    Card { x: 272 y: 112 width: 216 height: 112 type: filled color: \"#151A21\" corner_radius: 16 }\n"
+                 "    Label { text: \"Revenue\" x: 292 y: 128 size: 11 color: \"#A7B0BA\" }\n"
+                 "    Label { text: \"$48.2k\" x: 292 y: 150 size: 24 color: \"#F2F5F8\" }\n"
+                 "    Icon { x: 292 y: 188 size: 12 icon_size: 12 text: \"AROMA_ICON_TRENDING_UP\" color: \"#7BE0B0\" }\n"
+                 "    Label { text: \"+12.4%% vs last week\" x: 310 y: 186 size: 10 color: \"#7BE0B0\" }\n"
+                 "    Chart { x: 404 y: 136 width: 64 height: 64 type: \"bar\" series: \"4,6,5,8,7,10,12\" line_color: \"#64D2FF\" line_thickness: 2 grid: 0 frame: 0 pad_left: 0 pad_top: 0 pad_right: 0 pad_bottom: 0 }\n"
+                 "\n"
+                 "    Card { x: 504 y: 112 width: 216 height: 112 type: filled color: \"#151A21\" corner_radius: 16 }\n"
+                 "    Label { text: \"Active users\" x: 524 y: 128 size: 11 color: \"#A7B0BA\" }\n"
+                 "    Label { text: \"12,480\" x: 524 y: 150 size: 24 color: \"#F2F5F8\" }\n"
+                 "    Icon { x: 524 y: 188 size: 12 icon_size: 12 text: \"AROMA_ICON_TRENDING_UP\" color: \"#7BE0B0\" }\n"
+                 "    Label { text: \"+8.1%% vs last week\" x: 542 y: 186 size: 10 color: \"#7BE0B0\" }\n"
+                 "    Chart { x: 636 y: 136 width: 64 height: 64 type: \"bar\" series: \"8,9,9,11,10,12,13\" line_color: \"#C9A7FF\" line_thickness: 2 grid: 0 frame: 0 pad_left: 0 pad_top: 0 pad_right: 0 pad_bottom: 0 }\n"
+                 "\n"
+                 "    Card { x: 736 y: 112 width: 216 height: 112 type: filled color: \"#151A21\" corner_radius: 16 }\n"
+                 "    Label { text: \"Conversion\" x: 756 y: 128 size: 11 color: \"#A7B0BA\" }\n"
+                 "    Label { text: \"4.8%%\" x: 756 y: 150 size: 24 color: \"#F2F5F8\" }\n"
+                 "    Icon { x: 756 y: 188 size: 12 icon_size: 12 text: \"AROMA_ICON_TRENDING_DOWN\" color: \"#FFB86B\" }\n"
+                 "    Label { text: \"-0.6%% vs last week\" x: 774 y: 186 size: 10 color: \"#FFB86B\" }\n"
+                 "    Chart { x: 868 y: 136 width: 64 height: 64 type: \"bar\" series: \"7,8,7,6,7,5,4\" line_color: \"#FFB86B\" line_thickness: 2 grid: 0 frame: 0 pad_left: 0 pad_top: 0 pad_right: 0 pad_bottom: 0 }\n"
+                 "\n"
+                 "    Card { x: 272 y: 240 width: 456 height: 296 type: filled color: \"#151A21\" corner_radius: 16 }\n"
+                 "    Label { text: \"Revenue overview\" x: 292 y: 258 size: 16 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"Last 8 weeks\" x: 292 y: 282 size: 10 color: \"#707B86\" }\n"
+                 "    Card { x: 592 y: 262 width: 8 height: 8 type: filled color: \"#64D2FF\" corner_radius: 4 }\n"
+                 "    Label { text: \"Revenue\" x: 606 y: 258 size: 10 color: \"#A7B0BA\" }\n"
+                 "    Card { x: 672 y: 262 width: 8 height: 8 type: filled color: \"#C9A7FF\" corner_radius: 4 }\n"
+                 "    Label { text: \"Expenses\" x: 686 y: 258 size: 10 color: \"#A7B0BA\" }\n"
+                 "    Chart { x: 292 y: 306 width: 416 height: 208 type: \"line\" series: \"28,34,31,42,39,48,45,56; 18,22,20,27,24,30,29,34\" series_colors: \"#64D2FF,#C9A7FF\" x_labels: \"W1,W2,W3,W4,W5,W6,W7,W8\" y_labels: \"0,20,40,60\" y_min: 0 y_max: 60 grid: 1 frame: 0 grid_color: \"#232C36\" text_color: \"#707B86\" line_thickness: 2 pad_left: 32 pad_top: 8 pad_right: 8 pad_bottom: 22 size: 9 }\n"
+                 "\n"
+                 "    Card { x: 744 y: 240 width: 208 height: 296 type: filled color: \"#151A21\" corner_radius: 16 }\n"
+                 "    Label { text: \"Traffic\" x: 764 y: 258 size: 16 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"Sessions by channel\" x: 764 y: 282 size: 10 color: \"#707B86\" }\n"
+                 "    Chart { x: 764 y: 306 width: 168 height: 150 type: \"bar\" series: \"42,31,18,9\" line_color: \"#64D2FF\" bar_gap: 10 y_min: 0 y_max: 50 grid: 0 frame: 0 pad_left: 8 pad_top: 8 pad_right: 8 pad_bottom: 28 text_color: \"#707B86\" size: 8 }\n"
+                 "    Label { text: \"8,420 sessions\" x: 764 y: 466 size: 10 color: \"#A7B0BA\" }\n"
+                 "    Label { text: \"+6.2%% this week\" x: 764 y: 484 size: 10 color: \"#7BE0B0\" }\n"
+                 "    Label { text: \"Direct 42%% · Search 31%%\" x: 764 y: 506 size: 9 color: \"#707B86\" }\n"
+                 "    Label { text: \"Social 18%% · Email 9%%\" x: 764 y: 524 size: 9 color: \"#707B86\" }\n"
+                 "\n"
+                 "    Card { x: 272 y: 552 width: 680 height: 116 type: filled color: \"#151A21\" corner_radius: 16 }\n"
+                 "    Label { text: \"Recent activity\" x: 292 y: 568 size: 14 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"View all\" x: 888 y: 568 size: 10 color: \"#64D2FF\" }\n"
+                 "    Card { x: 292 y: 592 width: 28 height: 28 type: filled color: \"#17333F\" corner_radius: 14 }\n"
+                 "    Icon { x: 300 y: 600 size: 12 icon_size: 12 text: \"AROMA_ICON_PAYMENT\" color: \"#64D2FF\" }\n"
+                 "    Label { text: \"New subscription\" x: 330 y: 590 size: 11 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"Pro plan · Today\" x: 330 y: 606 size: 9 color: \"#707B86\" }\n"
+                 "    Label { text: \"+$24.00\" x: 880 y: 592 size: 11 color: \"#7BE0B0\" }\n"
+                 "    Card { x: 292 y: 624 width: 28 height: 28 type: filled color: \"#2A2233\" corner_radius: 14 }\n"
+                 "    Icon { x: 300 y: 632 size: 12 icon_size: 12 text: \"AROMA_ICON_SHOPPING_CART\" color: \"#C9A7FF\" }\n"
+                 "    Label { text: \"Team workspace\" x: 330 y: 622 size: 11 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"5 seats · Yesterday\" x: 330 y: 638 size: 9 color: \"#707B86\" }\n"
+                 "    Label { text: \"+$120.00\" x: 880 y: 624 size: 11 color: \"#7BE0B0\" }\n"
                  "}\n",
-                 title, title);
+                 title);
         return;
     }
     if (template_id == 3)
@@ -4177,87 +4577,119 @@ static void wizard_default_markup(int template_id, const char *title,
                  "    width: 960\n"
                  "    height: 640\n"
                  "    title: \"%s\"\n"
+                 WIZARD_THEME_BLOCK
                  "\n"
-                 "    Card {\n"
-                 "        x: 0\n"
-                 "        y: 0\n"
-                 "        width: 240\n"
-                 "        height: 640\n"
-                 "        type: filled\n"
-                 "        color: \"#171A21\"\n"
-                 "        corner_radius: 0\n"
+                 "    Card { x: 0 y: 0 width: 960 height: 640 type: filled color: \"#0E1116\" corner_radius: 0 }\n"
+                 "    Card { x: 0 y: 0 width: 240 height: 640 type: filled color: \"#121820\" corner_radius: 0 }\n"
+                 "    Card { x: 239 y: 0 width: 1 height: 640 type: filled color: \"#232C36\" corner_radius: 0 }\n"
                  "\n"
-                 "        Label { text: \"%s\" x: 24 y: 28 style: \"large\" }\n"
-                 "        Label { text: \"PREFERENCES\" x: 24 y: 62 style: \"small\" }\n"
-                 "        Label { text: \"General\" x: 24 y: 104 style: \"medium\" }\n"
-                 "        Label { text: \"Appearance\" x: 24 y: 136 style: \"small\" }\n"
-                 "        Label { text: \"Notifications\" x: 24 y: 168 style: \"small\" }\n"
-                 "        Label { text: \"Privacy\" x: 24 y: 200 style: \"small\" }\n"
-                 "    }\n"
-                 "    Label { text: \"General\" x: 280 y: 32 style: \"large\" }\n"
-                 "    Label { text: \"Manage how Aroma behaves on this device.\" x: 280 y: 66 style: \"small\" }\n"
-                 "    Card {\n"
-                 "        x: 280\n"
-                 "        y: 104\n"
-                 "        width: 640\n"
-                 "        height: 72\n"
-                 "        type: elevated\n"
-                 "        corner_radius: 12\n"
+                 "    Icon { x: 24 y: 24 size: 20 icon_size: 20 text: \"AROMA_ICON_SETTINGS\" color: \"#64D2FF\" }\n"
+                 "    Label { text: \"Settings\" x: 54 y: 22 size: 22 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"Preferences\" x: 54 y: 50 size: 11 color: \"#707B86\" }\n"
                  "\n"
-                 "        Label { text: \"Launch at login\" x: 20 y: 16 style: \"medium\" }\n"
-                 "        Label { text: \"Start Aroma when you sign in.\" x: 20 y: 42 style: \"small\" }\n"
-                 "        Button { text: \"On\" x: 548 y: 18 width: 72 height: 36 type: filled }\n"
-                 "    }\n"
-                 "    Card {\n"
-                 "        x: 280\n"
-                 "        y: 192\n"
-                 "        width: 640\n"
-                 "        height: 72\n"
-                 "        type: outlined\n"
-                 "        corner_radius: 12\n"
+                 "    Label { text: \"PREFERENCES\" x: 24 y: 96 size: 10 color: \"#707B86\" }\n"
+                 "    Card { x: 16 y: 120 width: 208 height: 38 type: filled color: \"#17333F\" corner_radius: 10 }\n"
+                 "    Icon { x: 32 y: 132 size: 16 icon_size: 16 text: \"AROMA_ICON_TUNE\" color: \"#64D2FF\" }\n"
+                 "    Label { text: \"General\" x: 58 y: 130 size: 12 color: \"#EAF8FF\" }\n"
+                 "    Icon { x: 32 y: 174 size: 16 icon_size: 16 text: \"AROMA_ICON_PALETTE\" color: \"#707B86\" }\n"
+                 "    Label { text: \"Appearance\" x: 58 y: 172 size: 12 color: \"#A7B0BA\" }\n"
+                 "    Icon { x: 32 y: 210 size: 16 icon_size: 16 text: \"AROMA_ICON_NOTIFICATIONS\" color: \"#707B86\" }\n"
+                 "    Label { text: \"Notifications\" x: 58 y: 208 size: 12 color: \"#A7B0BA\" }\n"
+                 "    Icon { x: 32 y: 246 size: 16 icon_size: 16 text: \"AROMA_ICON_LOCK\" color: \"#707B86\" }\n"
+                 "    Label { text: \"Privacy\" x: 58 y: 244 size: 12 color: \"#A7B0BA\" }\n"
+                 "    Icon { x: 32 y: 282 size: 16 icon_size: 16 text: \"AROMA_ICON_STORAGE\" color: \"#707B86\" }\n"
+                 "    Label { text: \"Storage\" x: 58 y: 280 size: 12 color: \"#A7B0BA\" }\n"
                  "\n"
-                 "        Label { text: \"Automatic updates\" x: 20 y: 16 style: \"medium\" }\n"
-                 "        Label { text: \"Install updates in the background.\" x: 20 y: 42 style: \"small\" }\n"
-                 "        Button { text: \"Off\" x: 548 y: 18 width: 72 height: 36 type: outlined }\n"
-                 "    }\n"
-                 "    Card {\n"
-                 "        x: 280\n"
-                 "        y: 280\n"
-                 "        width: 640\n"
-                 "        height: 72\n"
-                 "        type: outlined\n"
-                 "        corner_radius: 12\n"
+                 "    Label { text: \"STORAGE\" x: 24 y: 340 size: 10 color: \"#707B86\" }\n"
+                 "    Label { text: \"64.2 GB of 128 GB\" x: 24 y: 360 size: 11 color: \"#A7B0BA\" }\n"
+                 "    Card { x: 24 y: 384 width: 192 height: 8 type: filled color: \"#232C36\" corner_radius: 4 }\n"
+                 "    Card { x: 24 y: 384 width: 96 height: 8 type: filled color: \"#64D2FF\" corner_radius: 4 }\n"
+                 "    Label { text: \"50%% used\" x: 24 y: 400 size: 9 color: \"#707B86\" }\n"
                  "\n"
-                 "        Label { text: \"Language\" x: 20 y: 16 style: \"medium\" }\n"
-                 "        Label { text: \"English (United States)\" x: 20 y: 42 style: \"small\" }\n"
-                 "        Button { text: \"Change\" x: 520 y: 18 width: 100 height: 36 type: outlined }\n"
-                 "    }\n"
-                 "    Label { id: \"status\" text: \"Settings are saved automatically\" x: 280 y: 382 style: \"small\" }\n"
+                 "    Label { text: \"General\" x: 272 y: 30 size: 28 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"Manage how Aroma behaves on this device.\" x: 272 y: 68 size: 11 color: \"#A7B0BA\" }\n"
+                 "\n"
+                 "    Card { x: 272 y: 104 width: 656 height: 76 type: filled color: \"#151A21\" corner_radius: 16 }\n"
+                 "    Icon { x: 292 y: 130 size: 18 icon_size: 18 text: \"AROMA_ICON_POWER_SETTINGS_NEW\" color: \"#64D2FF\" }\n"
+                 "    Label { text: \"Launch at login\" x: 322 y: 118 size: 13 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"Start Aroma when you sign in.\" x: 322 y: 140 size: 10 color: \"#707B86\" }\n"
+                 "    Button { text: \"On\" x: 816 y: 126 width: 88 height: 34 type: filled size: 12 color: \"#64D2FF\" text_color: \"#0E1116\" }\n"
+                 "\n"
+                 "    Card { x: 272 y: 192 width: 656 height: 76 type: filled color: \"#151A21\" corner_radius: 16 }\n"
+                 "    Icon { x: 292 y: 218 size: 18 icon_size: 18 text: \"AROMA_ICON_UPDATE\" color: \"#C9A7FF\" }\n"
+                 "    Label { text: \"Automatic updates\" x: 322 y: 206 size: 13 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"Install updates in the background.\" x: 322 y: 228 size: 10 color: \"#707B86\" }\n"
+                 "    Button { text: \"Off\" x: 816 y: 214 width: 88 height: 34 type: filled size: 12 color: \"#1A222C\" text_color: \"#A7B0BA\" }\n"
+                 "\n"
+                 "    Card { x: 272 y: 280 width: 656 height: 76 type: filled color: \"#151A21\" corner_radius: 16 }\n"
+                 "    Icon { x: 292 y: 306 size: 18 icon_size: 18 text: \"AROMA_ICON_LANGUAGE\" color: \"#7BE0B0\" }\n"
+                 "    Label { text: \"Language\" x: 322 y: 294 size: 13 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"English (United States)\" x: 322 y: 316 size: 10 color: \"#707B86\" }\n"
+                 "    Button { text: \"Change\" x: 796 y: 302 width: 108 height: 34 type: filled size: 12 color: \"#1A222C\" text_color: \"#A7B0BA\" }\n"
+                 "\n"
+                 "    Card { x: 272 y: 368 width: 656 height: 200 type: filled color: \"#151A21\" corner_radius: 16 }\n"
+                 "    Label { text: \"Storage\" x: 292 y: 386 size: 16 color: \"#F2F5F8\" }\n"
+                 "    Label { text: \"64.2 GB of 128 GB used\" x: 292 y: 410 size: 10 color: \"#707B86\" }\n"
+                 "    Card { x: 292 y: 434 width: 616 height: 10 type: filled color: \"#232C36\" corner_radius: 5 }\n"
+                 "    Card { x: 292 y: 434 width: 308 height: 10 type: filled color: \"#64D2FF\" corner_radius: 5 }\n"
+                 "    Chart { x: 292 y: 460 width: 280 height: 92 type: \"bar\" series: \"42,28,18\" line_color: \"#64D2FF\" bar_gap: 12 x_labels: \"Apps,Media,Docs\" y_min: 0 y_max: 50 grid: 0 frame: 0 pad_left: 8 pad_top: 4 pad_right: 8 pad_bottom: 24 text_color: \"#707B86\" size: 9 }\n"
+                 "    Card { x: 600 y: 468 width: 8 height: 8 type: filled color: \"#64D2FF\" corner_radius: 4 }\n"
+                 "    Label { text: \"Apps 42 GB\" x: 614 y: 464 size: 10 color: \"#A7B0BA\" }\n"
+                 "    Card { x: 600 y: 492 width: 8 height: 8 type: filled color: \"#64D2FF\" corner_radius: 4 }\n"
+                 "    Label { text: \"Media 28 GB\" x: 614 y: 488 size: 10 color: \"#A7B0BA\" }\n"
+                 "    Card { x: 600 y: 516 width: 8 height: 8 type: filled color: \"#64D2FF\" corner_radius: 4 }\n"
+                 "    Label { text: \"Docs 18 GB\" x: 614 y: 512 size: 10 color: \"#A7B0BA\" }\n"
+                 "    Label { text: \"Manage storage\" x: 760 y: 532 size: 10 color: \"#64D2FF\" }\n"
+                 "\n"
+                 "    Label { id: \"status\" text: \"Settings are saved automatically\" x: 272 y: 596 size: 10 color: \"#707B86\" }\n"
                  "}\n",
-                 title, title);
+                 title);
         return;
     }
-    /* template 0: "Empty canvas" - a blank window with a headline and one
-     * button. Also the fallback for any unknown template id. */
     snprintf(out, out_size,
              "Window {\n"
-             "    width: 800\n"
-             "    height: 600\n"
+             "    width: 900\n"
+             "    height: 620\n"
              "    title: \"%s\"\n"
+             WIZARD_THEME_BLOCK
              "\n"
-             "    Label { text: \"%s\" x: 40 y: 40 style: \"large\" }\n"
-             "    Label { text: \"Drag widgets from the palette, or edit the markup in Code view.\" x: 40 y: 84 style: \"small\" }\n"
-             "    Button {\n"
-             "        text: \"Get started\"\n"
-             "        x: 40\n"
-             "        y: 128\n"
-             "        width: 160\n"
-             "        height: 44\n"
-             "        type: filled\n"
-             "    }\n"
-             "    Label { id: \"status\" text: \"Ready\" x: 40 y: 196 style: \"small\" }\n"
+             "    Card { x: 0 y: 0 width: 900 height: 620 type: filled color: \"#0E1116\" corner_radius: 0 }\n"
+             "    Card { x: 0 y: 0 width: 900 height: 64 type: filled color: \"#121820\" corner_radius: 0 }\n"
+             "    Icon { x: 24 y: 22 size: 20 icon_size: 20 text: \"AROMA_ICON_WIDGETS\" color: \"#64D2FF\" }\n"
+             "    Label { text: \"%s\" x: 54 y: 20 size: 20 color: \"#F2F5F8\" }\n"
+             "    Label { text: \"AromaUI\" x: 800 y: 24 size: 11 color: \"#707B86\" }\n"
+             "\n"
+             "    Card { x: 40 y: 104 width: 820 height: 360 type: filled color: \"#151A21\" corner_radius: 20 }\n"
+             "    Label { text: \"Build something great\" x: 72 y: 152 size: 32 color: \"#F2F5F8\" }\n"
+             "    Label { text: \"A clean AromaUI starter with a hero, a call to action,\" x: 72 y: 204 size: 13 color: \"#A7B0BA\" }\n"
+             "    Label { text: \"and a live status label.\" x: 72 y: 224 size: 13 color: \"#A7B0BA\" }\n"
+             "    Button { text: \"Get started\" x: 72 y: 268 width: 160 height: 44 type: filled size: 14 color: \"#64D2FF\" text_color: \"#0E1116\" }\n"
+             "    Card { x: 72 y: 336 width: 756 height: 100 type: filled color: \"#1A222C\" corner_radius: 12 }\n"
+             "    Label { text: \"ui/app.aroma\" x: 92 y: 352 size: 12 color: \"#64D2FF\" }\n"
+             "    Label { text: \"Window { Card { ... } }\" x: 92 y: 376 size: 11 color: \"#A7B0BA\" }\n"
+             "    Label { id: \"status\" text: \"Ready\" x: 40 y: 520 size: 11 color: \"#707B86\" }\n"
+             "    Label { text: \"Edit the markup, drop widgets from the palette, or wire a callback in main.c.\" x: 40 y: 548 size: 10 color: \"#707B86\" }\n"
              "}\n",
              title, title);
+}
+
+static void wizard_template_size(int template_id, int *width, int *height)
+{
+    if (template_id == 2)
+    {
+        *width = 1000;
+        *height = 700;
+    }
+    else if (template_id == 1 || template_id == 3)
+    {
+        *width = 960;
+        *height = 640;
+    }
+    else
+    {
+        *width = 900;
+        *height = 620;
+    }
 }
 
 static void wizard_default_main(char *out, size_t out_size)
@@ -4266,9 +4698,14 @@ static void wizard_default_main(char *out, size_t out_size)
              "#define _DEFAULT_SOURCE\n"
              "#include <aroma.h>\n"
              "#include <aroma_incense_loader.h>\n"
+             "#include <stdbool.h>\n"
              "#include <unistd.h>\n"
              "#include <stdio.h>\n"
              "\n"
+             "static const int g_text_sizes[] = {9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32};\n"
+             "static AromaFont *g_text_fonts[sizeof(g_text_sizes) / sizeof(g_text_sizes[0])];\n"
+             "static const int g_icon_sizes[] = {12, 14, 16, 18, 20, 24, 28, 32};\n"
+             "static AromaFont *g_icon_fonts[sizeof(g_icon_sizes) / sizeof(g_icon_sizes[0])];\n"
              "static AromaFont *g_font;\n"
              "static AromaFont *g_icon_font;\n"
              "static IncenseRegistry *g_registry;\n"
@@ -4281,17 +4718,44 @@ static void wizard_default_main(char *out, size_t out_size)
              "        aroma_label_set_text(status, \"New note added\");\n"
              "}\n"
              "\n"
+             "static bool create_fonts(void)\n"
+             "{\n"
+             "    for (size_t i = 0; i < sizeof(g_text_sizes) / sizeof(g_text_sizes[0]); i++)\n"
+             "    {\n"
+             "        g_text_fonts[i] = aroma_font_create_from_memory(aroma_ubuntu_ttf, aroma_ubuntu_ttf_len, g_text_sizes[i]);\n"
+             "        if (!g_text_fonts[i])\n"
+             "            return false;\n"
+             "        IncenseRegisterFontSize(g_text_sizes[i], g_text_fonts[i]);\n"
+             "    }\n"
+             "    for (size_t i = 0; i < sizeof(g_icon_sizes) / sizeof(g_icon_sizes[0]); i++)\n"
+             "    {\n"
+             "        g_icon_fonts[i] = aroma_font_create_from_memory(icon_ttf, icon_ttf_len, g_icon_sizes[i]);\n"
+             "        if (!g_icon_fonts[i])\n"
+             "            return false;\n"
+             "        IncenseRegisterIconFontSize(g_icon_sizes[i], g_icon_fonts[i]);\n"
+             "    }\n"
+             "    g_font = g_text_fonts[6];\n"
+             "    g_icon_font = g_icon_fonts[5];\n"
+             "    return true;\n"
+             "}\n"
+             "\n"
+             "static void destroy_fonts(void)\n"
+             "{\n"
+             "    for (size_t i = 0; i < sizeof(g_text_fonts) / sizeof(g_text_fonts[0]); i++)\n"
+             "        aroma_font_destroy(g_text_fonts[i]);\n"
+             "    for (size_t i = 0; i < sizeof(g_icon_fonts) / sizeof(g_icon_fonts[0]); i++)\n"
+             "        aroma_font_destroy(g_icon_fonts[i]);\n"
+             "}\n"
+             "\n"
              "int main(void)\n"
              "{\n"
              "    aroma_ui_init();\n"
-             "    AromaTheme theme = aroma_theme_create_material_black();\n"
-             "    theme.colors.primary = 0xFF64D2FFu;\n"
-             "    aroma_ui_set_theme(&theme);\n"
              "\n"
-             "    g_font = aroma_font_create_from_memory(aroma_ubuntu_ttf, aroma_ubuntu_ttf_len, 16);\n"
-             "    g_icon_font = aroma_font_create_from_memory(icon_ttf, icon_ttf_len, 24);\n"
-             "    if (!g_font || !g_icon_font)\n"
+             "    if (!create_fonts())\n"
+             "    {\n"
+             "        destroy_fonts();\n"
              "        return 1;\n"
+             "    }\n"
              "\n"
              "    IncenseRegisterCallback(\"new_note\", INCENSE_CALLBACK_VOID_PTR, new_note, NULL);\n"
              "    AromaWindow *window = IncenseLoadFileEx(\"ui/app.aroma\", g_font, g_icon_font, &g_registry);\n"
@@ -4301,6 +4765,7 @@ static void wizard_default_main(char *out, size_t out_size)
              "        const IncenseError *errors = IncenseGetErrors(&count);\n"
              "        for (int i = 0; i < count; i++)\n"
              "            fprintf(stderr, \"line %%d: %%s\\n\", errors[i].line, errors[i].message);\n"
+             "        destroy_fonts();\n"
              "        return 1;\n"
              "    }\n"
              "\n"
@@ -4312,8 +4777,7 @@ static void wizard_default_main(char *out, size_t out_size)
              "    }\n"
              "\n"
              "    IncenseFreeRegistry(g_registry);\n"
-             "    aroma_font_destroy(g_font);\n"
-             "    aroma_font_destroy(g_icon_font);\n"
+             "    destroy_fonts();\n"
              "    aroma_ui_destroy_window(window);\n"
              "    aroma_ui_shutdown();\n"
              "    return 0;\n"
@@ -4323,10 +4787,10 @@ static void wizard_default_main(char *out, size_t out_size)
 static const char *const k_wizard_template_titles[WIZ_TEMPLATE_COUNT] = {
     "Empty canvas", "Notes app", "Dashboard", "Settings"};
 static const char *const k_wizard_template_descriptions[WIZ_TEMPLATE_COUNT] = {
-    "A blank AromaUI window with a headline and one button.",
-    "Sidebar, note cards and a working new-note callback.",
-    "Metric cards, a chart canvas and a top app bar.",
-    "Preference rows with a navigation sidebar."};
+    "A clean starter with a hero, code hint and status label.",
+    "Sidebar, note cards, tags and a weekly activity chart.",
+    "Metric cards, revenue charts and a navigation sidebar.",
+    "Preference rows, a navigation sidebar and a storage chart."};
 typedef struct WizardExampleMeta
 {
     const char *dir;
@@ -4489,21 +4953,167 @@ static void wizard_scan_examples(void)
     }
 }
 
+static void wizard_preview_path_for(const char *name, char *out,
+                                    size_t out_size)
+{
+    if (!out || out_size == 0)
+        return;
+    out[0] = '\0';
+    if (!name || !name[0])
+        return;
+    char relative[PATH_MAX];
+    if (snprintf(relative, sizeof(relative), "previews/%s.png", name) >=
+        (int)sizeof(relative))
+        return;
+    ide_asset_path(relative, out, out_size);
+}
+
+static void wizard_example_preview_path(const WizardExample *example, char *out,
+                                        size_t out_size)
+{
+    wizard_preview_path_for(example ? example->dir : "", out, out_size);
+}
+
+static void wizard_template_preview_path(int index, char *out, size_t out_size)
+{
+    char name[32];
+    snprintf(name, sizeof(name), "template_%d", index);
+    wizard_preview_path_for(name, out, out_size);
+}
+
+static float wizard_preview_aspect(const char *path)
+{
+    if (!path || !path[0])
+        return 1.6f;
+    FILE *file = fopen(path, "rb");
+    if (!file)
+        return 1.6f;
+    unsigned char header[24];
+    size_t got = fread(header, 1, sizeof(header), file);
+    fclose(file);
+    if (got != sizeof(header) || header[0] != 0x89 || header[1] != 'P' ||
+        header[2] != 'N' || header[3] != 'G')
+        return 1.6f;
+    unsigned int w = ((unsigned int)header[16] << 24) |
+                     ((unsigned int)header[17] << 16) |
+                     ((unsigned int)header[18] << 8) | header[19];
+    unsigned int h = ((unsigned int)header[20] << 24) |
+                     ((unsigned int)header[21] << 16) |
+                     ((unsigned int)header[22] << 8) | header[23];
+    if (w == 0 || h == 0)
+        return 1.6f;
+    return (float)w / (float)h;
+}
+
+static void wizard_reset_images(void)
+{
+    s_wizard_preview_image = NULL;
+    s_wizard_images_parent = NULL;
+    s_wizard_preview_source[0] = '\0';
+    for (int i = 0; i < WIZ_MAX_EXAMPLES; i++)
+        s_wizard_card_images[i] = NULL;
+    for (int i = 0; i < WIZ_TEMPLATE_COUNT; i++)
+        s_wizard_template_images[i] = NULL;
+}
+
+static void wizard_hide_images(void)
+{
+    if (s_wizard_images_parent != s_dialog_canvas)
+    {
+        wizard_reset_images();
+        return;
+    }
+    if (s_wizard_preview_image)
+        aroma_node_set_hidden(s_wizard_preview_image, true);
+    for (int i = 0; i < WIZ_MAX_EXAMPLES; i++)
+        if (s_wizard_card_images[i])
+            aroma_node_set_hidden(s_wizard_card_images[i], true);
+    for (int i = 0; i < WIZ_TEMPLATE_COUNT; i++)
+        if (s_wizard_template_images[i])
+            aroma_node_set_hidden(s_wizard_template_images[i], true);
+}
+
+static AromaNode *wizard_create_preview_node(const char *path)
+{
+    if (!s_dialog_canvas || !path || !path[0])
+        return NULL;
+    AromaNode *node = aroma_image_create(s_dialog_canvas, path, 0, 0, 120, 88);
+    if (!node)
+        return NULL;
+    aroma_node_set_z_index(node, 181);
+    aroma_image_set_scale_mode(node, AROMA_IMAGE_SCALE_FIT);
+    aroma_image_set_corner_radius(node, 8.0f);
+    aroma_node_set_hidden(node, true);
+    return node;
+}
+
+static void wizard_ensure_images(void)
+{
+    if (!s_dialog_canvas)
+        return;
+    if (s_wizard_images_parent != s_dialog_canvas)
+    {
+        wizard_reset_images();
+        s_wizard_images_parent = s_dialog_canvas;
+    }
+
+    for (int i = 0; i < s_wizard_example_count; i++)
+    {
+        if (s_wizard_card_images[i])
+            continue;
+        char path[PATH_MAX];
+        wizard_example_preview_path(&s_wizard_examples[i], path, sizeof(path));
+        if (path[0])
+            s_wizard_card_images[i] = wizard_create_preview_node(path);
+    }
+    for (int i = 0; i < WIZ_TEMPLATE_COUNT; i++)
+    {
+        if (s_wizard_template_images[i])
+            continue;
+        char path[PATH_MAX];
+        wizard_template_preview_path(i, path, sizeof(path));
+        if (path[0])
+            s_wizard_template_images[i] = wizard_create_preview_node(path);
+    }
+    if (!s_wizard_preview_image)
+    {
+        char path[PATH_MAX];
+        if (s_wizard_tab == 0)
+            wizard_template_preview_path(s_wizard_template, path, sizeof(path));
+        else if (s_wizard_example >= 0 &&
+                 s_wizard_example < s_wizard_example_count)
+            wizard_example_preview_path(&s_wizard_examples[s_wizard_example],
+                                        path, sizeof(path));
+        else
+            path[0] = '\0';
+        if (path[0])
+        {
+            s_wizard_preview_image = wizard_create_preview_node(path);
+            if (s_wizard_preview_image)
+            {
+                aroma_image_set_corner_radius(s_wizard_preview_image, 10.0f);
+                snprintf(s_wizard_preview_source, sizeof(s_wizard_preview_source),
+                         "%s", path);
+            }
+        }
+    }
+}
+
 static void wizard_geometry(void)
 {
-    int w = win_w - 72;
-    int h = win_h - 72;
-    if (w > 940)
-        w = 940;
-    if (h > 620)
-        h = 620;
-    if (w < 720)
-        w = win_w - 24;
-    if (h < 540)
-        h = win_h - 24;
-    if (w < 480)
+    int w = win_w - 96;
+    int h = win_h - 96;
+    if (w > 1160)
+        w = 1160;
+    if (h > 820)
+        h = 820;
+    if (w < 900)
+        w = win_w - 32;
+    if (h < 600)
+        h = win_h - 32;
+    if (w < 760)
         w = win_w;
-    if (h < 420)
+    if (h < 520)
         h = win_h;
     s_wiz_w = w;
     s_wiz_h = h;
@@ -4520,8 +5130,9 @@ typedef struct WizardLayout
     int gallery_x, gallery_y, gallery_w, gallery_h;
     int tabs_y, tabs_h;
     int cards_y, view_h;
-    int columns, card_w, card_h, gap;
+    int columns, card_w, card_h, gap, card_thumb_w;
     int details_x, details_y, details_w;
+    int preview_x, preview_y, preview_w, preview_h;
     int name_label_y, name_y, name_h;
     int path_label_y, path_y, path_h, browse_x, browse_w;
     int options_y, option_h;
@@ -4541,90 +5152,238 @@ static void wizard_layout(WizardLayout *layout)
     layout->y = s_wiz_y;
     layout->w = s_wiz_w;
     layout->h = s_wiz_h;
-    layout->pad = 32;
-    layout->header_h = 68;
-    layout->footer_y = layout->y + layout->h - 68;
+    layout->pad = 28;
+    layout->header_h = 64;
+    layout->footer_y = layout->y + layout->h - 64;
 
-    /* 20px of air under the header divider and above the footer divider. */
-    int body_y = layout->y + layout->header_h + 20;
-    int body_h = layout->footer_y - body_y - 20;
-    if (body_h < 260)
-        body_h = 260;
-    bool compact = body_h < 380;
+    int body_y = layout->y + layout->header_h + 16;
+    int body_h = layout->footer_y - body_y - 16;
+    if (body_h < 320)
+        body_h = 320;
 
-    int gap = 32;
-    int details_w = 320;
-    if (layout->w < 900)
-        details_w = 300;
-    if (layout->w < 820)
-        details_w = 280;
+    int gap = 28;
+    int details_w = layout->w >= 1100 ? 420
+                    : layout->w >= 1000 ? 400
+                    : layout->w >= 920  ? 380
+                                        : 320;
     int gallery_w = layout->w - layout->pad * 2 - gap - details_w;
-    if (gallery_w < 360)
+    if (gallery_w < 380)
     {
         details_w = layout->w / 3;
         gallery_w = layout->w - layout->pad * 2 - gap - details_w;
     }
-    if (gallery_w < 260)
-        gallery_w = 260;
+    if (gallery_w < 300)
+        gallery_w = 300;
 
     layout->gallery_x = layout->x + layout->pad;
     layout->gallery_y = body_y;
     layout->gallery_w = gallery_w;
     layout->gallery_h = body_h;
     layout->tabs_y = body_y;
-    layout->tabs_h = 36;
-    layout->cards_y = body_y + layout->tabs_h + 16;
+    layout->tabs_h = 34;
+    layout->cards_y = body_y + layout->tabs_h + 14;
     layout->view_h = body_y + body_h - layout->cards_y;
-    if (layout->view_h < 96)
-        layout->view_h = 96;
-    layout->gap = 10;
-    /* One wide row per entry reads far better than two ~210px-wide text
-     * columns; only switch to two columns when there is genuinely room. */
-    layout->columns = gallery_w >= 720 ? 2 : 1;
+    if (layout->view_h < 110)
+        layout->view_h = 110;
+    layout->gap = 12;
+    layout->columns = gallery_w >= 500 ? 2 : 1;
     layout->card_w = (gallery_w - layout->gap * (layout->columns - 1)) /
                      layout->columns;
-    layout->card_h = layout->columns == 2 ? 84 : 68;
+    layout->card_h = 118;
+    layout->card_thumb_w = layout->columns == 2 ? 104 : 160;
 
     layout->details_x = layout->gallery_x + layout->gallery_w + gap;
     layout->details_y = body_y;
     layout->details_w = details_w;
 
-    int label_gap = compact ? 20 : 22; /* label top -> input top */
-    int field_gap = compact ? 16 : 22; /* input bottom -> next label */
-    layout->name_label_y = body_y;
-    layout->name_y = layout->name_label_y + label_gap;
-    layout->name_h = compact ? 38 : 40;
-    layout->path_label_y = layout->name_y + layout->name_h + field_gap;
-    layout->path_y = layout->path_label_y + label_gap;
+    bool show_preview = body_h >= 450;
+    int preview_area_h = body_h - 238;
+    if (preview_area_h > 400)
+        preview_area_h = 400;
+    if (preview_area_h < 120)
+    {
+        preview_area_h = 0;
+        show_preview = false;
+    }
+    layout->preview_x = layout->details_x;
+    layout->preview_y = body_y;
+    layout->preview_w = 0;
+    layout->preview_h = 0;
+
+    int form_y = body_y;
+    if (show_preview)
+    {
+        char preview_path[PATH_MAX];
+        preview_path[0] = '\0';
+        if (s_wizard_tab == 0)
+            wizard_template_preview_path(s_wizard_template, preview_path,
+                                         sizeof(preview_path));
+        else if (s_wizard_example >= 0 &&
+                 s_wizard_example < s_wizard_example_count)
+            wizard_example_preview_path(&s_wizard_examples[s_wizard_example],
+                                        preview_path, sizeof(preview_path));
+        float aspect = wizard_preview_aspect(preview_path);
+        int pw = (int)((float)preview_area_h * aspect + 0.5f);
+        int ph = preview_area_h;
+        if (pw > details_w)
+        {
+            pw = details_w;
+            ph = (int)((float)details_w / aspect + 0.5f);
+        }
+        if (pw < 80)
+            pw = 80;
+        if (ph < 80)
+            ph = 80;
+        layout->preview_w = pw;
+        layout->preview_h = ph;
+        layout->preview_x = layout->details_x + (details_w - pw) / 2;
+        const int form_h = 208;
+        int content_h = ph + 14 + form_h;
+        int content_y = body_y + (body_h - content_h) / 2;
+        if (content_y < body_y)
+            content_y = body_y;
+        if (content_y + content_h > body_y + body_h)
+            content_y = body_y + body_h - content_h;
+        layout->preview_y = content_y;
+        form_y = layout->preview_y + ph + 14;
+    }
+
+    layout->name_label_y = form_y;
+    layout->name_y = form_y + 17;
+    layout->name_h = 38;
+    layout->path_label_y = layout->name_y + layout->name_h + 14;
+    layout->path_y = layout->path_label_y + 17;
     layout->path_h = layout->name_h;
-    layout->browse_w = 76;
+    layout->browse_w = 74;
     layout->browse_x = layout->details_x + layout->details_w - layout->browse_w;
 
-    /* option_h is the row pitch; each drawn row is option_h - 6 tall. */
-    layout->options_y = layout->path_y + layout->path_h + (compact ? 20 : 28);
-    layout->option_h = compact ? 36 : 40;
-    layout->summary_y = layout->options_y + layout->option_h * 3 +
-                        (compact ? 8 : 12);
-    layout->summary_h = compact ? 52 : 60;
+    layout->options_y = layout->path_y + layout->path_h + 14;
+    layout->option_h = 34;
+    layout->summary_y = layout->options_y + layout->option_h + 8;
     int body_bottom = body_y + body_h;
-    if (layout->summary_y + layout->summary_h > body_bottom)
-        layout->summary_h = body_bottom - layout->summary_y;
-    if (layout->summary_h < 0)
+    layout->summary_h = body_bottom - layout->summary_y;
+    if (layout->summary_h > 28)
+        layout->summary_h = 28;
+    if (layout->summary_h < 24)
         layout->summary_h = 0;
 
-    layout->create_w = 140;
-    layout->create_h = 38;
+    layout->create_w = 154;
+    layout->create_h = 40;
     layout->create_x = layout->x + layout->w - layout->pad - layout->create_w;
-    layout->create_y = layout->footer_y + 15;
-    layout->cancel_w = 92;
-    layout->cancel_x = layout->create_x - 12 - layout->cancel_w;
+    layout->create_y = layout->footer_y + 12;
+    layout->cancel_w = 96;
+    layout->cancel_x = layout->create_x - 10 - layout->cancel_w;
     layout->cancel_y = layout->create_y;
     layout->cancel_h = layout->create_h;
 
-    layout->close_w = 32;
-    layout->close_h = 32;
-    layout->close_x = layout->x + layout->w - layout->pad - layout->close_w + 8;
-    layout->close_y = layout->y + 18;
+    layout->close_w = 30;
+    layout->close_h = 30;
+    layout->close_x = layout->x + layout->w - layout->pad - layout->close_w;
+    layout->close_y = layout->y + 16;
+}
+
+static int wizard_source_count(void);
+
+static void wizard_card_preview_rect(const WizardLayout *layout, int card_x,
+                                     int card_y, int *x, int *y, int *w,
+                                     int *h)
+{
+    int pad = 8;
+    *x = card_x + pad;
+    *y = card_y + pad;
+    *w = layout->card_thumb_w;
+    *h = layout->card_h - pad * 2;
+}
+
+static void wizard_sync_images(void)
+{
+    if (!s_dialog_canvas)
+        return;
+    wizard_ensure_images();
+    if (s_wizard_images_parent != s_dialog_canvas)
+        return;
+
+    for (int i = 0; i < WIZ_MAX_EXAMPLES; i++)
+        if (s_wizard_card_images[i])
+            aroma_node_set_hidden(s_wizard_card_images[i], true);
+    for (int i = 0; i < WIZ_TEMPLATE_COUNT; i++)
+        if (s_wizard_template_images[i])
+            aroma_node_set_hidden(s_wizard_template_images[i], true);
+    if (s_wizard_preview_image)
+        aroma_node_set_hidden(s_wizard_preview_image, true);
+
+    WizardLayout layout;
+    wizard_layout(&layout);
+    int count = wizard_source_count();
+    int rows = (count + layout.columns - 1) / layout.columns;
+    int visible_rows = layout.view_h / (layout.card_h + layout.gap);
+    if (visible_rows < 1)
+        visible_rows = 1;
+    for (int row = s_wizard_scroll;
+         row < rows && row < s_wizard_scroll + visible_rows; row++)
+    {
+        for (int col = 0; col < layout.columns; col++)
+        {
+            int index = row * layout.columns + col;
+            if (index >= count)
+                break;
+            int card_x = layout.gallery_x + col * (layout.card_w + layout.gap);
+            int card_y = layout.cards_y +
+                         (row - s_wizard_scroll) * (layout.card_h + layout.gap);
+            if (card_y < layout.cards_y ||
+                card_y + layout.card_h > layout.cards_y + layout.view_h)
+                continue;
+            AromaNode *image = s_wizard_tab == 0
+                                   ? (index < WIZ_TEMPLATE_COUNT
+                                          ? s_wizard_template_images[index]
+                                          : NULL)
+                                   : (index < s_wizard_example_count
+                                          ? s_wizard_card_images[index]
+                                          : NULL);
+            if (!image)
+                continue;
+            int x, y, w, h;
+            wizard_card_preview_rect(&layout, card_x, card_y, &x, &y, &w, &h);
+            aroma_image_set_position(image, x, y);
+            aroma_image_set_size(image, w, h);
+            aroma_image_set_scale_mode(image, AROMA_IMAGE_SCALE_COVER);
+            aroma_image_set_corner_radius(image, 8.0f);
+            aroma_node_set_hidden(image, false);
+            aroma_layout_note_placed(image);
+            aroma_node_invalidate(image);
+        }
+    }
+
+    if (layout.preview_h > 0)
+    {
+        char path[PATH_MAX];
+        path[0] = '\0';
+        if (s_wizard_tab == 0)
+            wizard_template_preview_path(s_wizard_template, path, sizeof(path));
+        else if (s_wizard_example >= 0 &&
+                 s_wizard_example < s_wizard_example_count)
+            wizard_example_preview_path(&s_wizard_examples[s_wizard_example],
+                                        path, sizeof(path));
+        if (path[0] && s_wizard_preview_image)
+        {
+            if (strcmp(path, s_wizard_preview_source) != 0)
+            {
+                aroma_image_set_source(s_wizard_preview_image, path);
+                snprintf(s_wizard_preview_source,
+                         sizeof(s_wizard_preview_source), "%s", path);
+            }
+            aroma_image_set_position(s_wizard_preview_image, layout.preview_x,
+                                     layout.preview_y);
+            aroma_image_set_size(s_wizard_preview_image, layout.preview_w,
+                                 layout.preview_h);
+            aroma_image_set_scale_mode(s_wizard_preview_image,
+                                       AROMA_IMAGE_SCALE_FIT);
+            aroma_image_set_corner_radius(s_wizard_preview_image, 10.0f);
+            aroma_node_set_hidden(s_wizard_preview_image, false);
+            aroma_layout_note_placed(s_wizard_preview_image);
+            aroma_node_invalidate(s_wizard_preview_image);
+        }
+    }
 }
 
 static void wizard_text_wrapped(AromaNode *canvas, const char *value, int x,
@@ -4672,8 +5431,7 @@ static void wizard_text_wrapped(AromaNode *canvas, const char *value, int x,
 
 static void wizard_close_widgets(void)
 {
-    if (s_wizard_stepper)
-        aroma_node_set_hidden(s_wizard_stepper, true);
+    wizard_hide_images();
 }
 
 static void wizard_trim(char *value)
@@ -4738,37 +5496,19 @@ static bool wizard_validate_current(void)
                  "That folder already exists: %s", target);
         return false;
     }
-    if (s_wizard_tab == 0)
+    if (s_wizard_template < 0 || s_wizard_template >= WIZ_TEMPLATE_COUNT)
     {
-        if (s_wizard_template < 0 || s_wizard_template >= WIZ_TEMPLATE_COUNT)
-        {
-            snprintf(s_wizard_error, sizeof(s_wizard_error),
-                     "Choose a template first");
-            return false;
-        }
-    }
-    else
-    {
-        if (s_wizard_example_count <= 0)
-        {
-            snprintf(s_wizard_error, sizeof(s_wizard_error),
-                     "No example projects were found in the SDK");
-            return false;
-        }
-        if (s_wizard_example < 0 ||
-            s_wizard_example >= s_wizard_example_count)
-        {
-            snprintf(s_wizard_error, sizeof(s_wizard_error),
-                     "Choose an example first");
-            return false;
-        }
+        snprintf(s_wizard_error, sizeof(s_wizard_error),
+                 "Choose a template first");
+        return false;
     }
     return true;
 }
 
+static void wizard_ensure_visible(void);
+
 static void wizard_open(void)
 {
-    wizard_scan_examples();
     wizard_geometry();
     s_wizard_step = 0;
     s_wizard_focus = 0;
@@ -4782,11 +5522,24 @@ static void wizard_open(void)
     s_wizard_open_after = true;
     s_wizard_name[0] = '\0';
     s_wizard_error[0] = '\0';
+    s_wizard_preview_source[0] = '\0';
     const char *start = ide_workspace_root[0] ? ide_workspace_root
                                               : getenv("HOME");
     snprintf(s_wizard_path, sizeof(s_wizard_path), "%s",
              start && start[0] ? start : ".");
+    s_wizard_pending_example[0] = '\0';
+    s_wizard_pending_tab = -1;
+    wizard_ensure_visible();
     wizard_close_widgets();
+}
+
+static void open_new_project_dialog(const char *example_dir, int tab)
+{
+    (void)example_dir;
+    (void)tab;
+    s_wizard_pending_example[0] = '\0';
+    s_wizard_pending_tab = 0;
+    open_dialog(IDE_DIALOG_NEW_PROJECT, "");
 }
 
 static void wizard_browse_folder(void)
@@ -4824,12 +5577,12 @@ static void wizard_append_char(char *buffer, size_t size, char c)
 
 static int wizard_source_count(void)
 {
-    return s_wizard_tab == 0 ? WIZ_TEMPLATE_COUNT : s_wizard_example_count;
+    return WIZ_TEMPLATE_COUNT;
 }
 
 static int *wizard_selection_slot(void)
 {
-    return s_wizard_tab == 0 ? &s_wizard_template : &s_wizard_example;
+    return &s_wizard_template;
 }
 
 static void wizard_clamp_scroll(void)
@@ -4869,19 +5622,6 @@ static void wizard_ensure_visible(void)
     wizard_clamp_scroll();
 }
 
-static void wizard_set_tab(int tab)
-{
-    if (tab < 0)
-        tab = 0;
-    if (tab > 1)
-        tab = 1;
-    if (tab == s_wizard_tab)
-        return;
-    s_wizard_tab = tab;
-    s_wizard_scroll = 0;
-    wizard_clamp_scroll();
-}
-
 static void wizard_move_selection(int delta)
 {
     int count = wizard_source_count();
@@ -4902,17 +5642,10 @@ static bool wizard_on_key(AromaEvent *event)
     uint32_t key = event->data.key.key_code;
     uint16_t modifiers = event->data.key.modifiers;
     bool shift = (modifiers & AROMA_KEY_MOD_SHIFT) != 0;
-    bool ctrl = (modifiers & AROMA_KEY_MOD_CTRL) != 0;
 
     if (key == 27 || key == 0xFF1B)
     {
         close_dialog();
-        return true;
-    }
-    if (ctrl && (key == '1' || key == '2'))
-    {
-        wizard_set_tab(key == '1' ? 0 : 1);
-        draw_dialog();
         return true;
     }
     if (key == 9)
@@ -4993,9 +5726,6 @@ static void wizard_draw_checkbox(AromaNode *canvas, int x, int y, bool checked,
         icon_center(canvas, AROMA_ICON_CHECK, x + 9, y + 9, 12, M3_ON_PRIMARY);
 }
 
-/* Opaque blend of accent over base (pct = 0..100). Used instead of stacking a
- * translucent fill over an opaque accent border, which washes out to a solid
- * accent slab and hides the icon. */
 static uint32_t wizard_mix(uint32_t base, uint32_t accent, int pct)
 {
     uint32_t out = 0xFF000000u;
@@ -5070,24 +5800,41 @@ static void wizard_draw(void)
     WizardLayout layout;
     wizard_layout(&layout);
     wizard_clamp_scroll();
+    wizard_ensure_images();
 
+    AromaFont *ui9 = font_ui(9);
     AromaFont *ui10 = font_ui(10);
     AromaFont *ui11 = font_ui(11);
     AromaFont *ui12 = font_ui(12);
     AromaFont *ui16 = font_ui(16);
-    AromaFont *mono = font_mono(11);
+    AromaFont *mono = font_mono(10);
+
+    const char *selected_title = "";
+    const char *selected_desc = "";
+    if (s_wizard_template >= 0 && s_wizard_template < WIZ_TEMPLATE_COUNT)
+    {
+        selected_title = k_wizard_template_titles[s_wizard_template];
+        selected_desc = k_wizard_template_descriptions[s_wizard_template];
+    }
 
     fill(s_dialog_canvas, 0, 0, win_w, win_h, 0, 0x66000000u);
-    fill(s_dialog_canvas, layout.x, layout.y + 8, layout.w, layout.h, 22,
-         0x44000000u);
-    fill(s_dialog_canvas, layout.x, layout.y, layout.w, layout.h, 22,
-         M3_SURFACE_HIGH);
-    fill(s_dialog_canvas, layout.x + 24, layout.y, layout.w - 48, 2, 0,
-         C_PRIMARY);
+    fill(s_dialog_canvas, layout.x, layout.y + 10, layout.w, layout.h, 24,
+         0x55000000u);
+    fill(s_dialog_canvas, layout.x, layout.y, layout.w, layout.h, 24,
+         M3_SURFACE);
 
-    /* Header: a single title; the tabs and fields explain the rest. */
-    text(s_dialog_canvas, "New project", layout.x + layout.pad, layout.y + 25,
-         C_TEXT, ui16);
+    text(s_dialog_canvas, "Create a project", layout.x + layout.pad,
+         layout.y + 16, C_TEXT, ui16);
+    char header_sub[256];
+    if (selected_title[0])
+        snprintf(header_sub, sizeof(header_sub), "%s  \xC2\xB7  %s",
+                 selected_title, selected_desc);
+    else
+        snprintf(header_sub, sizeof(header_sub), "%s",
+                 "Start from a starter template.");
+    text_fit(s_dialog_canvas, header_sub, layout.x + layout.pad,
+             layout.y + 38, layout.w - layout.pad * 2 - 56, C_TEXT_DIM,
+             ui10);
     fill(s_dialog_canvas, layout.close_x, layout.close_y, layout.close_w,
          layout.close_h, 8,
          s_wizard_hover == 9 ? M3_SURFACE_HIGHEST : M3_SURFACE_CONTAINER);
@@ -5098,26 +5845,8 @@ static void wizard_draw(void)
          layout.y + layout.header_h - 1, layout.w - layout.pad * 2, 1, 0,
          C_BORDER);
 
-    /* Gallery tabs */
-    fill(s_dialog_canvas, layout.gallery_x, layout.tabs_y, layout.gallery_w,
-         layout.tabs_h, 18, M3_SURFACE_CONTAINER);
-    int tab_w = (layout.gallery_w - 8) / 2;
-    for (int tab = 0; tab < 2; tab++)
-    {
-        int tx = layout.gallery_x + 4 + tab * tab_w;
-        bool active = s_wizard_tab == tab;
-        bool hovered = s_wizard_hover == (tab == 0 ? 4 : 5);
-        if (active)
-            fill(s_dialog_canvas, tx, layout.tabs_y + 4, tab_w,
-                 layout.tabs_h - 8, 14, C_PRIMARY);
-        else if (hovered)
-            fill(s_dialog_canvas, tx, layout.tabs_y + 4, tab_w,
-                 layout.tabs_h - 8, 14, M3_SURFACE_HIGHEST);
-        const char *label = tab == 0 ? "Templates" : "Examples";
-        int tw = text_width(ui11, label);
-        text(s_dialog_canvas, label, tx + (tab_w - tw) / 2,
-             layout.tabs_y + 11, active ? M3_ON_PRIMARY : C_TEXT_SOFT, ui11);
-    }
+    text(s_dialog_canvas, "Starter templates", layout.gallery_x,
+         layout.tabs_y + 8, C_TEXT_SOFT, ui11);
 
     int count = wizard_source_count();
     int rows = (count + layout.columns - 1) / layout.columns;
@@ -5142,7 +5871,6 @@ static void wizard_draw(void)
             bool selected = *wizard_selection_slot() == index;
             bool hovered = s_wizard_hover == 100 + index;
 
-            /* Selection is a 2px accent ring around an opaque tinted body. */
             int inset = selected ? 2 : 1;
             uint32_t border = selected ? C_PRIMARY
                                        : hovered ? M3_OUTLINE : C_BORDER;
@@ -5155,71 +5883,51 @@ static void wizard_draw(void)
                  layout.card_w - inset * 2, layout.card_h - inset * 2,
                  12 - inset, body);
 
-            int tile = 40;
-            int tile_x = card_x + 16;
-            int tile_y = card_y + (layout.card_h - tile) / 2;
-            fill(s_dialog_canvas, tile_x, tile_y, tile, tile, 10,
-                 selected ? wizard_mix(body, C_PRIMARY, 30)
-                          : M3_SURFACE_CONTAINER);
-            if (s_wizard_tab == 0)
+            int thumb_x, thumb_y, thumb_w, thumb_h;
+            wizard_card_preview_rect(&layout, card_x, card_y, &thumb_x,
+                                     &thumb_y, &thumb_w, &thumb_h);
+            fill(s_dialog_canvas, thumb_x, thumb_y, thumb_w, thumb_h, 8,
+                 M3_SURFACE_LOWEST);
+            AromaNode *thumb_node =
+                index < WIZ_TEMPLATE_COUNT ? s_wizard_template_images[index]
+                                           : NULL;
+            bool has_thumb = thumb_node &&
+                             aroma_image_get_texture_id(thumb_node) != 0;
+            if (!has_thumb)
             {
                 const char *icon = index == 0 ? AROMA_ICON_CROP_SQUARE
                                   : index == 1 ? AROMA_ICON_DESCRIPTION
                                   : index == 2 ? AROMA_ICON_DASHBOARD
                                                : AROMA_ICON_SETTINGS;
-                icon_center(s_dialog_canvas, icon, tile_x + tile / 2,
-                            tile_y + tile / 2, 20,
-                            selected ? C_PRIMARY : C_TEXT_DIM);
-            }
-            else
-            {
-                char number[16];
-                snprintf(number, sizeof(number), "%02d", index + 1);
-                int number_w = text_width(ui11, number);
-                text(s_dialog_canvas, number, tile_x + (tile - number_w) / 2,
-                     tile_y + (tile - 14) / 2,
-                     selected ? C_PRIMARY : C_TEXT_DIM, ui11);
+                icon_center(s_dialog_canvas, icon, thumb_x + thumb_w / 2,
+                            thumb_y + thumb_h / 2, 22, C_TEXT_DIM);
             }
 
-            const char *title = s_wizard_tab == 0
-                                    ? k_wizard_template_titles[index]
-                                    : s_wizard_examples[index].title;
-            const char *description = s_wizard_tab == 0
-                                          ? k_wizard_template_descriptions[index]
-                                          : s_wizard_examples[index].description;
-            int text_x = card_x + 72;
-            int text_w = layout.card_w - 72 - 44; /* room for the check badge */
-            /* Vertically centre the title + description block in the card. */
-            bool two_lines = text_width(ui10, description) > text_w;
-            int block_h = two_lines ? 46 : 33;
-            int title_y = card_y + (layout.card_h - block_h) / 2;
-            text_fit(s_dialog_canvas, title, text_x, title_y, text_w, C_TEXT,
-                     ui12);
+            const char *title = k_wizard_template_titles[index];
+            const char *description = k_wizard_template_descriptions[index];
+            int text_x = thumb_x + thumb_w + 12;
+            int text_w = card_x + layout.card_w - text_x - 26;
+            text_fit(s_dialog_canvas, title, text_x, card_y + 26, text_w,
+                     C_TEXT, ui12);
             wizard_text_wrapped(s_dialog_canvas, description, text_x,
-                                title_y + 20, text_w, 14, 2, C_TEXT_DIM,
+                                card_y + 48, text_w, 14, 3, C_TEXT_DIM,
                                 ui10);
             if (selected)
                 icon_center(s_dialog_canvas, AROMA_ICON_CHECK_CIRCLE,
-                            card_x + layout.card_w - 26,
-                            card_y + layout.card_h / 2, 18, C_PRIMARY);
+                            card_x + layout.card_w - 18, card_y + 18, 17,
+                            C_PRIMARY);
         }
     }
 
     if (count == 0)
     {
-        text_center(s_dialog_canvas,
-                    "No examples were found next to this build of Studio.",
+        text_center(s_dialog_canvas, "No starter templates are available.",
                     layout.gallery_x, layout.cards_y + 20, layout.gallery_w, 20,
                     C_TEXT_DIM, ui11);
-        text_center(s_dialog_canvas,
-                    "Set AROMA_SDK_PATH or build the IDE from the SDK folder.",
-                    layout.gallery_x, layout.cards_y + 44, layout.gallery_w, 20,
-                    C_TEXT_FAINT, ui10);
     }
 
     if (rows > visible_rows)
     {
-        /* Sits in the gutter between the list and the form, clear of cards. */
         int track_x = layout.gallery_x + layout.gallery_w + 12;
         int track_y = layout.cards_y;
         int track_h = layout.view_h;
@@ -5235,7 +5943,21 @@ static void wizard_draw(void)
         fill(s_dialog_canvas, track_x, thumb_y, 3, thumb_h, 2, C_TEXT_DIM);
     }
 
-    /* Details form */
+    if (layout.preview_h > 0)
+    {
+        fill(s_dialog_canvas, layout.preview_x, layout.preview_y,
+             layout.preview_w, layout.preview_h, 10, M3_SURFACE_LOWEST);
+        fill(s_dialog_canvas, layout.preview_x - 1, layout.preview_y - 1,
+             layout.preview_w + 2, 1, 0, C_BORDER);
+        fill(s_dialog_canvas, layout.preview_x - 1,
+             layout.preview_y + layout.preview_h, layout.preview_w + 2, 1, 0,
+             C_BORDER);
+        fill(s_dialog_canvas, layout.preview_x - 1, layout.preview_y, 1,
+             layout.preview_h, 0, C_BORDER);
+        fill(s_dialog_canvas, layout.preview_x + layout.preview_w,
+             layout.preview_y, 1, layout.preview_h, 0, C_BORDER);
+    }
+
     text(s_dialog_canvas, "Name", layout.details_x, layout.name_label_y,
          C_TEXT_SOFT, ui11);
     wizard_draw_input(s_dialog_canvas, layout.details_x, layout.name_y,
@@ -5253,35 +5975,35 @@ static void wizard_draw(void)
                        true);
 
     int option_y = layout.options_y;
-    bool example = s_wizard_tab == 1;
-    wizard_draw_option(s_dialog_canvas, layout.details_x, option_y,
-                       layout.details_w, layout.option_h,
-                       example ? true : s_wizard_with_cmake, example,
-                       "CMakeLists.txt", example ? "Always included" : "", 6);
-    option_y += layout.option_h;
-    wizard_draw_option(s_dialog_canvas, layout.details_x, option_y,
-                       layout.details_w, layout.option_h,
-                       s_wizard_with_readme, false, "README.md", "", 7);
-    option_y += layout.option_h;
-    wizard_draw_option(s_dialog_canvas, layout.details_x, option_y,
-                       layout.details_w, layout.option_h, s_wizard_open_after,
-                       false, "Open after creation", "", 8);
+    int option_gap = 10;
+    int option_w = (layout.details_w - option_gap * 2) / 3;
+    const char *open_label = option_w >= 120 ? "Open after"
+                             : option_w >= 105 ? "Open app"
+                                               : "Open";
+    wizard_draw_option(s_dialog_canvas, layout.details_x, option_y, option_w,
+                       layout.option_h, s_wizard_with_cmake, false, "CMake",
+                       "", 6);
+    wizard_draw_option(s_dialog_canvas, layout.details_x + option_w +
+                                           option_gap,
+                       option_y, option_w, layout.option_h,
+                       s_wizard_with_readme, false, "README", "", 7);
+    wizard_draw_option(s_dialog_canvas,
+                       layout.details_x + (option_w + option_gap) * 2,
+                       option_y, option_w, layout.option_h,
+                       s_wizard_open_after, false, open_label, "", 8);
 
-    if (layout.summary_h >= 48)
+    if (layout.summary_h >= 24)
     {
-        fill(s_dialog_canvas, layout.details_x, layout.summary_y,
-             layout.details_w, layout.summary_h, 10, M3_SURFACE_LOW);
-        text(s_dialog_canvas, "WILL CREATE", layout.details_x + 16,
-             layout.summary_y + 12, C_TEXT_DIM, ui10);
+        fill(s_dialog_canvas, layout.details_x, layout.summary_y - 4,
+             layout.details_w, 1, 0, C_BORDER);
         char preview[PROJECT_PATH_MAX];
         snprintf(preview, sizeof(preview), "%s/%s",
                  s_wizard_path[0] ? s_wizard_path : ".",
                  s_wizard_name[0] ? s_wizard_name : "my_aroma_app");
-        text_fit(s_dialog_canvas, preview, layout.details_x + 16,
-                 layout.summary_y + 31, layout.details_w - 32, C_TEXT, mono);
+        text_fit(s_dialog_canvas, preview, layout.details_x,
+                 layout.summary_y + 3, layout.details_w, C_TEXT, mono);
     }
 
-    /* Footer */
     fill(s_dialog_canvas, layout.x + 1, layout.footer_y, layout.w - 2, 1, 0,
          C_BORDER);
     if (s_wizard_error[0])
@@ -5289,7 +6011,9 @@ static void wizard_draw(void)
                  layout.footer_y + 27,
                  layout.cancel_x - layout.x - layout.pad - 16, C_RED, ui10);
     else
-        text(s_dialog_canvas, "Enter to create  \xE2\x80\xA2  Tab to switch fields",
+        text(s_dialog_canvas,
+             "Enter to create  \xE2\x80\xA2  Tab to switch fields  "
+             "\xE2\x80\xA2  Esc to close",
              layout.x + layout.pad, layout.footer_y + 27, C_TEXT_FAINT, ui10);
     wizard_draw_button(s_dialog_canvas, layout.cancel_x, layout.cancel_y,
                        layout.cancel_w, layout.cancel_h, "Cancel", false, 2,
@@ -5297,6 +6021,8 @@ static void wizard_draw(void)
     wizard_draw_button(s_dialog_canvas, layout.create_x, layout.create_y,
                        layout.create_w, layout.create_h, "Create project", true,
                        1, true);
+
+    wizard_sync_images();
 }
 
 static bool wizard_on_click(int x, int y)
@@ -5324,25 +6050,6 @@ static bool wizard_on_click(int x, int y)
     {
         close_dialog();
         return true;
-    }
-
-    if (y >= layout.tabs_y && y < layout.tabs_y + layout.tabs_h)
-    {
-        int tab_w = (layout.gallery_w - 8) / 2;
-        if (x >= layout.gallery_x + 4 &&
-            x < layout.gallery_x + 4 + tab_w)
-        {
-            wizard_set_tab(0);
-            draw_dialog();
-            return true;
-        }
-        if (x >= layout.gallery_x + 4 + tab_w &&
-            x < layout.gallery_x + layout.gallery_w - 4)
-        {
-            wizard_set_tab(1);
-            draw_dialog();
-            return true;
-        }
     }
 
     int count = wizard_source_count();
@@ -5398,19 +6105,18 @@ static bool wizard_on_click(int x, int y)
         return true;
     }
 
-    if (x >= layout.details_x && x < layout.details_x + layout.details_w)
+    int option_gap = 10;
+    int option_w = (layout.details_w - option_gap * 2) / 3;
+    int row_h = layout.option_h - 6;
+    if (y >= layout.options_y && y < layout.options_y + row_h)
     {
-        int row_h = layout.option_h - 6;
         for (int i = 0; i < 3; i++)
         {
-            int option_y = layout.options_y + i * layout.option_h;
-            if (y < option_y || y >= option_y + row_h)
+            int option_x = layout.details_x + i * (option_w + option_gap);
+            if (x < option_x || x >= option_x + option_w)
                 continue;
             if (i == 0)
-            {
-                if (s_wizard_tab == 0)
-                    s_wizard_with_cmake = !s_wizard_with_cmake;
-            }
+                s_wizard_with_cmake = !s_wizard_with_cmake;
             else if (i == 1)
                 s_wizard_with_readme = !s_wizard_with_readme;
             else
@@ -5429,20 +6135,9 @@ static void wizard_create_project(void)
         draw_dialog();
         return;
     }
-    bool ok = false;
-    if (s_wizard_tab == 0)
-    {
-        ok = project_create_extended(s_wizard_name, s_wizard_path,
-                                     s_wizard_template, s_wizard_with_cmake,
-                                     s_wizard_with_readme);
-    }
-    else
-    {
-        const WizardExample *example = &s_wizard_examples[s_wizard_example];
-        ok = project_create_from_example(s_wizard_name, s_wizard_path,
-                                         example->dir, example->title,
-                                         s_wizard_with_readme);
-    }
+    bool ok = project_create_extended(s_wizard_name, s_wizard_path,
+                                      s_wizard_template, s_wizard_with_cmake,
+                                      s_wizard_with_readme);
     if (!ok)
     {
         if (!s_wizard_error[0])
@@ -5467,11 +6162,8 @@ static void wizard_create_project(void)
     close_dialog();
     if (s_wizard_open_after)
         project_open(root);
-    else
-        toast("Created %s", root);
     log_add("workspace/createProject", "Created %s at %s", s_wizard_name, root);
 }
-
 
 static void wizard_on_move(int x, int y)
 {
@@ -5544,19 +6236,22 @@ static void wizard_on_move(int x, int y)
             }
             if (hover < 0)
             {
-                int option_y = layout.options_y;
-                if (x >= layout.details_x &&
-                    x < layout.details_x + layout.details_w)
+                int row_h = layout.option_h - 6;
+                int option_gap = 10;
+                int option_w = (layout.details_w - option_gap * 2) / 3;
+                if (y >= layout.options_y &&
+                    y < layout.options_y + row_h)
                 {
-                    if (y >= option_y &&
-                        y < option_y + layout.option_h - 6)
-                        hover = 6;
-                    else if (y >= option_y + layout.option_h &&
-                             y < option_y + layout.option_h * 2 - 6)
-                        hover = 7;
-                    else if (y >= option_y + layout.option_h * 2 &&
-                             y < option_y + layout.option_h * 3 - 6)
-                        hover = 8;
+                    for (int i = 0; i < 3; i++)
+                    {
+                        int option_x = layout.details_x +
+                                       i * (option_w + option_gap);
+                        if (x >= option_x && x < option_x + option_w)
+                        {
+                            hover = 6 + i;
+                            break;
+                        }
+                    }
                 }
             }
         }
@@ -5591,53 +6286,44 @@ static void wizard_on_scroll(AromaEvent *event)
 
 static void draw_cmd_palette(void)
 {
-    AromaFont *ui12 = font_ui(9);
-    AromaFont *ui11 = font_ui(10);
-    AromaFont *ui10 = font_ui(8);
+    AromaFont *ui11 = font_ui(11);
+    AromaFont *ui10 = font_ui(10);
     AromaFont *mono13 = font_mono(13);
 
-                                                                          
-    int bar_w = 520;
-    int bar_h = 36;
+    int bar_w = 560;
+    int bar_h = 48;
     int bar_x = (win_w - bar_w) / 2;
-    int bar_y = 70;
+    int bar_y = 80;
     int list_w = bar_w;
     int list_x = bar_x;
     int list_y = bar_y + bar_h;
+    int max_items = CMD_LIST_MAX;
+    int list_h = max_items * CMD_ITEM_H + 8;
+    int panel_h = bar_h + list_h;
 
-                               
-    fill(s_dialog_canvas, 0, 0, win_w, win_h, 0, 0x1A000000u);
+    fill(s_dialog_canvas, 0, 0, win_w, win_h, 0, M3_SCRIM);
+    fill(s_dialog_canvas, bar_x, bar_y, bar_w, panel_h, 28,
+         M3_SURFACE_CONTAINER_HIGH);
+    line(s_dialog_canvas, bar_x + 16, list_y, bar_x + bar_w - 16, list_y,
+         C_BORDER, 1);
 
-                               
-    fill(s_dialog_canvas, bar_x, bar_y, bar_w, bar_h, 6, M3_SURFACE_HIGH);
-    fill(s_dialog_canvas, bar_x, bar_y, bar_w, 1, 0, M3_OUTLINE_VAR);
+    icon_center(s_dialog_canvas, AROMA_ICON_SEARCH, bar_x + 22,
+                bar_y + bar_h / 2, 18, C_TEXT_DIM);
+    text(s_dialog_canvas, ">", bar_x + 48, bar_y + 15, C_PRIMARY, mono13);
 
-                                  
-    icon_center(s_dialog_canvas, AROMA_ICON_SEARCH, bar_x + 20, bar_y + bar_h / 2,
-                16, C_TEXT_DIM);
-    text(s_dialog_canvas, ">", bar_x + 44, bar_y + 10, C_PRIMARY, mono13);
-
-                     
     if (s_cmd_filter_len > 0)
-        text_fit(s_dialog_canvas, s_cmd_filter, bar_x + 62, bar_y + 10,
-                 bar_w - 120, C_TEXT, mono13);
+        text_fit(s_dialog_canvas, s_cmd_filter, bar_x + 66, bar_y + 15,
+                 bar_w - 130, C_TEXT, mono13);
     else
         text(s_dialog_canvas, "Type a command name or shortcut",
-             bar_x + 62, bar_y + 10, C_TEXT_FAINT, mono13);
-    int caret_x = bar_x + 62 + text_width(mono13, s_cmd_filter);
-    if (caret_x > bar_x + bar_w - 40)
-        caret_x = bar_x + bar_w - 40;
-    fill(s_dialog_canvas, caret_x, bar_y + 7, 1, 22, 0, C_PRIMARY);
+             bar_x + 66, bar_y + 15, C_TEXT_FAINT, mono13);
+    int caret_x = bar_x + 66 + text_width(mono13, s_cmd_filter);
+    if (caret_x > bar_x + bar_w - 48)
+        caret_x = bar_x + bar_w - 48;
+    fill(s_dialog_canvas, caret_x, bar_y + 12, 1, 24, 0, C_PRIMARY);
 
-                                  
-    int max_items = CMD_LIST_MAX;
-    int list_h = max_items * CMD_ITEM_H;
-    fill(s_dialog_canvas, list_x, list_y, list_w, list_h, 6, M3_SURFACE_HIGH);
-    fill(s_dialog_canvas, list_x, list_y, list_w, 1, 0, M3_OUTLINE_VAR);
-
-                      
     int visible = max_items;
-    int yy = list_y;
+    int yy = list_y + 4;
     int shown = 0;
     for (int i = s_cmd_scroll; i < s_cmd_filtered_count && shown < visible;
          i++, shown++)
@@ -5647,32 +6333,30 @@ static void draw_cmd_palette(void)
         bool sel = (i == s_cmd_selected);
         int item_y = yy;
         if (sel)
-            fill(s_dialog_canvas, list_x + 2, item_y, list_w - 4, CMD_ITEM_H,
-                 4, C_SELECT);
-        int icx = list_x + 26;
+            fill(s_dialog_canvas, list_x + 8, item_y, list_w - 16,
+                 CMD_ITEM_H - 4, 8, C_SELECT);
+        int icx = list_x + 28;
         int icsy = item_y + CMD_ITEM_H / 2;
-        fill(s_dialog_canvas, icx - 6, icsy - 2, 4, 4, 2, C_TEXT_DIM);
-        icon_center(s_dialog_canvas, cmd->icon, icx + 6, icsy, 14,
-                    sel ? C_TEXT : C_TEXT_SOFT);
-        text(s_dialog_canvas, cmd->label, icx + 30, item_y + 5,
-             sel ? C_TEXT : C_TEXT_SOFT, ui11);
+        icon_center(s_dialog_canvas, cmd->icon, icx, icsy, 16,
+                    sel ? C_ON_SELECT : C_TEXT_DIM);
+        text(s_dialog_canvas, cmd->label, icx + 20, item_y + 4,
+             sel ? C_ON_SELECT : C_TEXT_SOFT, ui11);
         int scw = text_width(ui10, cmd->shortcut);
         if (scw > 0)
             text(s_dialog_canvas, cmd->shortcut,
-                 list_x + list_w - 32 - scw, item_y + 10, C_TEXT_FAINT, ui10);
-        int dcx = icx + 30;
+                 list_x + list_w - 28 - scw, item_y + 10,
+                 sel ? C_ON_SELECT : C_TEXT_FAINT, ui10);
+        int dcx = icx + 20;
         int dw = list_x + list_w - 44 - scw - dcx;
         if (dw > 0)
-            text_fit(s_dialog_canvas, cmd->desc, dcx, item_y + 20, dw,
-                     C_TEXT_DIM, ui10);
+            text_fit(s_dialog_canvas, cmd->desc, dcx, item_y + 19, dw,
+                     sel ? C_TEXT_SOFT : C_TEXT_DIM, ui10);
         yy += CMD_ITEM_H;
     }
 
     if (s_cmd_filtered_count == 0)
-    {
-        text(s_dialog_canvas, "No commands match", list_x + 28, list_y + 10,
+        text(s_dialog_canvas, "No commands match", list_x + 28, list_y + 18,
              C_TEXT_DIM, ui11);
-    }
 }
 
 #define ANDROID_DEV_ROW_H 52
@@ -5720,9 +6404,143 @@ static void android_dev_ensure_visible(int index)
     android_dev_clamp_scroll();
 }
 
+typedef struct
+{
+    bool detail;
+    int list_w;
+    int pane_x, pane_w;
+    int prev_col_w;
+    int frame_x, frame_y, frame_w, frame_h;
+    int scr_x, scr_y, scr_w, scr_h;
+    int info_x, info_w;
+} AndroidDevGeo;
+
+#define ANDROID_DEV_BEZEL 7
+
+/* Aspect ratio (height / width) of the device screen: taken from the real
+ * screenshot when there is one, then from `wm size`, else a typical phone. */
+static double android_dev_aspect(int index)
+{
+    double aspect = 2.1;
+    if (index >= 0 && index < s_android_device_count)
+    {
+        const AndroidDevInfo *info = &s_android_info[index];
+        if (info->has_shot && info->shot_w > 0 && info->shot_h > 0)
+            aspect = (double)info->shot_h / (double)info->shot_w;
+        else if (info->width > 0 && info->height > 0)
+            aspect = (double)info->height / (double)info->width;
+    }
+    if (aspect < 0.2)
+        aspect = 0.2;
+    if (aspect > 5.0)
+        aspect = 5.0;
+    return aspect;
+}
+
+static void android_dev_geo(AndroidDevGeo *g)
+{
+    int content_x = s_dialog_x + 24;
+    int content_w = s_dialog_w - 48;
+    g->detail = s_dialog_w >= 820;
+    g->list_w = g->detail ? 320 : content_w;
+    g->pane_x = content_x + g->list_w + 20;
+    g->pane_w = content_w - g->list_w - 20;
+    g->prev_col_w = g->pane_w * 45 / 100;
+    if (g->prev_col_w > 250)
+        g->prev_col_w = 250;
+    if (g->prev_col_w < 120)
+        g->prev_col_w = 120;
+    int top = android_dev_list_top();
+    int bottom = android_dev_list_bottom();
+    int avail_h = bottom - top;
+    if (avail_h < 120)
+        avail_h = 120;
+
+    /* Fit the screen rectangle (exact aspect ratio) inside the column. */
+    double aspect = android_dev_aspect(s_android_device_selected);
+    int max_w = g->prev_col_w - ANDROID_DEV_BEZEL * 2;
+    int max_h = avail_h - ANDROID_DEV_BEZEL * 2;
+    int sh = max_h;
+    int sw = (int)(sh / aspect);
+    if (sw > max_w)
+    {
+        sw = max_w;
+        sh = (int)(sw * aspect);
+    }
+    if (sw < 16)
+        sw = 16;
+    if (sh < 16)
+        sh = 16;
+    g->scr_w = sw;
+    g->scr_h = sh;
+    g->frame_w = sw + ANDROID_DEV_BEZEL * 2;
+    g->frame_h = sh + ANDROID_DEV_BEZEL * 2;
+    g->frame_x = g->pane_x + (g->prev_col_w - g->frame_w) / 2;
+    g->frame_y = top + (avail_h - g->frame_h) / 2;
+    g->scr_x = g->frame_x + ANDROID_DEV_BEZEL;
+    g->scr_y = g->frame_y + ANDROID_DEV_BEZEL;
+    g->info_x = g->pane_x + g->prev_col_w + 20;
+    g->info_w = g->pane_w - g->prev_col_w - 20;
+}
+
+static AromaNode *s_android_preview_image;
+static AromaNode *s_android_preview_parent;
+static char s_android_preview_source[PROJECT_PATH_MAX];
+
+static void android_dev_hide_preview(void)
+{
+    if (s_android_preview_parent != s_dialog_canvas)
+    {
+        s_android_preview_image = NULL;
+        s_android_preview_parent = NULL;
+        s_android_preview_source[0] = '\0';
+        return;
+    }
+    if (s_android_preview_image)
+        aroma_node_set_hidden(s_android_preview_image, true);
+}
+
+static void android_dev_show_preview(const char *path, int x, int y, int w,
+                                     int h, int radius)
+{
+    if (!s_dialog_canvas || !path || !path[0])
+        return;
+    if (s_android_preview_parent != s_dialog_canvas)
+    {
+        s_android_preview_image = NULL;
+        s_android_preview_source[0] = '\0';
+        s_android_preview_parent = s_dialog_canvas;
+    }
+    if (!s_android_preview_image)
+    {
+        s_android_preview_image =
+            aroma_image_create(s_dialog_canvas, path, x, y, w, h);
+        if (!s_android_preview_image)
+            return;
+        aroma_node_set_z_index(s_android_preview_image, 181);
+        snprintf(s_android_preview_source, sizeof(s_android_preview_source),
+                 "%s", path);
+    }
+    else if (strcmp(path, s_android_preview_source) != 0)
+    {
+        aroma_image_set_source(s_android_preview_image, path);
+        snprintf(s_android_preview_source, sizeof(s_android_preview_source),
+                 "%s", path);
+    }
+    aroma_image_set_position(s_android_preview_image, x, y);
+    aroma_image_set_size(s_android_preview_image, w, h);
+    aroma_image_set_scale_mode(s_android_preview_image, AROMA_IMAGE_SCALE_FIT);
+    aroma_image_set_corner_radius(s_android_preview_image, (float)radius);
+    aroma_node_set_hidden(s_android_preview_image, false);
+    aroma_layout_note_placed(s_android_preview_image);
+    aroma_node_invalidate(s_android_preview_image);
+}
+
 static int android_dev_row_at(int x, int y)
 {
-    if (x < s_dialog_x + 24 || x >= s_dialog_x + s_dialog_w - 24)
+    AndroidDevGeo geo_;
+    android_dev_geo(&geo_);
+    if (x < s_dialog_x + 24 || x >= s_dialog_x + 24 + geo_.list_w)
         return -1;
     int top = android_dev_list_top();
     int bottom = android_dev_list_bottom();
@@ -5823,6 +6641,162 @@ static bool android_dev_close_hit(int x, int y)
            y >= s_dialog_y + 14 && y < s_dialog_y + 50;
 }
 
+static void android_dev_info_row(int x, int y, int w, const char *label,
+                                 const char *value)
+{
+    if (!value || !value[0])
+        return;
+    text(s_dialog_canvas, label, x, y + 2, C_TEXT_FAINT, font_ui(10));
+    text_fit(s_dialog_canvas, value, x + 96, y, w - 96, C_TEXT, font_ui(12));
+}
+
+static void android_dev_draw_detail(const AndroidDevGeo *g)
+{
+    AromaFont *ui16 = font_ui(16);
+    AromaFont *ui12 = font_ui(12);
+    AromaFont *ui10 = font_ui(10);
+    int top = android_dev_list_top();
+    int sel = s_android_device_selected;
+
+    if (sel < 0 || sel >= s_android_device_count)
+    {
+        android_dev_hide_preview();
+        text(s_dialog_canvas, "Select a device to see its details", g->pane_x,
+             top + 8, C_TEXT_DIM, ui12);
+        return;
+    }
+    const AndroidDevInfo *info = &s_android_info[sel];
+
+    /* device frame + screen (any aspect ratio) */
+    int radius = (g->scr_w < g->scr_h ? g->scr_w : g->scr_h) / 8;
+    if (radius < 6)
+        radius = 6;
+    if (radius > 22)
+        radius = 22;
+    fill(s_dialog_canvas, g->frame_x, g->frame_y, g->frame_w, g->frame_h,
+         radius + ANDROID_DEV_BEZEL, 0xFF1B1B1Fu);
+    fill(s_dialog_canvas, g->scr_x, g->scr_y, g->scr_w, g->scr_h, radius,
+         M3_SURFACE_LOWEST);
+    if (info->has_shot)
+    {
+        android_dev_show_preview(info->shot_path, g->scr_x, g->scr_y,
+                                 g->scr_w, g->scr_h, radius);
+    }
+    else
+    {
+        android_dev_hide_preview();
+        icon_center(s_dialog_canvas, AROMA_ICON_PHONE_ANDROID,
+                    g->scr_x + g->scr_w / 2, g->scr_y + g->scr_h / 2 - 8, 28,
+                    C_TEXT_FAINT);
+        const char *msg = info->ok ? "No preview" : "Unavailable";
+        text(s_dialog_canvas, msg,
+             g->scr_x + g->scr_w / 2 - text_width(ui10, msg) / 2,
+             g->scr_y + g->scr_h / 2 + 18, C_TEXT_FAINT, ui10);
+    }
+
+    if (g->info_w < 120)
+        return;
+
+    /* info column */
+    char name[128], kind[32];
+    android_dev_label(sel, name, sizeof(name), kind, sizeof(kind));
+    char title[160];
+    if (info->manufacturer[0] && info->model[0])
+        snprintf(title, sizeof(title), "%s %s", info->manufacturer,
+                 info->model);
+    else
+        snprintf(title, sizeof(title), "%s", name);
+    text_fit(s_dialog_canvas, title, g->info_x, top - 2, g->info_w, C_TEXT,
+             ui16);
+    text(s_dialog_canvas, kind, g->info_x, top + 22, C_PRIMARY, ui10);
+
+    int y = top + 50;
+    const int row_h = 24;
+    char buf[160];
+
+    android_dev_info_row(g->info_x, y, g->info_w, "Serial",
+                         s_android_devices[sel]);
+    y += row_h;
+    if (info->android[0])
+    {
+        if (info->sdk[0])
+            snprintf(buf, sizeof(buf), "%s  (API %s)", info->android,
+                     info->sdk);
+        else
+            snprintf(buf, sizeof(buf), "%s", info->android);
+        android_dev_info_row(g->info_x, y, g->info_w, "Android", buf);
+        y += row_h;
+    }
+    if (info->abi[0])
+    {
+        android_dev_info_row(g->info_x, y, g->info_w, "CPU ABI", info->abi);
+        y += row_h;
+    }
+    if (info->width > 0 && info->height > 0)
+    {
+        if (info->density > 0)
+            snprintf(buf, sizeof(buf), "%d x %d  ·  %d dpi", info->width,
+                     info->height, info->density);
+        else
+            snprintf(buf, sizeof(buf), "%d x %d", info->width, info->height);
+        android_dev_info_row(g->info_x, y, g->info_w, "Screen", buf);
+        y += row_h;
+    }
+    if (info->battery >= 0)
+    {
+        text(s_dialog_canvas, "Battery", g->info_x, y + 2, C_TEXT_FAINT, ui10);
+        int bx = g->info_x + 96;
+        fill(s_dialog_canvas, bx, y + 5, 90, 8, 4, C_BORDER);
+        int fillw = 90 * (info->battery > 100 ? 100 : info->battery) / 100;
+        if (fillw > 0)
+            fill(s_dialog_canvas, bx, y + 5, fillw, 8, 4,
+                 info->battery <= 15 ? M3_ERROR : C_PRIMARY);
+        snprintf(buf, sizeof(buf), "%d%%", info->battery);
+        text(s_dialog_canvas, buf, bx + 100, y, C_TEXT, ui12);
+        y += row_h;
+    }
+    if (info->patch[0])
+    {
+        android_dev_info_row(g->info_x, y, g->info_w, "Security patch",
+                             info->patch);
+        y += row_h;
+    }
+
+    const char *details = s_android_device_details[sel];
+    char product[64], device[64], usb[64], transport[32];
+    if (android_dev_detail_value(details, "product", product, sizeof(product)))
+    {
+        if (android_dev_detail_value(details, "device", device, sizeof(device)))
+            snprintf(buf, sizeof(buf), "%s / %s", product, device);
+        else
+            snprintf(buf, sizeof(buf), "%s", product);
+        android_dev_info_row(g->info_x, y, g->info_w, "Codename", buf);
+        y += row_h;
+    }
+    if (android_dev_detail_value(details, "usb", usb, sizeof(usb)))
+    {
+        android_dev_info_row(g->info_x, y, g->info_w, "USB port", usb);
+        y += row_h;
+    }
+    if (android_dev_detail_value(details, "transport_id", transport,
+                                 sizeof(transport)))
+    {
+        android_dev_info_row(g->info_x, y, g->info_w, "Transport", transport);
+        y += row_h;
+    }
+    if (!info->loaded)
+    {
+        text_fit(s_dialog_canvas, "Press Refresh to load device details.",
+                 g->info_x, y + 6, g->info_w, C_TEXT_DIM, ui10);
+    }
+    else if (!info->ok)
+    {
+        text_fit(s_dialog_canvas,
+                 "Could not read device properties (offline or unauthorized).",
+                 g->info_x, y + 6, g->info_w, C_TEXT_DIM, ui10);
+    }
+}
+
 static void draw_android_device_manager(void)
 {
     AromaFont *ui16 = font_ui(16);
@@ -5833,7 +6807,9 @@ static void draw_android_device_manager(void)
     int w = s_dialog_w;
     int h = s_dialog_h;
     int content_x = x + 24;
-    int content_w = w - 48;
+    AndroidDevGeo geo_;
+    android_dev_geo(&geo_);
+    int content_w = geo_.list_w;
     int list_top = android_dev_list_top();
     int list_bottom = android_dev_list_bottom();
     int footer_top = y + h - ANDROID_DEV_FOOTER_H;
@@ -5857,12 +6833,11 @@ static void draw_android_device_manager(void)
     icon_center(s_dialog_canvas, AROMA_ICON_CLOSE, x + w - 32, y + 30, 15,
                 C_TEXT_SOFT);
 
-    text(s_dialog_canvas, "CONNECTED DEVICES", content_x, y + 86,
-         C_TEXT_FAINT, ui10);
 
     android_dev_clamp_scroll();
     if (s_android_device_count == 0)
     {
+        android_dev_hide_preview();
         int center_x = x + w / 2;
         int center_y = list_top + (list_bottom - list_top) / 2;
         fill(s_dialog_canvas, center_x - 24, center_y - 24, 48, 48, 24,
@@ -5872,7 +6847,6 @@ static void draw_android_device_manager(void)
         text(s_dialog_canvas, "No devices found", center_x -
              text_width(ui12, "No devices found") / 2, center_y + 42,
              C_TEXT, ui12);
-    
     }
     else
     {
@@ -5904,11 +6878,24 @@ static void draw_android_device_manager(void)
             char label[128];
             char kind[32];
             android_dev_label(index, label, sizeof(label), kind, sizeof(kind));
+            int text_w = content_w - 56 - 40;
             int tw = text_width(ui12, label);
-            text(s_dialog_canvas, label, content_x + 56, row_y + 10,
-                 selected ? C_TEXT : C_TEXT_SOFT, ui12);
-            text(s_dialog_canvas, kind, content_x + 56 + tw + 10, row_y + 10,
+            if (tw > text_w - 70)
+                tw = text_w - 70;
+            text_fit(s_dialog_canvas, label, content_x + 56, row_y + 8,
+                     text_w - 70, selected ? C_TEXT : C_TEXT_SOFT, ui12);
+            text(s_dialog_canvas, kind, content_x + 56 + tw + 8, row_y + 10,
                  C_TEXT_DIM, ui10);
+
+            char sub[160];
+            const AndroidDevInfo *inf = &s_android_info[index];
+            if (inf->loaded && inf->ok && inf->android[0])
+                snprintf(sub, sizeof(sub), "%s  ·  Android %s",
+                         s_android_devices[index], inf->android);
+            else
+                snprintf(sub, sizeof(sub), "%s", s_android_devices[index]);
+            text_fit(s_dialog_canvas, sub, content_x + 56, row_y + 29,
+                     text_w, C_TEXT_DIM, ui10);
 
             if (selected)
             {
@@ -5921,7 +6908,7 @@ static void draw_android_device_manager(void)
         int visible_rows = android_dev_visible_rows();
         if (s_android_device_count > visible_rows)
         {
-            int track_x = x + w - 10;
+            int track_x = content_x + content_w + 6;
             int track_y = list_top + 2;
             int track_h = list_bottom - list_top - 4;
             int thumb_h = track_h * visible_rows / s_android_device_count;
@@ -5937,6 +6924,15 @@ static void draw_android_device_manager(void)
             fill(s_dialog_canvas, track_x, thumb_y, 3, thumb_h, 2,
                  C_TEXT_DIM);
         }
+
+        if (geo_.detail)
+        {
+            line(s_dialog_canvas, geo_.pane_x - 10, list_top - 16,
+                 geo_.pane_x - 10, list_bottom, C_BORDER, 1);
+            android_dev_draw_detail(&geo_);
+        }
+        else
+            android_dev_hide_preview();
     }
 
     int button_y = footer_top + 15;
@@ -5946,8 +6942,8 @@ static void draw_android_device_manager(void)
          M3_SURFACE_CONTAINER);
     icon_center(s_dialog_canvas, AROMA_ICON_REFRESH, refresh_x + 22,
                 button_y + 15, 14, C_TEXT_SOFT);
-    text(s_dialog_canvas, "Refresh", refresh_x + 34, button_y + 8,
-         C_TEXT_SOFT, ui10);
+    text(s_dialog_canvas, s_android_scan_running ? "Loading..." : "Refresh",
+         refresh_x + 34, button_y + 8, C_TEXT_SOFT, ui10);
 
     fill(s_dialog_canvas, setup_x, button_y, 150, 30, 8, M3_PRIMARY);
     icon_center(s_dialog_canvas, AROMA_ICON_BUILD, setup_x + 24,
@@ -5962,7 +6958,15 @@ static void draw_dialog(void)
         return;
     aroma_canvas_reset(s_dialog_canvas);
     if (!s_dialog_open)
+    {
+        wizard_hide_images();
+        android_dev_hide_preview();
         return;
+    }
+    if (s_dialog_mode != IDE_DIALOG_NEW_PROJECT)
+        wizard_hide_images();
+    if (s_dialog_mode != IDE_DIALOG_ANDROID_DEVICES)
+        android_dev_hide_preview();
     if (s_dialog_mode == IDE_DIALOG_PROPERTIES)
     {
         draw_properties_dialog();
@@ -6028,6 +7032,12 @@ static void draw_dialog(void)
         hint = "Type a command name to execute";
         placeholder = "> build";
     }
+    else if (s_dialog_mode == IDE_DIALOG_BUG_REPORT)
+    {
+        title = "REPORT A BUG";
+        hint = "Describe what went wrong and what you expected";
+        placeholder = "e.g. Chip does not resize when zooming";
+    }
 
     text(s_dialog_canvas, title, s_dialog_x + 28, s_dialog_y + 22, C_TEXT, ui12);
     text(s_dialog_canvas, hint, s_dialog_x + 28, s_dialog_y + 44, C_TEXT_DIM, ui10);
@@ -6048,6 +7058,9 @@ static void draw_dialog(void)
     else if (s_dialog_mode == IDE_DIALOG_COMMAND_PALETTE)
         icon_center(s_dialog_canvas, AROMA_ICON_KEYBOARD, s_dialog_x + 48,
                     s_dialog_y + 97, 15, C_TEXT_DIM);
+    else if (s_dialog_mode == IDE_DIALOG_BUG_REPORT)
+        icon_center(s_dialog_canvas, AROMA_ICON_BUG_REPORT, s_dialog_x + 48,
+                    s_dialog_y + 97, 15, C_TEXT_DIM);
     else
         icon_center(s_dialog_canvas, AROMA_ICON_DESCRIPTION, s_dialog_x + 48,
                     s_dialog_y + 97, 15, C_TEXT_DIM);
@@ -6066,6 +7079,10 @@ static void draw_dialog(void)
     if (s_dialog_error[0])
         text_fit(s_dialog_canvas, s_dialog_error, s_dialog_x + 28, s_dialog_y + 128,
                  s_dialog_w - 56, C_RED, ui10);
+    else if (s_dialog_mode == IDE_DIALOG_BUG_REPORT)
+        text(s_dialog_canvas,
+             "Saved to .studio/bug-reports/ with project and designer details",
+             s_dialog_x + 28, s_dialog_y + 128, C_TEXT_FAINT, ui10);
     else
         text(s_dialog_canvas, "Project-relative paths keep the workspace tidy",
              s_dialog_x + 28, s_dialog_y + 128, C_TEXT_FAINT, ui10);
@@ -6082,8 +7099,6 @@ static void draw_dialog(void)
          C_TEXT_FAINT, ui10);
     text(s_dialog_canvas, "Ctrl+S saves the active file", s_dialog_x + 312,
          s_dialog_y + s_dialog_h - 24, C_TEXT_FAINT, ui10);
-
-              
 }
 
 static bool cmd_palette_on_key(uint32_t key)
@@ -6271,11 +7286,9 @@ static bool dialog_on_key(AromaEvent *event, void *user_data)
             draw_dialog();
             return true;
         }
-        if (key == 0x20) /* Space refreshes the device list. */
+        if (key == 0x20)
         {
-            project_android_refresh_devices(true);
-            android_dev_clamp_scroll();
-            draw_dialog();
+            android_scan_start(false, true);
             return true;
         }
         return true;
@@ -6352,9 +7365,7 @@ static bool dialog_on_click(AromaEvent *event, void *user_data)
         }
         if (android_dev_refresh_hit(x, y))
         {
-            project_android_refresh_devices(true);
-            android_dev_clamp_scroll();
-            draw_dialog();
+            android_scan_start(false, true);
             return true;
         }
         if (android_dev_setup_hit(x, y))
@@ -6370,13 +7381,11 @@ static bool dialog_on_click(AromaEvent *event, void *user_data)
         close_dialog();
     else
     {
-                                                   
         int btn_w2 = 100, btn_h2 = 28, btn_x2 = s_dialog_x + s_dialog_w - 136,
             btn_y2 = s_dialog_y + s_dialog_h - 36;
         if (x >= btn_x2 && x < btn_x2 + btn_w2 && y >= btn_y2 &&
             y < btn_y2 + btn_h2)
             dialog_submit();
-                                      
         else if (x >= btn_x2 + btn_w2 + 8 && x < btn_x2 + 2 * btn_w2 + 8 &&
                  y >= btn_y2 && y < btn_y2 + btn_h2)
             close_dialog();
@@ -6411,7 +7420,8 @@ static void draw_menu(void)
         int h = (int)((float)full_h * reveal + 0.5f);
         if (h <= 0)
             return;
-        fill(s_menu_canvas, x, y, w, h, 6, M3_SURFACE_HIGH);
+        fill(s_menu_canvas, x + 4, y + 6, w, h, 8, 0x33000000u);
+        fill(s_menu_canvas, x, y, w, h, 8, M3_SURFACE_CONTAINER_HIGH);
         for (int i = 0; i < 3; i++)
         {
             int item_y = y + 6 + i * MENU_ITEM_H;
@@ -6420,49 +7430,49 @@ static void draw_menu(void)
             text(s_menu_canvas,
                  i == 0 ? "Minimize"
                         : (i == 1 ? "Maximize / Restore" : "Close"),
-                 x + 12, item_y, C_TEXT_SOFT, font_ui(11));
+                 x + 14, item_y, C_TEXT_SOFT, font_ui(11));
         }
         return;
     }
 
-    AromaFont *ui11 = font_ui(11);
-    AromaFont *ui10 = font_ui(10);
+    AromaFont *ui13 = font_ui(13);
+    AromaFont *ui12 = font_ui(12);
     const MenuItem *items = k_menu_items[s_menu_index];
     int count = k_menu_item_counts[s_menu_index];
     int panel_x = menu_panel_x();
-    int full_height = menu_item_y(count - 1) + MENU_ITEM_H + 14;
+    int full_height = menu_item_y(count - 1) + MENU_DROPDOWN_ITEM_H + 10;
     int panel_height = (int)((float)full_height * reveal + 0.5f);
     s_menu_panel_x = panel_x;
     if (panel_height <= 0)
         return;
 
     fill(s_menu_canvas, panel_x + 4, MENU_panel_y + 6, MENU_panel_w,
-         panel_height, 7, 0x66000000u);
-    fill(s_menu_canvas, panel_x, MENU_panel_y, MENU_panel_w, panel_height, 6,
+         panel_height, 8, 0x33000000u);
+    fill(s_menu_canvas, panel_x, MENU_panel_y, MENU_panel_w, panel_height, 8,
          C_BORDER_SOFT);
     if (panel_height > 2)
         fill(s_menu_canvas, panel_x + 1, MENU_panel_y + 1, MENU_panel_w - 2,
-             panel_height - 2, 5, M3_SURFACE_HIGH);
+             panel_height - 2, 7, M3_SURFACE_CONTAINER_HIGH);
 
     int panel_bottom = MENU_panel_y + panel_height;
     for (int i = 0; i < count; i++)
     {
         int y = menu_item_y(i);
-        if (y + MENU_ITEM_H > panel_bottom)
+        if (y + MENU_DROPDOWN_ITEM_H > panel_bottom)
             break;
         if (s_menu_hover == i)
-            fill(s_menu_canvas, panel_x + 5, y, MENU_panel_w - 10, MENU_ITEM_H,
-                 4, C_SELECT);
-        text(s_menu_canvas, items[i].label, panel_x + 16, y + 6,
-             s_menu_hover == i ? C_TEXT : C_TEXT_SOFT, ui11);
-        int shortcut_width = text_width(ui10, items[i].shortcut);
+            fill(s_menu_canvas, panel_x + 6, y, MENU_panel_w - 12,
+                 MENU_DROPDOWN_ITEM_H, 10, C_SELECT);
+        text(s_menu_canvas, items[i].label, panel_x + 18, y + 9,
+             s_menu_hover == i ? C_ON_SELECT : C_TEXT, ui13);
+        int shortcut_width = text_width(ui12, items[i].shortcut);
         text(s_menu_canvas, items[i].shortcut,
-             panel_x + MENU_panel_w - 14 - shortcut_width, y + 7, C_TEXT_FAINT,
-             ui10);
+             panel_x + MENU_panel_w - 18 - shortcut_width, y + 10,
+             s_menu_hover == i ? C_ON_SELECT : C_TEXT_FAINT, ui12);
     }
-    if (count > 4)
+    if (k_menu_separator_before[s_menu_index] < count)
     {
-        int sep_y = menu_item_y(4) - 4;
+        int sep_y = menu_item_y(k_menu_separator_before[s_menu_index]) - 4;
         if (sep_y < panel_bottom)
             line(s_menu_canvas, panel_x + 10, sep_y,
                  panel_x + MENU_panel_w - 10, sep_y, C_BORDER, 1);
@@ -6484,33 +7494,7 @@ static void menu_finish_hide(void)
     draw_title();
 }
 
-static void menu_animation_step(AromaNode *target, float value,
-                                void *user_data)
-{
-    (void)target;
-    (void)user_data;
-    s_menu_reveal = value;
-    if (s_menu_reveal < 0.0f)
-        s_menu_reveal = 0.0f;
-    if (s_menu_reveal > 1.0f)
-        s_menu_reveal = 1.0f;
-    draw_menu();
-    aroma_ui_request_redraw(aroma_ui_get_window_at(0));
-}
-
-static void menu_animation_complete(AromaNode *target, void *user_data)
-{
-    (void)target;
-    (void)user_data;
-    if (s_menu_hiding)
-    {
-        menu_finish_hide();
-        return;
-    }
-    s_menu_reveal = 1.0f;
-    draw_menu();
-}
-
+/* The menu opens and closes instantly: no reveal or fade animation. */
 static void menu_animate_show(void)
 {
     if (!s_menu_canvas)
@@ -6518,53 +7502,16 @@ static void menu_animate_show(void)
     s_menu_hiding = false;
     s_menu_last_window_menu = s_window_menu_open;
     aroma_node_set_hidden(s_menu_canvas, false);
-    if (s_menu_reveal >= 0.999f)
-    {
-        aroma_animation_stop(s_menu_canvas);
-        s_menu_reveal = 1.0f;
-        draw_menu();
-        return;
-    }
-
-    AromaAnimation *anim = aroma_animation_start_custom(
-        s_menu_canvas, s_menu_reveal, 1.0f, 130u,
-        menu_animation_step, NULL);
-    if (!anim)
-    {
-        s_menu_reveal = 1.0f;
-        draw_menu();
-        return;
-    }
-    aroma_animation_set_easing(anim, AROMA_EASE_OUT_CUBIC);
-    aroma_animation_set_on_complete(anim, menu_animation_complete);
+    s_menu_reveal = 1.0f;
+    draw_menu();
+    aroma_ui_request_redraw(aroma_ui_get_window_at(0));
 }
 
 static void menu_animate_hide(void)
 {
-    if (!s_menu_canvas)
-    {
-        menu_finish_hide();
-        return;
-    }
-    if (s_menu_hiding)
-        return;
     s_menu_hiding = true;
-    if (s_menu_reveal <= 0.001f)
-    {
-        menu_finish_hide();
-        return;
-    }
-
-    AromaAnimation *anim = aroma_animation_start_custom(
-        s_menu_canvas, s_menu_reveal, 0.0f, 90u,
-        menu_animation_step, NULL);
-    if (!anim)
-    {
-        menu_finish_hide();
-        return;
-    }
-    aroma_animation_set_easing(anim, AROMA_EASE_IN_QUAD);
-    aroma_animation_set_on_complete(anim, menu_animation_complete);
+    s_menu_reveal = 0.0f;
+    menu_finish_hide();
 }
 
 static uint32_t ide_scale_alpha(uint32_t color, float alpha)
@@ -6576,7 +7523,7 @@ static uint32_t ide_scale_alpha(uint32_t color, float alpha)
     uint32_t base = (color >> 24) & 0xFFu;
     uint32_t scaled = (uint32_t)((float)base * alpha + 0.5f);
     if (scaled == 0)
-        scaled = 1; /* the renderer treats alpha 0 as opaque */
+        scaled = 1;
     return (color & 0x00FFFFFFu) | (scaled << 24);
 }
 
@@ -6593,133 +7540,4 @@ static uint32_t ide_mix_rgb(uint32_t from, uint32_t to, float t)
     uint8_t g = (uint8_t)((float)g1 + ((float)g2 - (float)g1) * t);
     uint8_t b = (uint8_t)((float)b1 + ((float)b2 - (float)b1) * t);
     return aroma_color_rgba(r, g, b, 0xFF);
-}
-
-static void draw_toast(void)
-{
-    if (!s_toast_canvas)
-        return;
-    aroma_canvas_reset(s_toast_canvas);
-    if (!s_toast_visible)
-        return;
-
-    float reveal = s_toast_reveal;
-    if (reveal < 0.0f)
-        reveal = 0.0f;
-    if (reveal > 1.0f)
-        reveal = 1.0f;
-
-    int yoff = (int)((1.0f - reveal) * 12.0f + 0.5f);
-    int x = s_toast_x;
-    int y = s_toast_y + yoff;
-    uint32_t surface = ide_scale_alpha(M3_INVERSE_SURFACE, reveal);
-    uint32_t foreground = ide_mix_rgb(M3_INVERSE_ON_SURFACE,
-                                      M3_INVERSE_SURFACE, 1.0f - reveal);
-    foreground = ide_scale_alpha(foreground, reveal);
-    uint32_t shadow = ide_scale_alpha(0x44000000u, reveal);
-
-    AromaFont *ui12 = font_ui(12);
-    fill(s_toast_canvas, x, y + 3, s_toast_w, s_toast_h, 8, shadow);
-    fill(s_toast_canvas, x, y, s_toast_w, s_toast_h, 8, surface);
-    icon_center(s_toast_canvas, AROMA_ICON_CHECK_CIRCLE, x + 26,
-                y + s_toast_h / 2, 18, foreground);
-    text_fit(s_toast_canvas, s_toast, x + 44, y + 22,
-             s_toast_w - 60, foreground, ui12);
-}
-
-static void toast_finish_hide(void)
-{
-    s_toast_hiding = false;
-    s_toast_visible = false;
-    s_toast_until = 0;
-    s_toast_reveal = 0.0f;
-    if (s_toast_canvas)
-    {
-        aroma_node_set_hidden(s_toast_canvas, true);
-        aroma_node_invalidate(s_toast_canvas);
-    }
-}
-
-static void toast_animation_step(AromaNode *target, float value,
-                                 void *user_data)
-{
-    (void)target;
-    (void)user_data;
-    if (!s_toast_canvas)
-        return;
-    s_toast_reveal = value;
-    if (s_toast_reveal < 0.0f)
-        s_toast_reveal = 0.0f;
-    if (s_toast_reveal > 1.0f)
-        s_toast_reveal = 1.0f;
-    draw_toast();
-    aroma_ui_request_redraw(aroma_ui_get_window_at(0));
-}
-
-static void toast_animation_complete(AromaNode *target, void *user_data)
-{
-    (void)target;
-    (void)user_data;
-    if (s_toast_hiding)
-    {
-        toast_finish_hide();
-        return;
-    }
-    s_toast_reveal = 1.0f;
-    draw_toast();
-}
-
-static void toast_animate_show(void)
-{
-    if (!s_toast_canvas)
-        return;
-    s_toast_hiding = false;
-    aroma_node_set_hidden(s_toast_canvas, false);
-    if (s_toast_reveal >= 0.999f)
-    {
-        aroma_animation_stop(s_toast_canvas);
-        s_toast_reveal = 1.0f;
-        draw_toast();
-        return;
-    }
-
-    AromaAnimation *anim = aroma_animation_start_custom(
-        s_toast_canvas, s_toast_reveal, 1.0f, 180u,
-        toast_animation_step, NULL);
-    if (!anim)
-    {
-        s_toast_reveal = 1.0f;
-        draw_toast();
-        return;
-    }
-    aroma_animation_set_easing(anim, AROMA_EASE_OUT_CUBIC);
-    aroma_animation_set_on_complete(anim, toast_animation_complete);
-}
-
-static void toast_animate_hide(void)
-{
-    if (!s_toast_canvas)
-    {
-        toast_finish_hide();
-        return;
-    }
-    if (s_toast_hiding)
-        return;
-    s_toast_hiding = true;
-    if (s_toast_reveal <= 0.001f)
-    {
-        toast_finish_hide();
-        return;
-    }
-
-    AromaAnimation *anim = aroma_animation_start_custom(
-        s_toast_canvas, s_toast_reveal, 0.0f, 150u,
-        toast_animation_step, NULL);
-    if (!anim)
-    {
-        toast_finish_hide();
-        return;
-    }
-    aroma_animation_set_easing(anim, AROMA_EASE_IN_QUAD);
-    aroma_animation_set_on_complete(anim, toast_animation_complete);
 }

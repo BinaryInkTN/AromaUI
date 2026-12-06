@@ -1,22 +1,23 @@
 Window {
-    width: 1440
-    height: 900
+    width: 1120
+    height: 720
     title: "AromaUI Studio"
+    titlebar: false
 
     Container {
         id: "home_root"
         x: 0
         y: 0
-        width: 1440
-        height: 900
+        width: 1120
+        height: 720
 
         Card {
             x: 0
             y: 0
-            width: 1440
-            height: 900
+            width: 1120
+            height: 720
             type: filled
-            color: #1C1C1E
+            color: #101418
             corner_radius: 0
         }
 
@@ -24,8 +25,8 @@ Window {
             id: "home_canvas"
             x: 0
             y: 0
-            width: 1440
-            height: 900
+            width: 1120
+            height: 720
         }
     }
 }

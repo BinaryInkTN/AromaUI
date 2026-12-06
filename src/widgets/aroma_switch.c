@@ -97,6 +97,7 @@ void aroma_switch_set_state(AromaNode *node, bool state)
     {
         data->state = state;
         data->toggle_x = data->state ? (data->rect.x + data->rect.width - data->toggle_size - sw_dp(AROMA_SWITCH_INSET_DP)) : (data->rect.x + sw_dp(AROMA_SWITCH_INSET_DP));
+        aroma_node_invalidate(node);
         if (data->on_change)
         {
             data->on_change(node, data->user_data);

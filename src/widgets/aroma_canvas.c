@@ -114,11 +114,55 @@ void aroma_canvas_draw(AromaNode *node, size_t window_id)
         return;
     }
 
+    bool clipped = false;
+    if (canvas->has_clip && canvas->clip_rect.width > 0 &&
+        canvas->clip_rect.height > 0 && gfx->graphics_set_clip)
+    {
+        gfx->graphics_set_clip(canvas->clip_rect.x, canvas->clip_rect.y,
+                               canvas->clip_rect.width,
+                               canvas->clip_rect.height);
+        clipped = true;
+    }
 
     for (size_t i = 0; i < canvas->op_count; i++)
     {
         aroma_canvas_draw_op(&canvas->ops[i], gfx, window_id);
     }
+
+    if (clipped && gfx->graphics_clear_clip)
+        gfx->graphics_clear_clip();
+}
+
+void aroma_canvas_set_clip(AromaNode *node, int x, int y, int width, int height)
+{
+    if (!node)
+        return;
+    AromaCanvas *canvas = (AromaCanvas *)node->node_widget_ptr;
+    if (!canvas)
+        return;
+    if (canvas->has_clip && canvas->clip_rect.x == x &&
+        canvas->clip_rect.y == y && canvas->clip_rect.width == width &&
+        canvas->clip_rect.height == height)
+        return;
+    canvas->has_clip = true;
+    canvas->clip_rect.x = x;
+    canvas->clip_rect.y = y;
+    canvas->clip_rect.width = width;
+    canvas->clip_rect.height = height;
+    aroma_node_invalidate(node);
+}
+
+void aroma_canvas_clear_clip(AromaNode *node)
+{
+    if (!node)
+        return;
+    AromaCanvas *canvas = (AromaCanvas *)node->node_widget_ptr;
+    if (!canvas || !canvas->has_clip)
+        return;
+    canvas->has_clip = false;
+    canvas->clip_rect.width = 0;
+    canvas->clip_rect.height = 0;
+    aroma_node_invalidate(node);
 }
 
 void aroma_canvas_clear(AromaNode *node, uint32_t color)

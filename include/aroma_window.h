@@ -1,17 +1,9 @@
-#ifndef AROMA_WINDOW_H
-#define AROMA_WINDOW_H
+#ifndef AROMA_PUBLIC_WINDOW_H
+#define AROMA_PUBLIC_WINDOW_H
 
-#include "aroma_common.h"
-#ifdef __cplusplus
-extern "C" {
-#endif
-#define AROMA_WINDOW_TITLE_MAX_LENGTH 256
+/* The window object is shared by the core and the widget layer.  Keep one
+ * definition so code that includes the public loader header sees the same
+ * fields (including framework titlebar state) as the renderer. */
+#include "widgets/aroma_window.h"
 
-typedef struct  AromaWindow {
-    AromaRect rect;
-    char title[AROMA_WINDOW_TITLE_MAX_LENGTH];
-} AromaWindow;
-#ifdef __cplusplus
-}
-#endif
 #endif

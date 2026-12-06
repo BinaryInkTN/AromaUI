@@ -12,6 +12,7 @@
 #include "core/aroma_slab_alloc.h"
 
 #include <ctype.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,6 +55,15 @@ typedef struct CeToken
     int end;
     CeTokenKind kind;
 } CeToken;
+
+typedef struct CeMinimapRect
+{
+    int16_t x; /* relative to the minimap's left edge */
+    int16_t y; /* relative to the code area's top edge */
+    uint16_t w;
+    uint16_t h;
+    uint32_t color;
+} CeMinimapRect;
 
 typedef struct CeEditor
 {
@@ -132,6 +142,13 @@ typedef struct CeEditor
     int last_line;
     int last_column;
     int last_selection_chars;
+
+    /* cached minimap geometry, rebuilt only when mm_key changes */
+    CeMinimapRect *mm_rects;
+    int mm_count;
+    int mm_capacity;
+    uint64_t mm_key;
+    bool mm_valid;
 
     AromaCodeEditorChangeFn on_change;
     void *on_change_data;
@@ -1820,7 +1837,7 @@ static void ce_adjust_scroll(CeEditor *e, int delta_x, int delta_y)
         lines /= 10;
     }
     int gutter = e->line_numbers ? 18 + digits * (int)ce_measure_char(e) + 8 : 8;
-    int minimap = (e->minimap && e->rect.width > 620) ? 82 : 0;
+    int minimap = (e->minimap && e->rect.width >= 620) ? 82 : 0;
     int code_width = e->rect.width - gutter - minimap - 8;
     int code_height = e->rect.height - 8;
     if (code_width < 32)
@@ -1858,7 +1875,7 @@ static void ce_clamp_scroll(CeEditor *e)
         lines /= 10;
     }
     int gutter = e->line_numbers ? 18 + digits * (int)ce_measure_char(e) + 8 : 8;
-    int minimap = (e->minimap && e->rect.width > 620) ? 82 : 0;
+    int minimap = (e->minimap && e->rect.width >= 620) ? 82 : 0;
     int code_width = e->rect.width - gutter - minimap - 8;
     int code_height = e->rect.height - 8;
     if (code_width < 32)
@@ -1898,7 +1915,7 @@ static void ce_ensure_cursor_visible(CeEditor *e)
         lines /= 10;
     }
     int gutter = e->line_numbers ? 18 + digits * (int)char_width + 8 : 8;
-    int minimap = (e->minimap && e->rect.width > 620) ? 82 : 0;
+    int minimap = (e->minimap && e->rect.width >= 620) ? 82 : 0;
     int code_width = e->rect.width - gutter - minimap - 8;
     int code_height = e->rect.height - 8;
     if (code_width < 32)
@@ -4057,6 +4074,192 @@ static void ce_draw_gutter(AromaGraphicsInterface *gfx, size_t window_id, CeEdit
     }
 }
 
+/* Minimap: a true miniature of the document.  Every line is drawn at a fixed
+ * pitch with its real tokens (one pixel per column), coloured with the same
+ * palette as the main view.  Short files stay small instead of stretching to
+ * fill the column; long files shrink to fit. */
+#define CE_MINIMAP_PITCH 4.0f
+#define CE_MINIMAP_PAD_X 8
+#define CE_MINIMAP_PAD_R 4
+
+static float ce_minimap_scale(const CeEditor *editor, const CeMetrics *m)
+{
+    int lines = editor->line_count > 0 ? editor->line_count : 1;
+    float scale = CE_MINIMAP_PITCH / (float)m->line_height;
+    float fit = (float)m->code_height / (float)(lines * m->line_height);
+    return fit < scale ? fit : scale;
+}
+
+/* Height in pixels that the miniature document occupies. */
+static int ce_minimap_extent(const CeEditor *editor, const CeMetrics *m)
+{
+    int lines = editor->line_count > 0 ? editor->line_count : 1;
+    int h = (int)((float)(lines * m->line_height) * ce_minimap_scale(editor, m) + 0.5f);
+    if (h < 1)
+        h = 1;
+    if (h > m->code_height)
+        h = m->code_height;
+    return h;
+}
+
+static void ce_minimap_viewport(const CeEditor *editor, const CeMetrics *m,
+                                int *viewport_y, int *viewport_height,
+                                int *max_scroll)
+{
+    int content_height = editor->line_count * m->line_height;
+    int extent = ce_minimap_extent(editor, m);
+    int height = (int)((float)m->code_height * ce_minimap_scale(editor, m) + 0.5f);
+    if (height < 12)
+        height = 12;
+    if (height > extent)
+        height = extent;
+    int scroll_limit = content_height > m->code_height
+                           ? content_height - m->code_height
+                           : 0;
+    int travel = extent - height;
+    int y = m->code_y;
+    if (scroll_limit > 0 && travel > 0)
+        y += editor->scroll_y * travel / scroll_limit;
+    if (viewport_y)
+        *viewport_y = y;
+    if (viewport_height)
+        *viewport_height = height;
+    if (max_scroll)
+        *max_scroll = scroll_limit;
+}
+
+#define CE_MINIMAP_MAX_RECTS 20000
+
+static uint64_t ce_fnv(uint64_t h, const void *data, size_t len)
+{
+    const unsigned char *p = (const unsigned char *)data;
+    for (size_t i = 0; i < len; i++)
+    {
+        h ^= p[i];
+        h *= 1099511628211ull;
+    }
+    return h;
+}
+
+/* Everything the miniature's geometry depends on.  Scrolling, the cursor and
+ * selection are deliberately not part of it, so they never trigger a rebuild. */
+static uint64_t ce_minimap_key(const CeEditor *editor, const CeMetrics *m)
+{
+    uint64_t h = 1469598103934665603ull;
+    if (editor->text && editor->length > 0)
+        h = ce_fnv(h, editor->text, editor->length);
+    int params[] = {(int)editor->length, editor->line_count, editor->max_columns,
+                    editor->tab_width, (int)editor->language, m->minimap_width,
+                    m->code_height, m->line_height};
+    h = ce_fnv(h, params, sizeof(params));
+    uint32_t colors[] = {editor->palette.text,     editor->palette.comment,
+                         editor->palette.keyword,  editor->palette.string,
+                         editor->palette.number,   editor->palette.type,
+                         editor->palette.function, editor->palette.property,
+                         editor->palette.punctuation, editor->palette.tag,
+                         editor->palette.attribute};
+    return ce_fnv(h, colors, sizeof(colors));
+}
+
+static void ce_minimap_push(CeEditor *editor, int x, int y, int w, int h, uint32_t color)
+{
+    if (editor->mm_count >= CE_MINIMAP_MAX_RECTS)
+        return;
+    if (editor->mm_count >= editor->mm_capacity)
+    {
+        int cap = editor->mm_capacity ? editor->mm_capacity * 2 : 512;
+        if (cap > CE_MINIMAP_MAX_RECTS)
+            cap = CE_MINIMAP_MAX_RECTS;
+        CeMinimapRect *grown =
+            (CeMinimapRect *)realloc(editor->mm_rects, sizeof(CeMinimapRect) * (size_t)cap);
+        if (!grown)
+            return;
+        editor->mm_rects = grown;
+        editor->mm_capacity = cap;
+    }
+    CeMinimapRect *r = &editor->mm_rects[editor->mm_count++];
+    r->x = (int16_t)x;
+    r->y = (int16_t)y;
+    r->w = (uint16_t)w;
+    r->h = (uint16_t)h;
+    r->color = color;
+}
+
+static void ce_minimap_rebuild(CeEditor *editor, const CeMetrics *m)
+{
+    editor->mm_count = 0;
+    if (editor->line_count <= 0)
+        return;
+
+    float scale = ce_minimap_scale(editor, m);
+    float pitch = (float)m->line_height * scale;
+    int bar_height = pitch >= 3.0f ? (int)(pitch - 1.0f) : (int)(pitch + 0.5f);
+    if (bar_height < 1)
+        bar_height = 1;
+    /* very long files: draw one line per pixel row instead of every line */
+    int stride = pitch < 1.0f ? (int)(1.0f / pitch + 0.999f) : 1;
+
+    int avail_w = m->minimap_width - CE_MINIMAP_PAD_X - CE_MINIMAP_PAD_R;
+    int max_cols = editor->max_columns > avail_w ? editor->max_columns : avail_w;
+    float step = (float)avail_w / (float)max_cols; /* 1px per column, shrunk if needed */
+    if (step > 1.0f)
+        step = 1.0f;
+
+    char display[4096];
+    CeToken tokens[256];
+    for (int line = 0; line < editor->line_count; line += stride)
+    {
+        int y = (int)((float)line * pitch);
+        if (y + bar_height > m->code_height)
+            break;
+        int len = ce_expand_line(editor, line, display, sizeof(display));
+        if (len <= 0)
+            continue;
+        /* columns beyond the minimap's width can never be seen */
+        int max_len = (int)((float)avail_w / step) + 1;
+        if (len > max_len)
+            len = max_len;
+        int tc = ce_lex_line(editor, display, len, tokens,
+                             (int)(sizeof(tokens) / sizeof(tokens[0])));
+
+        int ti = 0;
+        int run_start = -1;
+        uint32_t run_color = 0;
+        for (int col = 0; col <= len; col++)
+        {
+            bool ink = col < len && display[col] != ' ';
+            uint32_t color = 0;
+            if (ink)
+            {
+                while (ti < tc && tokens[ti].end <= col)
+                    ti++;
+                color = (ti < tc && tokens[ti].start <= col)
+                            ? ce_token_color(editor, tokens[ti].kind)
+                            : editor->palette.text;
+                color = (color & 0x00FFFFFFu) | 0xC0000000u;
+            }
+            if (run_start >= 0 && (!ink || color != run_color))
+            {
+                int x = CE_MINIMAP_PAD_X + (int)((float)run_start * step);
+                int w = (int)((float)(col - run_start) * step + 0.5f);
+                if (w < 1)
+                    w = 1;
+                if (x >= avail_w + CE_MINIMAP_PAD_X)
+                    break;
+                if (x + w > avail_w + CE_MINIMAP_PAD_X)
+                    w = avail_w + CE_MINIMAP_PAD_X - x;
+                ce_minimap_push(editor, x, y, w, bar_height, run_color);
+                run_start = -1;
+            }
+            if (ink && run_start < 0)
+            {
+                run_start = col;
+                run_color = color;
+            }
+        }
+    }
+}
+
 static void ce_draw_minimap(AromaGraphicsInterface *gfx, size_t window_id, CeEditor *editor,
                             const CeMetrics *m)
 {
@@ -4069,83 +4272,26 @@ static void ce_draw_minimap(AromaGraphicsInterface *gfx, size_t window_id, CeEdi
 
     if (editor->line_count <= 0)
         return;
-    float scale = (float)m->code_height / (float)(editor->line_count * m->line_height);
-    int bar_height = (int)((float)m->line_height * scale);
-    if (bar_height < 1)
-        bar_height = 1;
-    int max_cols = editor->max_columns > 0 ? editor->max_columns : 1;
-    for (int line = 0; line < editor->line_count; line++)
+
+    uint64_t key = ce_minimap_key(editor, m);
+    if (!editor->mm_valid || key != editor->mm_key)
     {
-        int y = m->code_y + (int)((float)line * (float)m->line_height * scale);
-        int indent = 0;
-        size_t pos = ce_line_start(editor, line);
-        size_t end = ce_line_end_content(editor, line);
-        while (pos < end && editor->text[pos] == ' ' && indent < 16)
-        {
-            indent++;
-            pos++;
-        }
-        if (pos >= end)
-            continue;
-        uint32_t color = editor->palette.text;
-        unsigned char first = (unsigned char)editor->text[pos];
-        if (first == '/' || first == '#')
-            color = editor->palette.comment;
-        else if (first == '"' || first == '\'' || first == '`')
-            color = editor->palette.string;
-        color = (color & 0x00FFFFFFu) | 0x99000000u;
-        int line_cols = (int)(end - pos);
-        int x = m->minimap_x + 8 + indent * 2;
-        int width = line_cols * (m->minimap_width - 18) / max_cols;
-        if (width < 2)
-            width = 2;
-        if (x + width > m->minimap_x + m->minimap_width - 4)
-            width = m->minimap_x + m->minimap_width - 4 - x;
-        if (width > 0)
-            gfx->fill_rectangle(window_id, x, y, width, bar_height, color, false, 0.0f);
+        ce_minimap_rebuild(editor, m);
+        editor->mm_key = key;
+        editor->mm_valid = true;
+    }
+    for (int i = 0; i < editor->mm_count; i++)
+    {
+        const CeMinimapRect *r = &editor->mm_rects[i];
+        gfx->fill_rectangle(window_id, m->minimap_x + r->x, m->code_y + r->y, r->w, r->h,
+                            r->color, false, 0.0f);
     }
 
-    int content_height = editor->line_count * m->line_height;
-    int viewport_height = content_height > 0
-                              ? m->code_height * m->code_height / content_height
-                              : m->code_height;
-    if (viewport_height < 20)
-        viewport_height = 20;
-    if (viewport_height > m->code_height)
-        viewport_height = m->code_height;
-    int viewport_y = m->code_y;
-    if (content_height > m->code_height)
-        viewport_y += editor->scroll_y * (m->code_height - viewport_height) /
-                      (content_height - m->code_height);
+    int viewport_y;
+    int viewport_height;
+    ce_minimap_viewport(editor, m, &viewport_y, &viewport_height, NULL);
     gfx->fill_rectangle(window_id, m->minimap_x, viewport_y, m->minimap_width,
                         viewport_height, editor->palette.minimap_viewport, true, 3.0f);
-}
-
-static void ce_minimap_viewport(const CeEditor *editor, const CeMetrics *m,
-                                int *viewport_y, int *viewport_height,
-                                int *max_scroll)
-{
-    int content_height = editor->line_count * m->line_height;
-    int height = content_height > 0
-                     ? m->code_height * m->code_height / content_height
-                     : m->code_height;
-    if (height < 20)
-        height = 20;
-    if (height > m->code_height)
-        height = m->code_height;
-    int scroll_limit = content_height > m->code_height
-                           ? content_height - m->code_height
-                           : 0;
-    int travel = m->code_height - height;
-    int y = m->code_y;
-    if (scroll_limit > 0 && travel > 0)
-        y += editor->scroll_y * travel / scroll_limit;
-    if (viewport_y)
-        *viewport_y = y;
-    if (viewport_height)
-        *viewport_height = height;
-    if (max_scroll)
-        *max_scroll = scroll_limit;
 }
 
 static void ce_scroll_from_minimap(CeEditor *editor, const CeMetrics *m,
@@ -4155,7 +4301,7 @@ static void ce_scroll_from_minimap(CeEditor *editor, const CeMetrics *m,
     int viewport_height;
     int max_scroll;
     ce_minimap_viewport(editor, m, &viewport_y, &viewport_height, &max_scroll);
-    int travel = m->code_height - viewport_height;
+    int travel = ce_minimap_extent(editor, m) - viewport_height;
     if (max_scroll <= 0 || travel <= 0)
     {
         editor->scroll_y = 0;
@@ -4860,6 +5006,7 @@ void aroma_code_editor_destroy(AromaNode *node)
 
     ce_clear_undo_redo(editor);
     free(editor->clipboard_text);
+    free(editor->mm_rects);
     free(editor->line_starts);
     free(editor->text);
     if (editor->owns_font && editor->font)

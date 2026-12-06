@@ -58,11 +58,19 @@ extern "C"
     typedef struct
     {
         AromaRect rect;
+        AromaRect clip_rect;
+        bool has_clip;
         AromaCanvasOp ops[AROMA_CANVAS_MAX_OPS];
         size_t op_count;
     } AromaCanvas;
 
     AromaNode *aroma_canvas_create(AromaNode *parent, int x, int y, int width, int height);
+
+    /* Restrict this canvas's drawing to a window-space rectangle.  Useful for
+       canvases that render content larger than their own bounds. */
+    void aroma_canvas_set_clip(AromaNode *node, int x, int y, int width,
+                               int height);
+    void aroma_canvas_clear_clip(AromaNode *node);
     void aroma_canvas_draw_rect(AromaNode *node, int x, int y, int width, int height, int border_radius, bool is_rect_filled, uint32_t color);
     void aroma_canvas_draw_circle(AromaNode *node, int center_x, int center_y, int radius, uint32_t color);
     void aroma_canvas_draw_line(AromaNode *node, int x1, int y1, int x2, int y2, uint32_t color, int thickness);

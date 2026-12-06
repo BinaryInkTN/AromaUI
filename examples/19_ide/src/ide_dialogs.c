@@ -30,7 +30,6 @@ static bool md_blank(const char *s, size_t n)
     return true;
 }
 
-                                                                     
 static int md_peek_indent(const char *p, const char *end)
 {
     while (p < end)
@@ -211,7 +210,7 @@ static bool md_starts_block(const char *s, size_t n)
     if (md_list_marker(s, n, &ind, &ord, &start, &coff, &ci))
     {
         if (coff >= n)
-            return false;                                              
+            return false;
         return !ord || start == 1;
     }
     return false;
@@ -372,7 +371,7 @@ static void md_render_list(MdBuf *b, const char **pp, const char *end,
                 bool so;
                 int ss;
                 if (md_list_marker(p, ln2, &si, &so, &ss, &sc, &sci))
-                    break;                                                 
+                    break;
             }
             if (last_nonblank && !md_starts_block(p, ln2))
             {
@@ -384,7 +383,6 @@ static void md_render_list(MdBuf *b, const char **pp, const char *end,
             break;
         }
 
-                                                                           
         if (p < end)
         {
             size_t bl;
@@ -475,7 +473,6 @@ static void md_blocks(MdBuf *b, const char *src, size_t len, int depth,
         size_t off;
         size_t col = md_indent(s, n, &off);
 
-                         
         char fch;
         size_t fcnt, infon;
         const char *info;
@@ -521,7 +518,6 @@ static void md_blocks(MdBuf *b, const char *src, size_t len, int depth,
             continue;
         }
 
-                           
         if (allow_icode && col >= 4)
         {
             md_puts(b, "<pre><code>");
@@ -561,7 +557,6 @@ static void md_blocks(MdBuf *b, const char *src, size_t len, int depth,
             continue;
         }
 
-                         
         int level;
         size_t ts, te;
         if (md_is_atx(s, n, &level, &ts, &te))
@@ -579,7 +574,6 @@ static void md_blocks(MdBuf *b, const char *src, size_t len, int depth,
             continue;
         }
 
-                             
         if (md_is_hr(s, n))
         {
             md_puts(b, "<hr>\n");
@@ -587,7 +581,6 @@ static void md_blocks(MdBuf *b, const char *src, size_t len, int depth,
             continue;
         }
 
-                        
         if (col < 4 && s[off] == '>')
         {
             MdBuf inner = {0};
@@ -627,7 +620,6 @@ static void md_blocks(MdBuf *b, const char *src, size_t len, int depth,
             continue;
         }
 
-                  
         {
             size_t ind, coff, ci;
             bool ord;
@@ -640,7 +632,6 @@ static void md_blocks(MdBuf *b, const char *src, size_t len, int depth,
             }
         }
 
-                   
         if (memchr(s, '|', n) && next < end)
         {
             size_t n2;
@@ -714,7 +705,6 @@ static void md_blocks(MdBuf *b, const char *src, size_t len, int depth,
             }
         }
 
-                                           
         {
             MdBuf para = {0};
             int setext = 0;
@@ -825,7 +815,6 @@ static const char *const k_md_css =
     "th, td { border: 1px solid #38383A; padding: 6px 12px; }\n"
     "th { background: #2C2C2E; color: #F2F2F7; font-weight: bold; }\n";
 
-                                                                           
 static char *markdown_to_html(const char *md)
 {
     MdBuf b = {0};
@@ -910,7 +899,52 @@ static void markdown_preview_create(void)
     free(html);
 
     s_markdown_visible = true;
-    toast("Markdown preview opened");
+}
+
+
+static bool markdown_is_active_file(void)
+{
+    return s_active_file >= 0 && s_active_file < ide_file_count &&
+           strstr(ide_files[s_active_file].name, ".md") != NULL;
+}
+
+/* Toggle a Markdown file between rendered preview and editable source. */
+static void markdown_switch_mode(void)
+{
+    if (!markdown_is_active_file() || !s_editor || s_designer_visible)
+        return;
+    IdeFile *file = &ide_files[s_active_file];
+
+    if (s_markdown_visible)
+    {
+        markdown_preview_destroy();
+        s_md_source_mode = true;
+        s_designer_committing = true;
+        aroma_code_editor_set_language(s_editor, file->language);
+        aroma_code_editor_set_file_name(s_editor, file->path);
+        aroma_code_editor_set_text(s_editor, file->text ? file->text : "");
+        s_designer_committing = false;
+        aroma_code_editor_set_diagnostics(s_editor, file->diagnostics,
+                                          file->diagnostic_count);
+        if (file->has_selection)
+            aroma_code_editor_select(s_editor, file->anchor, file->cursor);
+        else
+            aroma_code_editor_set_cursor(s_editor, file->cursor);
+        aroma_code_editor_set_scroll(s_editor, file->scroll_x, file->scroll_y);
+        aroma_node_set_hidden(s_editor, false);
+        refresh_outline();
+        aroma_code_editor_focus(s_editor);
+    }
+    else
+    {
+        save_active_state();
+        s_md_source_mode = false;
+        markdown_preview_create();
+    }
+    draw_tabs();
+    draw_breadcrumb();
+    draw_outline();
+    draw_status();
 }
 
 static void project_run(void);
@@ -924,15 +958,6 @@ static uint64_t now_ms(void)
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000);
-}
-
-static int clamp_int(int value, int min_value, int max_value)
-{
-    if (value < min_value)
-        return min_value;
-    if (value > max_value)
-        return max_value;
-    return value;
 }
 
 static AromaNode *find_widget(IncenseRegistry *registry, const char *id)
@@ -953,6 +978,9 @@ static AromaFont **ui_font_set(void)
 
 static AromaFont *font_ui(int size)
 {
+    /* Apple-style "big and clear": scale every UI text request up so small
+     * captions (10-12px) become legible and body text (13-15px) grows by 1. */
+    size += (size <= 12) ? 2 : 1;
     AromaFont *best = NULL;
     int best_delta = 1000;
     AromaFont **fonts = ui_font_set();
@@ -969,7 +997,6 @@ static AromaFont *font_ui(int size)
             best_delta = delta;
         }
     }
-                                                                             
     if (!best && s_assets && fonts != s_assets->ui)
     {
         for (int i = 0; i < IDE_UI_FONT_COUNT; i++)
@@ -1147,26 +1174,7 @@ static const char *file_icon(int file_index)
 
 static uint32_t file_icon_color(int file_index)
 {
-    if (file_index < 0 || file_index >= ide_file_count)
-        return C_TEXT_DIM;
-    const char *name = ide_files[file_index].name;
-    if (strstr(name, ".tsx") || strstr(name, ".jsx") || strstr(name, ".ts") ||
-        strstr(name, ".js"))
-        return C_BLUE;
-    if (strstr(name, ".css"))
-        return C_PURPLE;
-    if (strstr(name, ".rs"))
-        return M3_ORANGE;
-    if (strstr(name, ".toml"))
-        return C_TEXT_DIM;
-    if (strstr(name, ".yml") || strstr(name, ".yaml"))
-        return C_CYAN;
-    if (strstr(name, ".aroma"))
-        return C_PRIMARY;
-    if (strstr(name, ".json"))
-        return C_YELLOW;
-    if (strcmp(name, "Dockerfile") == 0)
-        return C_BLUE;
+    (void)file_index;
     return C_TEXT_DIM;
 }
 
@@ -1203,11 +1211,6 @@ static const char *language_label(AromaCodeLanguage language)
     default:
         return "Plain Text";
     }
-}
-
-static bool rect_contains(int x, int y, int rx, int ry, int rw, int rh)
-{
-    return x >= rx && x < rx + rw && y >= ry && y < ry + rh;
 }
 
 static void log_add(const char *method, const char *format, ...)
@@ -1252,6 +1255,43 @@ static void log_add(const char *method, const char *format, ...)
         entry->color = C_BLUE;
 }
 
+/* ---- Snackbar adapter ------------------------------------------------
+ * The Aroma snackbar has no set_text, so each notification replaces the
+ * previous one with a freshly created widget.
+ */
+#define IDE_SNACKBAR_DURATION_MS 3400
+
+static void ide_snackbar_redraw(void *user_data)
+{
+    (void)user_data;
+    aroma_ui_request_redraw(aroma_ui_get_window_at(0));
+}
+
+static void ide_snackbar_dismiss(void)
+{
+    if (!s_snackbar)
+        return;
+    aroma_snackbar_destroy(s_snackbar);
+    s_snackbar = NULL;
+}
+
+static void ide_snackbar_show(const char *message)
+{
+    if (!s_root)
+        return;
+    ide_snackbar_dismiss();
+    s_snackbar = aroma_snackbar_create(s_root, message,
+                                       IDE_SNACKBAR_DURATION_MS);
+    if (!s_snackbar)
+        return;
+    AromaFont *font = font_ui(13);
+    if (font)
+        aroma_snackbar_set_font(s_snackbar, font);
+    aroma_node_set_z_index(s_snackbar, 150);
+    aroma_snackbar_setup_events(s_snackbar, ide_snackbar_redraw, NULL);
+    aroma_snackbar_show(s_snackbar);
+}
+
 static void toast(const char *format, ...)
 {
     char message[256];
@@ -1260,25 +1300,17 @@ static void toast(const char *format, ...)
     vsnprintf(message, sizeof(message), format, args);
     va_end(args);
     snprintf(s_toast, sizeof(s_toast), "%s", message);
-    s_toast_until = now_ms() + 3400u;
-    s_toast_visible = true;
-    s_toast_hiding = false;
-    if (s_toast_canvas)
-        aroma_node_set_hidden(s_toast_canvas, false);
-    toast_animate_show();
+    ide_snackbar_show(s_toast);
 }
 
 static void hide_toast(void)
 {
-    if (!s_toast_visible && !s_toast_hiding)
-        return;
-    s_toast_until = 0;
-    toast_animate_hide();
+    ide_snackbar_dismiss();
 }
 
 static int tree_row_capacity(void)
 {
-    int bottom = s_panel_visible ? panel_y : status_y;
+    int bottom = sidebar_bottom();
     int height = bottom - TREE_TOP - 8;
     int rows = height / TREE_ROW_HEIGHT;
     return rows > 0 ? rows : 1;
@@ -1491,7 +1523,6 @@ static void workspace_search(const char *query)
 {
     s_search_hit_count = 0;
     s_search_scroll = 0;
-    /* callers sometimes pass s_search_query itself; overlapping snprintf is UB */
     if (query != s_search_query)
         snprintf(s_search_query, sizeof(s_search_query), "%s", query ? query : "");
 
@@ -1614,13 +1645,10 @@ static void draw_all(void)
     draw_panel();
     draw_status();
     draw_menu();
-    draw_toast();
 
-                        
     if (!s_menu_hover)
     {
-                                                          
-        if (!s_sidebar_detached)
+        if (!s_sidebar_detached && !s_sidebar_hidden)
         {
             int hx = SIDEBAR_X + s_sidebar_w;
             fill(s_sidebar_canvas, hx, TITLE_H, 4, win_h - TITLE_H - STATUS_H,
@@ -1714,14 +1742,9 @@ static bool save_file_ex(int index, bool quiet)
     IdeFile *file = &ide_files[index];
     if (!file->dirty)
     {
-        if (!quiet)
-            toast("%s is already saved", file->name);
         return false;
     }
 
-                                                                        
-                                                                            
-                                         
     char *normalized = normalize_save_text(file->text ? file->text : "",
                                            s_setting_trim_trailing,
                                            s_setting_final_newline);
@@ -1751,8 +1774,6 @@ static bool save_file_ex(int index, bool quiet)
     draw_tabs();
     draw_sidebar();
     draw_status();
-    if (!quiet)
-        toast("Saved %s to disk", file->name);
     return true;
 }
 
@@ -1777,8 +1798,6 @@ static int save_all_files_ex(bool quiet)
     draw_tabs();
     draw_sidebar();
     draw_status();
-    if (!quiet)
-        toast("Saved %d file%s", saved, saved == 1 ? "" : "s");
     return saved;
 }
 
@@ -1790,21 +1809,18 @@ typedef struct DesignPaletteItem
 } DesignPaletteItem;
 
 static const DesignPaletteItem k_design_palette[] = {
-                      
     {"Container",        "Container",    AROMA_ICON_WIDGETS},
     {"Column",           "Column",       AROMA_ICON_VIEW_COLUMN},
     {"Row",              "Row",          AROMA_ICON_VIEW_STREAM},
     {"ScrollView",       "Scroll View",  AROMA_ICON_UNFOLD_MORE},
     {"Card",             "Card",         AROMA_ICON_CROP_SQUARE},
     {"Carousel",         "Carousel",     AROMA_ICON_VIEW_CAROUSEL},
-                             
     {"Label",            "Label",        AROMA_ICON_TEXT_FIELDS},
     {"Icon",             "Icon",         AROMA_ICON_INSERT_EMOTICON},
     {"Image",            "Image",        AROMA_ICON_IMAGE},
     {"GIF",              "GIF",          AROMA_ICON_GIF},
     {"Video",            "Video",        AROMA_ICON_VIDEO_LIBRARY},
     {"WebView",          "Web View",     AROMA_ICON_WEB},
-                      
     {"Button",           "Button",       AROMA_ICON_ADD},
     {"IconButton",       "Icon Button",  AROMA_ICON_TOUCH_APP},
     {"Textbox",          "Text Field",   AROMA_ICON_EDIT},
@@ -1818,7 +1834,6 @@ static const DesignPaletteItem k_design_palette[] = {
     {"DatePicker",       "Date Picker",  AROMA_ICON_DATE_RANGE},
     {"TimePicker",       "Time Picker",  AROMA_ICON_ACCESS_TIME},
     {"Calendar",         "Calendar",     AROMA_ICON_TODAY},
-                       
     {"ProgressBar",      "Progress Bar", AROMA_ICON_LINEAR_SCALE},
     {"Gauge",            "Gauge",        AROMA_ICON_SHOW_CHART},
     {"Loading",          "Loading",      AROMA_ICON_AUTORENEW},
@@ -1826,18 +1841,14 @@ static const DesignPaletteItem k_design_palette[] = {
     {"Chart",            "Chart",        AROMA_ICON_SHOW_CHART},
     {"Tooltip",          "Tooltip",      AROMA_ICON_INFO_OUTLINE},
     {"DebugOverlay",     "Debug Overlay", AROMA_ICON_BUG_REPORT},
-                           
     {"Tabs",             "Tabs",         AROMA_ICON_TAB},
     {"SegmentedControl", "Segmented",    AROMA_ICON_FORMAT_ALIGN_CENTER},
     {"Sidebar",          "Sidebar",      AROMA_ICON_MENU},
     {"Menu",             "Menu",         AROMA_ICON_MORE_VERT},
-                    
     {"ListView",         "List View",    AROMA_ICON_LIST},
     {"Table",            "Table",        AROMA_ICON_GRID_ON},
-                        
     {"Snackbar",         "Snackbar",     AROMA_ICON_ANNOUNCEMENT},
     {"Dialog",           "Dialog",       AROMA_ICON_OPEN_IN_NEW},
-                        
     {"Map",              "Map",          AROMA_ICON_MAP},
     {"Canvas",           "Canvas",       AROMA_ICON_BRUSH},
     {"ThreeDViewer",     "3D Viewer",    AROMA_ICON_3D_ROTATION},
@@ -1867,58 +1878,83 @@ static bool designer_is_markup_path(const char *path)
     return length >= 6 && strcasecmp(path + length - 6, ".aroma") == 0;
 }
 
-static uint32_t designer_color_attr(const IdeDesignDocument *doc, int index,
-                                    uint32_t fallback)
-{
-    const char *value = ide_design_attr(doc, index, "color");
-    if (!value || value[0] != '#' || strlen(value) < 7)
-        return fallback;
-    char *end = NULL;
-    unsigned long parsed = strtoul(value + 1, &end, 16);
-    if (end == value + 1)
-        return fallback;
-    if (strlen(value) == 7)
-        return 0xFF000000u | (uint32_t)parsed;
-    if (strlen(value) == 9)
-        return (uint32_t)parsed;
-    return fallback;
-}
-
+/* Must round exactly like design_scale_int() in designer.c, otherwise the
+ * selection overlay drifts away from the live preview as zoom changes. */
 static int designer_scaled(int value, int scale)
 {
-    return (value * scale) >> 8;
+    long long v = (long long)value * scale;
+    v += value >= 0 ? 128 : -128;
+    v /= 256;
+    if (v > 1000000)
+        v = 1000000;
+    if (v < -1000000)
+        v = -1000000;
+    return (int)v;
 }
 
-static int designer_node_font_px(const IdeDesignDocument *doc, int index,
-                                 int scale)
+/* A zoom change rebuilds the whole widget tree.  Clicking zoom quickly used
+ * to queue one rebuild per click and freeze the UI; instead the view state
+ * updates at once and the rebuild waits until zooming settles. */
+#define DESIGNER_ZOOM_SETTLE_MS 160
+static uint64_t s_designer_zoom_settle_at;
+
+/* Zoom limits (256 == 100%): 30% .. 300%.  The live preview is a real widget
+ * tree, so anything beyond this is both useless and a crash/freeze risk. */
+#define DESIGNER_ZOOM_MIN 77 /* 30% */
+#define DESIGNER_ZOOM_MAX 768
+#define DESIGNER_FIT_MIN 77 /* fit never goes below 30% either */
+/* Below this scale widgets shrink to 1-2px boxes with zero-size strokes and
+ * tiny fonts, which the widget toolkit does not survive.  The live preview is
+ * not built there; a wireframe of the node boxes is drawn instead. */
+#define DESIGNER_PREVIEW_MIN_SCALE 64
+#define DESIGNER_ZOOM_BAR_W 152
+#define DESIGNER_ZOOM_BAR_H 24
+#define DESIGNER_ZOOM_BAR_RIGHT 12
+#define DESIGNER_ZOOM_BAR_TOP 6
+
+/* The preview is a real widget tree laid out at the zoomed size, so an
+ * unbounded zoom on a tall page builds a multi-thousand-pixel tree and
+ * stalls the UI.  Cap the longest page side of the live preview. */
+#define DESIGNER_PREVIEW_MAX_SIDE 2000
+
+static int designer_clamp_zoom(int scale)
 {
-    int base = 15;
-    const char *style = ide_design_attr(doc, index, "style");
-    if (style)
+    if (scale <= 0)
+        scale = DESIGNER_ZOOM_MIN;
+    int longest = s_design_doc.page_width > s_design_doc.page_height
+                      ? s_design_doc.page_width
+                      : s_design_doc.page_height;
+    int max_scale = DESIGNER_ZOOM_MAX;
+    if (longest > 0)
     {
-        if (strcasecmp(style, "large") == 0)
-            base = 24;
-        else if (strcasecmp(style, "medium") == 0)
-            base = 18;
-        else if (strcasecmp(style, "small") == 0)
-            base = 11;
+        int cap = (DESIGNER_PREVIEW_MAX_SIDE << 8) / longest;
+        if (cap < max_scale)
+            max_scale = cap;
     }
-    int px = designer_scaled(base, scale);
-    if (px < 8)
-        px = 8;
-    if (px > 26)
-        px = 26;
-    return px;
+    if (max_scale < 256 && longest > 0)
+        max_scale = max_scale < DESIGNER_ZOOM_MIN ? DESIGNER_ZOOM_MIN
+                                                   : max_scale;
+    if (scale > max_scale)
+        scale = max_scale;
+    if (scale < DESIGNER_ZOOM_MIN)
+        scale = DESIGNER_ZOOM_MIN;
+    return scale;
 }
 
-static int designer_node_radius(const IdeDesignDocument *doc, int index,
-                                int scale)
+static int designer_fit_scale(int width, int height)
 {
-    const char *value = ide_design_attr(doc, index, "corner_radius");
-    int radius = value ? atoi(value) : 8;
-    if (radius < 0)
-        radius = 0;
-    return designer_scaled(radius, scale);
+    int scale = 256;
+    if (s_design_doc.page_width > 0 && s_design_doc.page_height > 0)
+    {
+        int sx = (width << 8) / s_design_doc.page_width;
+        int sy = (height << 8) / s_design_doc.page_height;
+        scale = sx < sy ? sx : sy;
+        if (scale > 256)
+            scale = 256;
+        if (scale < DESIGNER_FIT_MIN)
+            scale = DESIGNER_FIT_MIN;
+    }
+    return scale;
 }
 
 static void designer_canvas_view(DesignerView *view)
@@ -1927,21 +1963,228 @@ static void designer_canvas_view(DesignerView *view)
     view->y = design_body_y + 40;
     view->width = design_canvas_w - 24;
     view->height = design_body_h - 56;
-    view->scale = 256;
-    if (s_design_doc.page_width > 0 && s_design_doc.page_height > 0)
-    {
-        int sx = (view->width << 8) / s_design_doc.page_width;
-        int sy = (view->height << 8) / s_design_doc.page_height;
-        view->scale = sx < sy ? sx : sy;
-        if (view->scale > 256)
-            view->scale = 256;
-        if (view->scale < 32)
-            view->scale = 32;
-    }
+    int fit = designer_fit_scale(view->width, view->height);
+    view->scale = s_designer_zoom_scale > 0
+                      ? designer_clamp_zoom(s_designer_zoom_scale)
+                      : fit;
+
     int page_w = designer_scaled(s_design_doc.page_width, view->scale);
     int page_h = designer_scaled(s_design_doc.page_height, view->scale);
-    view->origin_x = view->x + (view->width - page_w) / 2;
-    view->origin_y = view->y + (view->height - page_h) / 2;
+
+    if (s_designer_zoom_scale <= 0)
+    {
+        s_designer_pan_x = 0;
+        s_designer_pan_y = 0;
+    }
+    else
+    {
+        int max_pan_x = page_w > view->width ? (page_w - view->width) / 2 : 0;
+        int max_pan_y = page_h > view->height ? (page_h - view->height) / 2 : 0;
+        if (s_designer_pan_x < -max_pan_x)
+            s_designer_pan_x = -max_pan_x;
+        if (s_designer_pan_x > max_pan_x)
+            s_designer_pan_x = max_pan_x;
+        if (s_designer_pan_y < -max_pan_y)
+            s_designer_pan_y = -max_pan_y;
+        if (s_designer_pan_y > max_pan_y)
+            s_designer_pan_y = max_pan_y;
+    }
+
+    view->origin_x = view->x + (view->width - page_w) / 2 + s_designer_pan_x;
+    view->origin_y = view->y + (view->height - page_h) / 2 + s_designer_pan_y;
+}
+
+static int designer_zoom_bar_x(void)
+{
+    int x = DESIGN_CANVAS_X + design_canvas_w - DESIGNER_ZOOM_BAR_RIGHT -
+            DESIGNER_ZOOM_BAR_W;
+    if (x < DESIGN_CANVAS_X + 8)
+        x = DESIGN_CANVAS_X + 8;
+    return x;
+}
+
+static int designer_zoom_control_at(int x, int y)
+{
+    int bar_x = designer_zoom_bar_x();
+    int bar_y = design_body_y + DESIGNER_ZOOM_BAR_TOP;
+    if (y < bar_y || y >= bar_y + DESIGNER_ZOOM_BAR_H)
+        return -1;
+    if (x >= bar_x && x < bar_x + 42)
+        return 0; /* Fit */
+    if (x >= bar_x + 46 && x < bar_x + 72)
+        return 1; /* Zoom out */
+    if (x >= bar_x + 120 && x < bar_x + 146)
+        return 2; /* Zoom in */
+    return -1;
+}
+
+static void designer_draw_all(void);
+
+static void designer_zoom_to(int scale, int focus_x, int focus_y)
+{
+    DesignerView old_view;
+    designer_canvas_view(&old_view);
+    if (focus_x < 0)
+        focus_x = old_view.x + old_view.width / 2;
+    if (focus_y < 0)
+        focus_y = old_view.y + old_view.height / 2;
+
+    int page_focus_x =
+        ((focus_x - old_view.origin_x) << 8) / old_view.scale;
+    int page_focus_y =
+        ((focus_y - old_view.origin_y) << 8) / old_view.scale;
+
+    int new_scale = designer_clamp_zoom(scale);
+    s_designer_zoom_scale = new_scale;
+
+    int page_w = designer_scaled(s_design_doc.page_width, new_scale);
+    int page_h = designer_scaled(s_design_doc.page_height, new_scale);
+    int base_x = old_view.x + (old_view.width - page_w) / 2;
+    int base_y = old_view.y + (old_view.height - page_h) / 2;
+    s_designer_pan_x =
+        focus_x - designer_scaled(page_focus_x, new_scale) - base_x;
+    s_designer_pan_y =
+        focus_y - designer_scaled(page_focus_y, new_scale) - base_y;
+
+    DesignerView clamped;
+    designer_canvas_view(&clamped); /* applies the pan clamp */
+    s_designer_zoom_settle_at = now_ms() + DESIGNER_ZOOM_SETTLE_MS;
+    /* No dirty flag: designer_preview_refresh() rebuilds on a scale change
+     * and merely re-positions on a pan change. */
+    designer_draw_all();
+    aroma_ui_request_frame();
+}
+
+static void designer_zoom_step(int direction, int focus_x, int focus_y)
+{
+    DesignerView view;
+    designer_canvas_view(&view);
+    int next = view.scale;
+    if (direction > 0)
+        next = (view.scale * 5 + 3) / 4;
+    else
+        next = (view.scale * 4) / 5;
+    if (next == view.scale)
+        next += direction > 0 ? 1 : -1;
+    next = designer_clamp_zoom(next);
+    if ((direction > 0 && next <= view.scale) ||
+        (direction < 0 && next >= view.scale))
+        return; /* already at a limit (or fit is beyond it) */
+    designer_zoom_to(next, focus_x, focus_y);
+}
+
+static void designer_zoom_in(void)
+{
+    designer_zoom_step(1, -1, -1);
+}
+
+static void designer_zoom_out(void)
+{
+    designer_zoom_step(-1, -1, -1);
+}
+
+static void designer_zoom_fit(void)
+{
+    s_designer_zoom_scale = 0;
+    s_designer_pan_x = 0;
+    s_designer_pan_y = 0;
+    s_designer_zoom_settle_at = now_ms() + DESIGNER_ZOOM_SETTLE_MS;
+    designer_draw_all();
+    aroma_ui_request_frame();
+}
+
+/* Scroll buttons: shown only in the designer, for the ScrollView that holds
+ * the selection (or is selected), so scrolling never competes with dragging
+ * widgets or zooming. */
+#define DESIGNER_SCROLL_BTN 24
+#define DESIGNER_SCROLL_STEP 48 /* page pixels per click */
+
+typedef struct DesignerScrollBtn
+{
+    int x, y;
+    int dx, dy;
+    bool enabled;
+} DesignerScrollBtn;
+
+static int designer_scroll_buttons(DesignerScrollBtn *out, int *scroll_view)
+{
+    if (!s_designer_visible || s_designer_graph || !s_design_doc.valid ||
+        s_design_doc.selected < 0 ||
+        s_design_doc.selected >= s_design_doc.node_count)
+        return 0;
+    int sv = ide_design_scroll_target(&s_design_doc, s_design_doc.selected);
+    if (sv < 0)
+        return 0;
+    int max_x = 0, max_y = 0;
+    ide_design_scroll_range(&s_design_doc, sv, &max_x, &max_y);
+    if (max_x <= 0 && max_y <= 0)
+        return 0;
+
+    DesignerView view;
+    designer_canvas_view(&view);
+    const IdeDesignNode *n = &s_design_doc.nodes[sv];
+    int x0 = view.origin_x + designer_scaled(n->abs_x, view.scale);
+    int y0 = view.origin_y + designer_scaled(n->abs_y, view.scale);
+    int x1 = x0 + designer_scaled(n->abs_width, view.scale);
+    int y1 = y0 + designer_scaled(n->abs_height, view.scale);
+    /* Only the part of the ScrollView that is on screen counts, so the
+     * buttons stay reachable when it is partly panned out of the canvas. */
+    if (x0 < DESIGN_CANVAS_X)
+        x0 = DESIGN_CANVAS_X;
+    if (y0 < design_body_y)
+        y0 = design_body_y;
+    if (x1 > DESIGN_CANVAS_X + design_canvas_w)
+        x1 = DESIGN_CANVAS_X + design_canvas_w;
+    if (y1 > design_body_y + design_body_h)
+        y1 = design_body_y + design_body_h;
+    int w = x1 - x0;
+    int h = y1 - y0;
+    const int b = DESIGNER_SCROLL_BTN;
+    const int step = DESIGNER_SCROLL_STEP;
+    /* Too small (or too far off screen) to fit the buttons: hide them. */
+    int need_w = (max_x > 0 ? 2 * b + 8 : b) + 8;
+    int need_h = (max_y > 0 ? 2 * b + 8 : b) + 8 + (max_x > 0 ? b + 4 : 0);
+    if (w < need_w || h < need_h)
+        return 0;
+
+    int count = 0;
+    if (max_y > 0)
+    {
+        int bx = x0 + w - b - 4;
+        out[count++] = (DesignerScrollBtn){bx, y0 + 4, 0, -step,
+                                           n->scroll_y > 0};
+        out[count++] = (DesignerScrollBtn){bx, y0 + 8 + b, 0, step,
+                                           n->scroll_y < max_y};
+    }
+    if (max_x > 0)
+    {
+        int by = y0 + h - b - 4;
+        out[count++] = (DesignerScrollBtn){x0 + w - 2 * b - 8, by, -step, 0,
+                                           n->scroll_x > 0};
+        out[count++] = (DesignerScrollBtn){x0 + w - b - 4, by, step, 0,
+                                           n->scroll_x < max_x};
+    }
+    if (scroll_view)
+        *scroll_view = sv;
+    return count;
+}
+
+static int designer_scroll_button_at(int x, int y, DesignerScrollBtn *hit,
+                                     int *scroll_view)
+{
+    DesignerScrollBtn btns[4];
+    int count = designer_scroll_buttons(btns, scroll_view);
+    for (int i = 0; i < count; i++)
+    {
+        if (x >= btns[i].x && x < btns[i].x + DESIGNER_SCROLL_BTN &&
+            y >= btns[i].y && y < btns[i].y + DESIGNER_SCROLL_BTN)
+        {
+            if (hit)
+                *hit = btns[i];
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static bool designer_view_point(const DesignerView *view, int mouse_x,
@@ -1961,13 +2204,11 @@ static bool designer_view_point(const DesignerView *view, int mouse_x,
     return true;
 }
 
-/* Resize grip hit radius in screen pixels.  Generous enough to grab without
- * pixel-perfect aiming, especially when the page is zoomed out. */
 #define DESIGNER_HANDLE_HIT 10
 
 static int designer_selected_rect(int *x0, int *y0, int *x1, int *y1)
 {
-    if (!s_designer_visible || s_design_doc.selected <= 0 ||
+    if (!s_designer_visible || s_designer_graph || s_design_doc.selected <= 0 ||
         s_design_doc.selected >= s_design_doc.node_count)
         return -1;
     const IdeDesignNode *node = &s_design_doc.nodes[s_design_doc.selected];
@@ -1986,7 +2227,6 @@ static int designer_selected_rect(int *x0, int *y0, int *x1, int *y1)
     return s_design_doc.selected;
 }
 
-/* 0 = top-left, 1 = top-right, 2 = bottom-left, 3 = bottom-right. */
 static int designer_resize_corner_at(int mouse_x, int mouse_y)
 {
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
@@ -2020,164 +2260,6 @@ static bool designer_selected_body_at(int mouse_x, int mouse_y)
            mouse_y <= y1;
 }
 
-static void designer_draw_node(AromaNode *canvas, const DesignerView *view,
-                               int index, bool preview)
-{
-    const IdeDesignNode *node = &s_design_doc.nodes[index];
-    int x = view->origin_x + designer_scaled(node->abs_x, view->scale);
-    int y = view->origin_y + designer_scaled(node->abs_y, view->scale);
-    int w = designer_scaled(node->abs_width, view->scale);
-    int h = designer_scaled(node->abs_height, view->scale);
-    if (w < 1)
-        w = 1;
-    if (h < 1)
-        h = 1;
-    int radius = designer_node_radius(&s_design_doc, index, view->scale);
-    const char *tag = node->tag;
-    const char *text_value = ide_design_attr(&s_design_doc, index, "text");
-    uint32_t color = designer_color_attr(&s_design_doc, index, M3_SURFACE_LOW);
-    int font_px = designer_node_font_px(&s_design_doc, index, view->scale);
-    AromaFont *font = font_ui(font_px);
-
-    if (strcmp(tag, "Card") == 0 || strcmp(tag, "Panel") == 0)
-    {
-        const char *type = ide_design_attr(&s_design_doc, index, "type");
-        if (type && strcasecmp(type, "outlined") == 0)
-        {
-            fill(canvas, x, y, w, h, radius, 0x6618181Au);
-            line(canvas, x, y, x + w, y, C_BORDER_SOFT, 1);
-            line(canvas, x, y + h - 1, x + w, y + h - 1, C_BORDER_SOFT, 1);
-            line(canvas, x, y, x, y + h, C_BORDER_SOFT, 1);
-            line(canvas, x + w - 1, y, x + w - 1, y + h, C_BORDER_SOFT, 1);
-        }
-        else
-        {
-            fill(canvas, x, y, w, h, radius, color);
-            fill(canvas, x, y, w, 1, 0, M3_SURFACE_HIGH);
-        }
-    }
-    else if (strcmp(tag, "Button") == 0)
-    {
-        const char *type = ide_design_attr(&s_design_doc, index, "type");
-        bool outlined = type && strcasecmp(type, "outlined") == 0;
-        if (!outlined)
-            fill(canvas, x, y, w, h, radius > 0 ? radius : 6, C_PRIMARY);
-        else
-            fill(canvas, x, y, w, h, radius > 0 ? radius : 6, 0x22FFFFFFu);
-        uint32_t border = outlined ? C_PRIMARY : C_PRIMARY;
-        line(canvas, x, y, x + w, y, border, 1);
-        line(canvas, x, y + h - 1, x + w, y + h - 1, border, 1);
-        line(canvas, x, y, x, y + h, border, 1);
-        line(canvas, x + w - 1, y, x + w - 1, y + h, border, 1);
-        const char *label = text_value && text_value[0] ? text_value : "Button";
-        int tw = text_width(font, label);
-        text_fit(canvas, label, x + (w - tw) / 2, y + (h - font_px) / 2,
-                 w - 8, M3_ON_PRIMARY, font);
-    }
-    else if (strcmp(tag, "Label") == 0)
-    {
-        const char *label = text_value && text_value[0] ? text_value : "Label";
-        uint32_t fg = designer_color_attr(&s_design_doc, index, C_TEXT);
-        text_fit(canvas, label, x, y, w + 20, fg, font);
-    }
-    else if (strcmp(tag, "TextBox") == 0 || strcmp(tag, "Textbox") == 0 ||
-             strcmp(tag, "Input") == 0)
-    {
-        fill(canvas, x, y, w, h, radius > 0 ? radius : 5, M3_SURFACE_CONTAINER);
-        fill(canvas, x, y, w, 1, 0, C_BORDER_SOFT);
-        const char *label = ide_design_attr(&s_design_doc, index, "placeholder");
-        if (!label || !label[0])
-            label = text_value;
-        if (!label || !label[0])
-            label = "Type here...";
-        text_fit(canvas, label, x + 10, y + (h - font_px) / 2, w - 20,
-                 C_TEXT_FAINT, font);
-    }
-    else if (strcmp(tag, "Image") == 0)
-    {
-        fill(canvas, x, y, w, h, radius > 0 ? radius : 4, M3_SURFACE_CONTAINER);
-        fill(canvas, x, y, w, 1, 0, C_BORDER_SOFT);
-        icon_center(canvas, AROMA_ICON_IMAGE, x + w / 2, y + h / 2,
-                    font_px + 4, C_TEXT_FAINT);
-    }
-    else if (strcmp(tag, "Switch") == 0)
-    {
-        fill(canvas, x, y, w, h, h / 2, M3_SURFACE_HIGH);
-        fill(canvas, x + w - h + 2, y + 2, h - 4, h - 4, (h - 4) / 2,
-             C_PRIMARY);
-    }
-    else if (strcmp(tag, "Checkbox") == 0)
-    {
-        int box = h > 20 ? 18 : h;
-        fill(canvas, x, y + (h - box) / 2, box, box, 3, C_PRIMARY);
-        icon_center(canvas, AROMA_ICON_CHECK, x + box / 2, y + h / 2,
-                    box - 4, M3_ON_PRIMARY);
-        if (text_value && text_value[0])
-            text_fit(canvas, text_value, x + box + 8, y + (h - font_px) / 2,
-                     w - box - 8, C_TEXT, font);
-    }
-    else if (strcmp(tag, "Slider") == 0 || strcmp(tag, "ProgressBar") == 0)
-    {
-        fill(canvas, x, y + h / 2 - 2, w, 4, 2, M3_SURFACE_HIGH);
-        fill(canvas, x, y + h / 2 - 2, (int)(w * 0.62f), 4, 2, C_PRIMARY);
-        fill(canvas, x + (int)(w * 0.62f) - 8, y + h / 2 - 8, 16, 16, 8,
-             C_PRIMARY);
-    }
-    else if (strcmp(tag, "Canvas") == 0)
-    {
-        if (!preview)
-        {
-            fill(canvas, x, y, w, h, 2, 0x22FFFFFFu);
-            line(canvas, x, y, x + w, y, 0x660A84FFu, 1);
-            line(canvas, x, y + h - 1, x + w, y + h - 1, 0x660A84FFu, 1);
-            line(canvas, x, y, x, y + h, 0x660A84FFu, 1);
-            line(canvas, x + w - 1, y, x + w - 1, y + h, 0x660A84FFu, 1);
-            text(canvas, "Canvas", x + 8, y + 6, M3_TEXT_DIM, font_ui(9));
-        }
-    }
-    else if (strcmp(tag, "Embed") == 0)
-    {
-        const char *embed = ide_design_attr(&s_design_doc, index, "@embed");
-        fill(canvas, x, y, w, h, radius > 0 ? radius : 4, M3_SURFACE_CONTAINER);
-        fill(canvas, x, y, w, 1, 0, C_BORDER_SOFT);
-        icon_center(canvas, AROMA_ICON_EXTENSION, x + w / 2, y + h / 2 - 8,
-                    font_px + 6, C_TEXT_FAINT);
-        if (embed && embed[0])
-            text_fit(canvas, embed, x + 6, y + h / 2 + 10, w - 12, C_TEXT_DIM,
-                     font_ui(8));
-        else
-            text_fit(canvas, "@embed", x + 6, y + h / 2 + 10, w - 12, C_TEXT_DIM,
-                     font_ui(8));
-    }
-    else if (strcmp(tag, "Container") == 0 || strcmp(tag, "Row") == 0 ||
-             strcmp(tag, "Column") == 0)
-    {
-        if (!preview)
-            line(canvas, x, y, x + w, y, 0x4438383Au, 1);
-    }
-    else if (!preview)
-    {
-        fill(canvas, x, y, w, h, 3, 0x3318181Au);
-        text_fit(canvas, tag, x + 4, y + 4, w - 8, C_TEXT_DIM, font_ui(9));
-    }
-}
-
-static void designer_draw_model(AromaNode *canvas, const DesignerView *view,
-                                bool preview)
-{
-    fill(canvas, view->origin_x, view->origin_y,
-         designer_scaled(s_design_doc.page_width, view->scale),
-         designer_scaled(s_design_doc.page_height, view->scale), 0,
-         C_EDITOR);
-                                                                         
-                                                                             
-                                  
-    if (s_design_doc.root >= 0 && !ide_design_root_is_page(&s_design_doc))
-        designer_draw_node(canvas, view, s_design_doc.root, preview);
-    for (int i = s_design_doc.root + 1; i < s_design_doc.node_count; i++)
-        designer_draw_node(canvas, view, i, preview);
-}
-
 static void designer_toolbar_button(AromaNode *canvas, int x, int w,
                                     const char *icon, const char *label,
                                     bool accent, int hover_id)
@@ -2205,9 +2287,13 @@ static void designer_draw_toolbar(void)
          editor_w, 1, 0, C_BORDER);
     if (s_active_file >= 0 && s_active_file < ide_file_count)
         text_fit(s_designer_toolbar, ide_files[s_active_file].path,
-                 EDITOR_X + 20, EDITOR_Y + 12, ds_code_x - EDITOR_X - 150,
+                 EDITOR_X + 20, EDITOR_Y + 12, ds_graph_x - EDITOR_X - 40,
                  C_TEXT_FAINT, font_mono(10));
-                      
+    designer_toolbar_button(s_designer_toolbar, ds_graph_x, 84,
+                            s_designer_graph ? AROMA_ICON_WIDGETS
+                                             : AROMA_ICON_GRID_ON,
+                            s_designer_graph ? "Canvas" : "Graph",
+                            s_designer_graph, 8);
     designer_toolbar_button(s_designer_toolbar, ds_code_x, DS_TOOL_W,
                             AROMA_ICON_CODE, "Code", false, 1);
     designer_toolbar_button(s_designer_toolbar, ds_dup_x, 86,
@@ -2216,7 +2302,6 @@ static void designer_draw_toolbar(void)
                             AROMA_ICON_DELETE, "Delete", false, 3);
     designer_toolbar_button(s_designer_toolbar, ds_save_x, 74,
                             AROMA_ICON_SAVE, "Save", true, 4);
-                         
     int align_x = ds_save_x + 84;
     int align_w = 62;
     if (align_x + align_w < right_x - 8)
@@ -2275,7 +2360,6 @@ static void designer_draw_palette(void)
                     DESIGN_PALETTE_X + DESIGN_PALETTE_W - 20, item_y + 16, 12,
                     C_TEXT_FAINT);
     }
-                                                             
     fill(s_designer_palette, DESIGN_PALETTE_X, design_body_y,
          DESIGN_PALETTE_W, 8, 0, M3_SURFACE_CONTAINER);
     fill(s_designer_palette, DESIGN_PALETTE_X,
@@ -2283,8 +2367,13 @@ static void designer_draw_palette(void)
          M3_SURFACE_CONTAINER);
 }
 
-                                                                          
-                                                                      
+static int s_pv_applied_pw = -1;
+static int s_pv_applied_ph = -1;
+static int s_pv_applied_vx = INT_MIN;
+static int s_pv_applied_vy = INT_MIN;
+static int s_pv_applied_vw = -1;
+static int s_pv_applied_vh = -1;
+
 static bool designer_preview_set_rect(int x, int y, int width, int height)
 {
     if (!s_designer_preview)
@@ -2305,10 +2394,18 @@ static bool designer_preview_set_rect(int x, int y, int width, int height)
     return moved;
 }
 
+static AromaTheme s_designer_preview_default_theme;
+static bool s_designer_preview_default_theme_ready;
+static AromaTheme s_designer_preview_active_theme;
+static bool s_designer_preview_active_theme_valid;
+
 static void designer_preview_clear(void)
 {
     if (s_designer_preview)
+    {
         aroma_node_remove_all_children(s_designer_preview);
+        aroma_node_set_theme_override(s_designer_preview, NULL);
+    }
     if (s_designer_preview_registry)
     {
         IncenseFreeRegistry(s_designer_preview_registry);
@@ -2316,13 +2413,15 @@ static void designer_preview_clear(void)
     }
     s_designer_preview_ok = false;
     s_designer_preview_dirty = true;
+    s_designer_preview_origin_x = INT_MIN;
+    s_designer_preview_origin_y = INT_MIN;
+    s_pv_applied_pw = -1;
+    s_pv_applied_ph = -1;
+    s_designer_preview_active_theme_valid = false;
     if (s_designer_preview)
         aroma_node_set_hidden(s_designer_preview, true);
 }
 
-                                                                         
-                                                                            
-                                          
 static bool designer_preview_hit_test(AromaNode *node, int x, int y,
                                       void *user_data)
 {
@@ -2330,8 +2429,6 @@ static bool designer_preview_hit_test(AromaNode *node, int x, int y,
     (void)x;
     (void)y;
     (void)user_data;
-    /* The preview is a visual snapshot.  Let designer gestures fall through
-       to the canvas instead of focusing or pressing the rendered widgets. */
     return false;
 }
 
@@ -2354,20 +2451,26 @@ static void designer_preview_offset_z(AromaNode *node)
     }
 }
 
-/* Declared by aroma_incense_loader.h; repeated so this file does not depend
- * on the header exposing it. */
 bool IncenseLoadFileIntoParent(const char *path, AromaNode *parent,
                                AromaFont *font, AromaFont *icon_font,
                                IncenseRegistry **out_registry);
 
-/* Loads the designer's generated markup into the preview node.
- *
- * `@embed "x.aroma"` paths are resolved by the loader relative to the file
- * that contains the directive.  A plain string load has no such file, so
- * embedded components would be looked up in the process working directory and
- * silently go missing.  The markup is therefore written to a hidden scratch
- * file beside the file being edited, loaded, and removed again; the string
- * loader remains the fallback (read-only folder, unsaved scratch file, ...). */
+static AromaTheme designer_preview_theme(void)
+{
+    if (!s_designer_preview_default_theme_ready)
+    {
+        /* Older projects theme the app from src/main.c and have no Theme
+           block in the markup. Use the dark base those templates shipped
+           with so the preview does not inherit the IDE palette. */
+        s_designer_preview_default_theme = aroma_theme_create_material_black();
+        s_designer_preview_default_theme_ready = true;
+    }
+    return s_designer_preview_default_theme;
+}
+
+static bool designer_preview_load_isolated(const char *source,
+                                           IncenseRegistry **registry);
+
 static bool designer_preview_load(const char *source, IncenseRegistry **registry)
 {
     AromaFont *font = s_assets ? s_assets->editor : NULL;
@@ -2410,7 +2513,6 @@ static bool designer_preview_load(const char *source, IncenseRegistry **registry
 
     if (wrote)
     {
-        /* the scratch load produced nothing; start over with the string loader */
         if (registry && *registry)
         {
             IncenseFreeRegistry(*registry);
@@ -2422,12 +2524,259 @@ static bool designer_preview_load(const char *source, IncenseRegistry **registry
                                        icon_font, registry);
 }
 
+static bool designer_preview_load_isolated(const char *source,
+                                           IncenseRegistry **registry)
+{
+    AromaTheme saved = aroma_theme_get_global();
+    AromaTheme preview = designer_preview_theme();
+
+    aroma_theme_set_global(&preview);
+    bool ok = designer_preview_load(source, registry);
+    aroma_theme_set_global(&saved);
+
+    /* Designs may declare their own Theme block. Otherwise keep the designer's
+       fixed fallback theme instead of inheriting the IDE palette. */
+    AromaTheme active = preview;
+    if (registry && *registry)
+        (void)IncenseRegistryGetTheme(*registry, &active);
+    s_designer_preview_active_theme = active;
+    s_designer_preview_active_theme_valid = true;
+    return ok;
+}
+
+/* Scaled text AND icon sizes must have a rasterised face registered at that
+ * exact size, or the loader falls back to the default face and the glyphs stop
+ * following the zoom. */
+#define DESIGNER_PV_FONT_MAX 30
+typedef struct
+{
+    int size[DESIGNER_PV_FONT_MAX];
+    AromaFont *font[DESIGNER_PV_FONT_MAX];
+    int count;
+} DesignerPvFonts;
+static DesignerPvFonts s_pv_text;
+static DesignerPvFonts s_pv_icon;
+
+static void designer_pv_fonts_free(DesignerPvFonts *set)
+{
+    for (int i = 0; i < set->count; i++)
+        if (set->font[i])
+            aroma_font_destroy(set->font[i]);
+    set->count = 0;
+}
+
+static void designer_preview_fonts_free(void)
+{
+    designer_pv_fonts_free(&s_pv_text);
+    designer_pv_fonts_free(&s_pv_icon);
+}
+
+static AromaFont *designer_pv_font(DesignerPvFonts *set, bool icon, int size)
+{
+    for (int i = 0; i < set->count; i++)
+        if (set->size[i] == size)
+            return set->font[i];
+    if (set->count >= DESIGNER_PV_FONT_MAX)
+        return NULL;
+    AromaFont *font =
+        icon ? aroma_font_create_from_memory(icon_ttf, icon_ttf_len, size)
+             : aroma_font_create_from_memory(aroma_ubuntu_ttf,
+                                             aroma_ubuntu_ttf_len, size);
+    if (font)
+    {
+        set->size[set->count] = size;
+        set->font[set->count++] = font;
+    }
+    return font;
+}
+
+static bool designer_tag_is_text_sized(const char *tag)
+{
+    return strcmp(tag, "Label") == 0 || strcmp(tag, "Button") == 0 ||
+           strcmp(tag, "Chart") == 0;
+}
+
+/* Walks the serialized source, tracking the enclosing widget, and registers
+ * the text / icon faces its size attributes ask for. */
+static void designer_preview_register_fonts(const char *source)
+{
+    char tags[64][IDE_DESIGN_TAG_MAX];
+    int depth = 0;
+    const char *p = source;
+    while (*p)
+    {
+        const char *eol = strchr(p, '\n');
+        size_t len = eol ? (size_t)(eol - p) : strlen(p);
+        const char *line = p;
+        while (len > 0 && (*line == ' ' || *line == '\t'))
+        {
+            line++;
+            len--;
+        }
+        while (len > 0 && (line[len - 1] == ' ' || line[len - 1] == '\r'))
+            len--;
+
+        if (len > 0 && line[len - 1] == '{')
+        {
+            if (depth < 64)
+            {
+                size_t n = 0;
+                while (n < len && line[n] != ' ' && line[n] != '{' &&
+                       n < IDE_DESIGN_TAG_MAX - 1)
+                    tags[depth][n] = line[n], n++;
+                tags[depth][n] = '\0';
+            }
+            depth++;
+        }
+        else if (len == 1 && line[0] == '}')
+        {
+            if (depth > 0)
+                depth--;
+        }
+        else if (depth > 0 && depth <= 64)
+        {
+            const char *tag = tags[depth - 1];
+            bool text = false, icon = false;
+            const char *val = NULL;
+            if (len > 11 && strncmp(line, "icon_size: ", 11) == 0)
+            {
+                icon = true;
+                val = line + 11;
+            }
+            else if (len > 11 && strncmp(line, "font_size: ", 11) == 0)
+            {
+                text = true;
+                val = line + 11;
+            }
+            else if (len > 6 && strncmp(line, "size: ", 6) == 0)
+            {
+                val = line + 6;
+                text = designer_tag_is_text_sized(tag);
+                icon = strcmp(tag, "Icon") == 0;
+            }
+            int size = val ? atoi(val) : 0;
+            if (size > 0 && size <= 200)
+            {
+                if (text)
+                {
+                    AromaFont *f = designer_pv_font(&s_pv_text, false, size);
+                    if (f)
+                        IncenseRegisterFontSize(size, f);
+                }
+                if (icon)
+                {
+                    AromaFont *f = designer_pv_font(&s_pv_icon, true, size);
+                    if (f)
+                        IncenseRegisterIconFontSize(size, f);
+                }
+            }
+        }
+        if (!eol)
+            break;
+        p = eol + 1;
+    }
+}
+
+static void designer_preview_restore_ide_fonts(void)
+{
+    if (!s_assets)
+        return;
+    for (int i = 0; i < IDE_UI_FONT_COUNT; i++)
+        if (s_assets->ui[i])
+            IncenseRegisterFontSize(ide_ui_font_sizes[i], s_assets->ui[i]);
+    for (int i = 0; i < IDE_ICON_FONT_COUNT; i++)
+        if (s_assets->icons[i])
+            IncenseRegisterIconFontSize(ide_icon_font_sizes[i],
+                                        s_assets->icons[i]);
+}
+
+/* The live preview is loaded by the same loader as a real app, and the loader
+ * rejects the whole document when an on_click/on_change/... handler names a
+ * callback nobody registered ("Callback 'close_dialog' referenced by 'on_click'
+ * is not registered"), which left only the wireframe.  Handlers must never run
+ * in the designer, so bind every referenced name to a no-op. */
+static void designer_preview_noop_callback(void *user_data)
+{
+    (void)user_data;
+}
+
+static void designer_preview_register_callbacks(const char *source)
+{
+    enum
+    {
+        MAX_NAMES = 512
+    };
+    static char known[MAX_NAMES][64];
+    static int known_count;
+
+    const char *p = source;
+    while (p && *p)
+    {
+        const char *eol = strchr(p, '\n');
+        size_t len = eol ? (size_t)(eol - p) : strlen(p);
+        const char *line = p;
+        while (len > 0 && (*line == ' ' || *line == '\t'))
+        {
+            line++;
+            len--;
+        }
+        if (len > 3 && strncmp(line, "on_", 3) == 0)
+        {
+            const char *colon = memchr(line, ':', len);
+            if (colon)
+            {
+                const char *v = colon + 1;
+                const char *end = line + len;
+                while (v < end && (*v == ' ' || *v == '\t' || *v == '"'))
+                    v++;
+                char name[64];
+                size_t n = 0;
+                while (v < end && n + 1 < sizeof(name) &&
+                       (isalnum((unsigned char)*v) || *v == '_'))
+                    name[n++] = *v++;
+                name[n] = '\0';
+                /* "new_note" is a real callback owned by the home screen. */
+                if (n > 0 && strcmp(name, "new_note") != 0)
+                {
+                    bool seen = false;
+                    for (int i = 0; i < known_count; i++)
+                        if (strcmp(known[i], name) == 0)
+                        {
+                            seen = true;
+                            break;
+                        }
+                    if (!seen && known_count < MAX_NAMES)
+                    {
+                        snprintf(known[known_count++], sizeof(known[0]), "%s",
+                                 name);
+                        IncenseRegisterCallback(name, INCENSE_CALLBACK_VOID_PTR,
+                                                designer_preview_noop_callback,
+                                                NULL);
+                    }
+                }
+            }
+        }
+        if (!eol)
+            break;
+        p = eol + 1;
+    }
+}
+
 static void designer_preview_refresh(void)
 {
     if (!s_designer_preview)
         return;
+    aroma_container_set_clip_children(s_designer_preview, true);
+    aroma_container_set_clip_children_bounds(
+        s_designer_preview, DESIGN_CANVAS_X + 8, design_body_y + 32,
+        design_canvas_w - 16, design_body_h - 42);
     aroma_node_set_hit_test_cb(s_designer_preview, designer_preview_hit_test,
                                NULL);
+    if (s_designer_graph)
+    {
+        aroma_node_set_hidden(s_designer_preview, true);
+        return;
+    }
     if (s_designer_dragging)
         return;
     if (s_designer_preview_refreshing)
@@ -2441,24 +2790,55 @@ static void designer_preview_refresh(void)
 
     DesignerView view;
     designer_canvas_view(&view);
+    if (view.scale < DESIGNER_PREVIEW_MIN_SCALE)
+    {
+        /* Wireframe-only zoom level: drop the widget tree entirely. */
+        if (s_designer_preview_ok || s_designer_preview->child_count > 0)
+            designer_preview_clear();
+        s_designer_preview_dirty = true;
+        aroma_node_set_hidden(s_designer_preview, true);
+        return;
+    }
     int page_w = designer_scaled(s_design_doc.page_width, view.scale);
     int page_h = designer_scaled(s_design_doc.page_height, view.scale);
     if (page_w < 1)
         page_w = 1;
     if (page_h < 1)
         page_h = 1;
-    bool moved = designer_preview_set_rect(view.origin_x, view.origin_y,
-                                           page_w, page_h);
-
+    /* IMPORTANT: aroma_node_update_layout() ignores its x/y arguments for a
+     * node that has a parent; it lays children out from the node's OWN
+     * rect, and the Incense loader builds the page's children directly into
+     * this container.  So the container rect must be the page rect (origin
+     * + scaled page size) for the page to land at the zoom/pan origin.
+     * Using the viewport rect here pinned the page to the canvas's
+     * top-left corner regardless of zoom or pan. */
     if (!s_designer_preview_dirty && s_designer_preview_ok &&
         s_designer_preview_scale == view.scale)
     {
+        AromaRect *cur = aroma_node_get_rect(s_designer_preview);
+        bool moved = !cur || cur->x != view.origin_x ||
+                     cur->y != view.origin_y || cur->width != page_w ||
+                     cur->height != page_h;
         if (moved)
+        {
+            designer_preview_set_rect(view.origin_x, view.origin_y, page_w,
+                                      page_h);
             aroma_node_update_layout(s_designer_preview, view.origin_x,
                                      view.origin_y, page_w, page_h);
+        }
+        s_designer_preview_origin_x = view.origin_x;
+        s_designer_preview_origin_y = view.origin_y;
         aroma_node_set_hidden(s_designer_preview, false);
         return;
     }
+
+    if (s_designer_zoom_settle_at && now_ms() < s_designer_zoom_settle_at)
+    {
+        /* Still zooming: skip the expensive rebuild, show page + overlay. */
+        aroma_node_set_hidden(s_designer_preview, true);
+        return;
+    }
+    s_designer_zoom_settle_at = 0;
 
     s_designer_preview_refreshing = true;
     designer_preview_clear();
@@ -2484,14 +2864,18 @@ static void designer_preview_refresh(void)
         return;
     }
 
+    if (getenv("IDE_DEBUG_SCALED"))
+        fprintf(stderr, "[designer] scale=%d (%d%%) preview source:\n%s\n",
+                view.scale, (view.scale * 100) / 256, source);
+
     IncenseRegistry *registry = NULL;
-    bool ok = designer_preview_load(source, &registry);
+    designer_preview_register_fonts(source);
+    designer_preview_register_callbacks(source);
+    bool ok = designer_preview_load_isolated(source, &registry);
+    designer_preview_restore_ide_fonts();
     free(source);
     (void)ok;
 
-    /* Keep whatever the real widget loader managed to build.  A single
-       unsupported or missing asset should not replace the whole preview with
-       a painted mock-up; the designer always edits live widget instances. */
     if (s_designer_preview->child_count == 0)
     {
         if (registry)
@@ -2504,20 +2888,400 @@ static void designer_preview_refresh(void)
 
     s_designer_preview_registry = registry;
     s_designer_preview_ok = true;
+    if (s_designer_preview_active_theme_valid)
+        aroma_node_set_theme_override(s_designer_preview,
+                                      &s_designer_preview_active_theme);
     designer_preview_offset_z(s_designer_preview);
     aroma_node_update_layout(s_designer_preview, view.origin_x, view.origin_y,
                              page_w, page_h);
+    s_pv_applied_vx = DESIGN_CANVAS_X;
+    s_pv_applied_vy = design_body_y;
+    s_pv_applied_vw = design_canvas_w;
+    s_pv_applied_vh = design_body_h;
+    s_pv_applied_pw = page_w;
+    s_pv_applied_ph = page_h;
+    s_designer_preview_origin_x = view.origin_x;
+    s_designer_preview_origin_y = view.origin_y;
     aroma_node_set_hidden(s_designer_preview, false);
     s_designer_preview_refreshing = false;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Element graph: top-to-bottom, indented tree of the UI hierarchy.    */
+/* ------------------------------------------------------------------ */
+
+#define GRAPH_BOX_H 34
+#define GRAPH_ROW_GAP 10
+#define GRAPH_PAD 16
+#define GRAPH_TOP 34
+
+typedef struct
+{
+    int x[IDE_DESIGN_MAX_NODES];
+    int y[IDE_DESIGN_MAX_NODES];
+    int depth[IDE_DESIGN_MAX_NODES];
+    int row[IDE_DESIGN_MAX_NODES];
+    bool placed[IDE_DESIGN_MAX_NODES];
+    int box_w;
+    int indent_w;
+    int rows;
+    int max_depth;
+    int max_scroll_x;
+    int max_scroll_y;
+} DesignerGraph;
+
+static void designer_graph_place(DesignerGraph *g, int index, int depth,
+                                 int *next_row)
+{
+    if (index < 0 || index >= s_design_doc.node_count || g->placed[index] ||
+        depth > 64)
+        return;
+    g->placed[index] = true;
+    g->depth[index] = depth;
+    g->row[index] = (*next_row)++;
+    if (depth > g->max_depth)
+        g->max_depth = depth;
+    for (int i = 0; i < s_design_doc.node_count; i++)
+    {
+        if (s_design_doc.nodes[i].parent == index && !g->placed[i])
+            designer_graph_place(g, i, depth + 1, next_row);
+    }
+}
+
+/* Computes layout in canvas coordinates with scroll applied. */
+static void designer_graph_layout(DesignerGraph *g)
+{
+    memset(g, 0, sizeof(*g));
+    int root = s_design_doc.root;
+    if (root < 0 || root >= s_design_doc.node_count)
+        root = 0;
+    int next_row = 0;
+    if (s_design_doc.node_count > 0)
+        designer_graph_place(g, root, 0, &next_row);
+    for (int i = 0; i < s_design_doc.node_count; i++)
+        if (!g->placed[i])
+            designer_graph_place(g, i, 0, &next_row);
+    g->rows = next_row > 0 ? next_row : 1;
+
+    int avail_w = design_canvas_w - GRAPH_PAD * 2;
+    int depth = g->max_depth > 0 ? g->max_depth : 1;
+    int indent = 22;
+    if (depth * indent + 160 > avail_w)
+        indent = (avail_w - 160) / depth;
+    if (indent < 12)
+        indent = 12;
+    g->indent_w = indent;
+    g->box_w = avail_w - depth * indent;
+    if (g->box_w > 260)
+        g->box_w = 260;
+    if (g->box_w < 120)
+        g->box_w = 120;
+
+    int content_w = GRAPH_PAD * 2 + depth * indent + g->box_w;
+    g->max_scroll_x = content_w - design_canvas_w;
+    if (g->max_scroll_x < 0)
+        g->max_scroll_x = 0;
+
+    int row_h = GRAPH_BOX_H + GRAPH_ROW_GAP;
+    int total_h = g->rows * row_h + GRAPH_PAD * 2;
+    int view_h = design_body_h - GRAPH_TOP - 4;
+    g->max_scroll_y = total_h - view_h;
+    if (g->max_scroll_y < 0)
+        g->max_scroll_y = 0;
+
+    if (s_designer_graph_scroll_x > g->max_scroll_x)
+        s_designer_graph_scroll_x = g->max_scroll_x;
+    if (s_designer_graph_scroll_x < 0)
+        s_designer_graph_scroll_x = 0;
+    if (s_designer_graph_scroll > g->max_scroll_y)
+        s_designer_graph_scroll = g->max_scroll_y;
+    if (s_designer_graph_scroll < 0)
+        s_designer_graph_scroll = 0;
+
+    int base_x = DESIGN_CANVAS_X + GRAPH_PAD -
+                 s_designer_graph_scroll_x;
+    int base_y = design_body_y + GRAPH_TOP + GRAPH_PAD -
+                 s_designer_graph_scroll;
+    for (int i = 0; i < s_design_doc.node_count; i++)
+    {
+        g->x[i] = base_x + g->depth[i] * indent;
+        g->y[i] = base_y + g->row[i] * row_h;
+    }
+}
+
+static bool designer_graph_on_path(int index)
+{
+    int guard = 0;
+    while (index >= 0 && index < s_design_doc.node_count &&
+           guard++ < IDE_DESIGN_MAX_NODES)
+    {
+        if (index == s_design_doc.selected)
+            return true;
+        index = s_design_doc.nodes[index].parent;
+    }
+    return false;
+}
+
+static int designer_graph_node_at(int mx, int my)
+{
+    DesignerGraph g;
+    designer_graph_layout(&g);
+    int top = design_body_y + GRAPH_TOP;
+    int bottom = design_body_y + design_body_h;
+    if (my < top || my >= bottom)
+        return -1;
+    for (int i = s_design_doc.node_count - 1; i >= 0; i--)
+    {
+        if (mx >= g.x[i] && mx < g.x[i] + g.box_w && my >= g.y[i] &&
+            my < g.y[i] + GRAPH_BOX_H)
+            return i;
+    }
+    return -1;
+}
+
+static void designer_graph_draw(void)
+{
+    AromaNode *c = s_designer_overlay;
+    fill(c, DESIGN_CANVAS_X, design_body_y, design_canvas_w, design_body_h, 0,
+         M3_SURFACE_LOWEST);
+
+    DesignerGraph g;
+    designer_graph_layout(&g);
+    int top = design_body_y + GRAPH_TOP;
+    int bottom = design_body_y + design_body_h - 2;
+
+    for (int i = 0; i < s_design_doc.node_count; i++)
+    {
+        int p = s_design_doc.nodes[i].parent;
+        if (p < 0 || p >= s_design_doc.node_count)
+            continue;
+        int trunk_x = g.x[p] + g.indent_w / 2;
+        int parent_bottom = g.y[p] + GRAPH_BOX_H;
+        int child_y = g.y[i] + GRAPH_BOX_H / 2;
+        int child_x = g.x[i];
+        bool on_path = designer_graph_on_path(i) || designer_graph_on_path(p);
+        uint32_t color = on_path ? C_PRIMARY : C_BORDER;
+        if (child_y < top || parent_bottom > bottom)
+            continue;
+        int y0 = parent_bottom < top ? top : parent_bottom;
+        int y1 = child_y > bottom ? bottom : child_y;
+        if (y1 > y0)
+            line(c, trunk_x, y0, trunk_x, y1, color, 1);
+        if (child_y >= top && child_y <= bottom && child_x > trunk_x)
+            line(c, trunk_x, child_y, child_x, child_y, color, 1);
+    }
+
+    AromaFont *f10 = font_ui(10);
+    AromaFont *f9 = font_ui(9);
+    for (int i = 0; i < s_design_doc.node_count; i++)
+    {
+        if (g.y[i] < top || g.y[i] + GRAPH_BOX_H > bottom)
+            continue;
+        const IdeDesignNode *node = &s_design_doc.nodes[i];
+        bool selected = s_design_doc.selected == i;
+        bool container = false;
+        for (int k = 0; k < s_design_doc.node_count && !container; k++)
+            container = s_design_doc.nodes[k].parent == i;
+        uint32_t bg = selected ? C_PRIMARY
+                      : container ? M3_SECONDARY_CONTAINER
+                                  : M3_SURFACE_HIGH;
+        uint32_t fg = selected ? M3_ON_PRIMARY
+                      : container ? C_ON_SELECT
+                                  : C_TEXT;
+        uint32_t sub_fg = selected ? M3_ON_PRIMARY : C_TEXT_FAINT;
+        fill(c, g.x[i], g.y[i], g.box_w, GRAPH_BOX_H, 8, bg);
+        text_fit(c, node->tag, g.x[i] + 8, g.y[i] + 5, g.box_w - 16, fg, f10);
+
+        const char *label = ide_design_attr(&s_design_doc, i, "id");
+        if (!label || !label[0])
+            label = ide_design_attr(&s_design_doc, i, "text");
+        if (!label || !label[0])
+            label = ide_design_attr(&s_design_doc, i, "label");
+        char sub[64];
+        if (label && label[0])
+            snprintf(sub, sizeof(sub), "%s", label);
+        else
+            snprintf(sub, sizeof(sub), "%dx%d", node->abs_width,
+                     node->abs_height);
+        text_fit(c, sub, g.x[i] + 8, g.y[i] + 19, g.box_w - 16, sub_fg, f9);
+    }
+
+    char head[64];
+    snprintf(head, sizeof(head), "GRAPH  ·  %d elements, %d levels",
+             s_design_doc.node_count, g.max_depth + 1);
+    text(c, head, DESIGN_CANVAS_X + 14, design_body_y + 14, C_TEXT_DIM, font_ui(10));
+    if (g.max_scroll_x > 0 || g.max_scroll_y > 0)
+        text(c, "scroll to pan", DESIGN_CANVAS_X + design_canvas_w - 90,
+             design_body_y + 14, C_TEXT_FAINT, f9);
+    if (s_design_doc.node_count <= 0)
+        text(c, "No elements", DESIGN_CANVAS_X + 14, design_body_y + 44,
+             C_TEXT_FAINT, f10);
+}
+
+static void designer_draw_palette(void);
+static void designer_draw_canvas(void);
+static void designer_draw_all(void);
+
+static void designer_set_graph(bool graph)
+{
+    if (!s_designer_visible || s_designer_graph == graph)
+        return;
+    s_designer_graph = graph;
+    s_designer_graph_scroll = 0;
+    s_designer_graph_scroll_x = 0;
+    s_designer_drag_palette = -1;
+    s_designer_drag_node = -1;
+    s_designer_dragging = false;
+    s_designer_resizing = false;
+    s_designer_resize_node = -1;
+    s_prop_edit_active = false;
+    if (!graph)
+    {
+        s_designer_preview_dirty = true;
+        if (s_designer_preview)
+            aroma_node_set_hidden(s_designer_preview, false);
+    }
+    designer_draw_all();
+    draw_outline();
+}
+
+static bool designer_graph_on_click(AromaEvent *event)
+{
+    int hit = designer_graph_node_at(event->data.mouse.x, event->data.mouse.y);
+    s_designer_drag_palette = -1;
+    if (hit >= 0)
+    {
+        uint64_t now = now_ms();
+        bool dbl = s_designer_last_click_node == hit &&
+                   now - s_designer_last_click_time < 500;
+        s_designer_last_click_node = dbl ? -1 : hit;
+        s_designer_last_click_time = now;
+        s_design_doc.selected = hit;
+        if (dbl)
+        {
+            open_dialog(IDE_DIALOG_PROPERTIES, "");
+            return true;
+        }
+    }
+    else
+        s_design_doc.selected = -1;
+    designer_draw_palette();
+    designer_draw_canvas();
+    draw_outline();
+    return true;
+}
+
+static bool designer_graph_on_scroll(AromaEvent *event, void *user_data)
+{
+    (void)user_data;
+    if (!s_designer_visible || !s_designer_graph)
+        return false;
+
+    DesignerGraph g;
+    designer_graph_layout(&g);
+    int step = 3 * (GRAPH_BOX_H + GRAPH_ROW_GAP) / 2;
+    float scroll_x = event->data.mouse.scroll_x;
+    float scroll_y = event->data.mouse.scroll_y;
+    if (scroll_x > -0.5f && scroll_x < 0.5f)
+        scroll_x = 0.0f;
+    if (scroll_y > -0.5f && scroll_y < 0.5f)
+        scroll_y = 0.0f;
+
+    if (scroll_x != 0.0f)
+        s_designer_graph_scroll_x -= (int)(scroll_x * (float)step);
+    if (scroll_y != 0.0f)
+    {
+        if (g.max_scroll_y > 0)
+            s_designer_graph_scroll -= (int)(scroll_y * (float)step);
+        else if (g.max_scroll_x > 0)
+            s_designer_graph_scroll_x -= (int)(scroll_y * (float)step);
+    }
+    designer_draw_canvas();
+    return true;
+}
+
+static bool designer_canvas_on_scroll(AromaEvent *event, void *user_data)
+{
+    if (!s_designer_visible || !event ||
+        event->event_type != EVENT_TYPE_MOUSE_SCROLL)
+        return false;
+    if (s_designer_graph)
+        return designer_graph_on_scroll(event, user_data);
+    if (s_designer_dragging)
+        return true;
+
+    float scroll_x = event->data.mouse.scroll_x;
+    float scroll_y = event->data.mouse.scroll_y;
+    /* NaN / absurd deltas must not drive loops or integer overflow. */
+    if (!(scroll_x == scroll_x))
+        scroll_x = 0.0f;
+    if (!(scroll_y == scroll_y))
+        scroll_y = 0.0f;
+    if (scroll_x > 20.0f)
+        scroll_x = 20.0f;
+    if (scroll_x < -20.0f)
+        scroll_x = -20.0f;
+    if (scroll_y > 20.0f)
+        scroll_y = 20.0f;
+    if (scroll_y < -20.0f)
+        scroll_y = -20.0f;
+    if (scroll_x == 0.0f && scroll_y == 0.0f)
+        return true;
+
+    if (event->data.mouse.modifiers & AROMA_KEY_MOD_CTRL)
+    {
+        /* Accumulate so smooth/fractional touchpad deltas still zoom
+         * instead of being thrown away. One zoom step per whole unit. */
+        static float zoom_accum = 0.0f;
+        zoom_accum += scroll_y != 0.0f ? scroll_y : scroll_x;
+        int steps = 0; /* at most 3 steps per event */
+        while (zoom_accum >= 1.0f && steps < 3)
+        {
+            designer_zoom_step(1, event->data.mouse.x, event->data.mouse.y);
+            zoom_accum -= 1.0f;
+            steps++;
+        }
+        while (zoom_accum <= -1.0f && steps < 3)
+        {
+            designer_zoom_step(-1, event->data.mouse.x, event->data.mouse.y);
+            zoom_accum += 1.0f;
+            steps++;
+        }
+        if (zoom_accum > 1.0f)
+            zoom_accum = 1.0f;
+        if (zoom_accum < -1.0f)
+            zoom_accum = -1.0f;
+        return true;
+    }
+
+    int dx = (int)(scroll_x * 48.0f + (scroll_x >= 0 ? 0.5f : -0.5f));
+    int dy = (int)(scroll_y * 48.0f + (scroll_y >= 0 ? 0.5f : -0.5f));
+    if (dx == 0 && dy == 0)
+        return true;
+    s_designer_pan_x += dx;
+    s_designer_pan_y += dy;
+    DesignerView view;
+    designer_canvas_view(&view); /* clamps the pan */
+    /* Panning does not change the scale, so the preview is only moved. */
+    designer_draw_all();
+    return true;
 }
 
 static void designer_draw_overlay(void)
 {
     if (!s_designer_overlay)
         return;
+    aroma_canvas_set_clip(s_designer_overlay, DESIGN_CANVAS_X, design_body_y,
+                          design_canvas_w, design_body_h);
     aroma_canvas_reset(s_designer_overlay);
     if (!s_designer_visible)
         return;
+    if (s_designer_graph)
+    {
+        designer_graph_draw();
+        return;
+    }
 
     DesignerView view;
     designer_canvas_view(&view);
@@ -2526,8 +3290,6 @@ static void designer_draw_overlay(void)
 
     if (page_w > 0 && page_h > 0)
     {
-                                                                          
-                                                                           
         int top_h = view.origin_y - design_body_y;
         if (top_h > 0)
             fill(s_designer_overlay, DESIGN_CANVAS_X, design_body_y,
@@ -2559,15 +3321,100 @@ static void designer_draw_overlay(void)
              1);
     }
 
-    text(s_designer_overlay, "PAGE", DESIGN_CANVAS_X + 14, design_body_y + 14,
-         C_TEXT_DIM, font_ui(10));
+    if (view.scale < DESIGNER_PREVIEW_MIN_SCALE)
+    {
+        /* Too small for the live preview: outline every node instead. */
+        for (int i = 1; i < s_design_doc.node_count; i++)
+        {
+            const IdeDesignNode *n = &s_design_doc.nodes[i];
+            int wx = view.origin_x + designer_scaled(n->abs_x, view.scale);
+            int wy = view.origin_y + designer_scaled(n->abs_y, view.scale);
+            int ww = designer_scaled(n->abs_width, view.scale);
+            int wh = designer_scaled(n->abs_height, view.scale);
+            if (ww < 2)
+                ww = 2;
+            if (wh < 2)
+                wh = 2;
+            line(s_designer_overlay, wx, wy, wx + ww, wy, C_TEXT_FAINT, 1);
+            line(s_designer_overlay, wx, wy + wh, wx + ww, wy + wh,
+                 C_TEXT_FAINT, 1);
+            line(s_designer_overlay, wx, wy, wx, wy + wh, C_TEXT_FAINT, 1);
+            line(s_designer_overlay, wx + ww, wy, wx + ww, wy + wh,
+                 C_TEXT_FAINT, 1);
+        }
+    }
+
+    if (view.scale < DESIGNER_PREVIEW_MIN_SCALE)
+        text(s_designer_overlay, "Wireframe (zoom in for live preview)",
+             DESIGN_CANVAS_X + 14, design_body_y + 14, C_TEXT_FAINT,
+             font_ui(10));
+    else if (!s_designer_preview_ok)
+        text(s_designer_overlay, "No preview", DESIGN_CANVAS_X + 14,
+             design_body_y + 14, C_TEXT_FAINT, font_ui(10));
+
+    DesignerScrollBtn scroll_btns[4];
+    int scroll_btn_count = designer_scroll_buttons(scroll_btns, NULL);
+    for (int i = 0; i < scroll_btn_count; i++)
+    {
+        const DesignerScrollBtn *btn = &scroll_btns[i];
+        const int b = DESIGNER_SCROLL_BTN;
+        uint32_t ink = btn->enabled ? C_TEXT_SOFT : C_TEXT_FAINT;
+        fill(s_designer_overlay, btn->x, btn->y, b, b, b / 2, M3_SURFACE_HIGH);
+        int cx = btn->x + b / 2;
+        int cy = btn->y + b / 2;
+        /* Chevron drawn with lines, pointing in the scroll direction. */
+        if (btn->dy < 0)
+        {
+            line(s_designer_overlay, cx - 5, cy + 2, cx, cy - 3, ink, 2);
+            line(s_designer_overlay, cx, cy - 3, cx + 5, cy + 2, ink, 2);
+        }
+        else if (btn->dy > 0)
+        {
+            line(s_designer_overlay, cx - 5, cy - 2, cx, cy + 3, ink, 2);
+            line(s_designer_overlay, cx, cy + 3, cx + 5, cy - 2, ink, 2);
+        }
+        else if (btn->dx < 0)
+        {
+            line(s_designer_overlay, cx + 2, cy - 5, cx - 3, cy, ink, 2);
+            line(s_designer_overlay, cx - 3, cy, cx + 2, cy + 5, ink, 2);
+        }
+        else
+        {
+            line(s_designer_overlay, cx - 2, cy - 5, cx + 3, cy, ink, 2);
+            line(s_designer_overlay, cx + 3, cy, cx - 2, cy + 5, ink, 2);
+        }
+    }
+
+    int bar_x = designer_zoom_bar_x();
+    int bar_y = design_body_y + DESIGNER_ZOOM_BAR_TOP;
+    fill(s_designer_overlay, bar_x, bar_y, DESIGNER_ZOOM_BAR_W,
+         DESIGNER_ZOOM_BAR_H, DESIGNER_ZOOM_BAR_H / 2,
+         M3_SURFACE_CONTAINER);
+    bool fit_active = s_designer_zoom_scale <= 0;
+    if (fit_active || s_designer_zoom_hover == 0)
+        fill(s_designer_overlay, bar_x + 2, bar_y + 2, 38,
+             DESIGNER_ZOOM_BAR_H - 4, (DESIGNER_ZOOM_BAR_H - 4) / 2,
+             fit_active ? C_PRIMARY : M3_SURFACE_HIGHEST);
+    text_center(s_designer_overlay, "Fit", bar_x, bar_y, 42,
+                DESIGNER_ZOOM_BAR_H,
+                fit_active ? M3_ON_PRIMARY : C_TEXT_SOFT, font_ui(9));
+
+    if (s_designer_zoom_hover == 1)
+        fill(s_designer_overlay, bar_x + 46, bar_y + 2, 26,
+             DESIGNER_ZOOM_BAR_H - 4, 6, M3_SURFACE_HIGHEST);
+    icon_center(s_designer_overlay, AROMA_ICON_ZOOM_OUT, bar_x + 59,
+                bar_y + DESIGNER_ZOOM_BAR_H / 2, 13, C_TEXT_SOFT);
+
     char zoom[32];
     snprintf(zoom, sizeof(zoom), "%d%%", (view.scale * 100) / 256);
-    text(s_designer_overlay, zoom, DESIGN_CANVAS_X + design_canvas_w - 44,
-         design_body_y + 14, C_TEXT_FAINT, font_ui(10));
-    text(s_designer_overlay, s_designer_preview_ok ? "" : "NO PREVIEW",
-         DESIGN_CANVAS_X + design_canvas_w - 92, design_body_y + 14,
-         s_designer_preview_ok ? C_PRIMARY : C_TEXT_FAINT, font_ui(9));
+    text_center(s_designer_overlay, zoom, bar_x + 74, bar_y, 46,
+                DESIGNER_ZOOM_BAR_H, C_TEXT_FAINT, font_ui(10));
+
+    if (s_designer_zoom_hover == 2)
+        fill(s_designer_overlay, bar_x + 120, bar_y + 2, 26,
+             DESIGNER_ZOOM_BAR_H - 4, 6, M3_SURFACE_HIGHEST);
+    icon_center(s_designer_overlay, AROMA_ICON_ZOOM_IN, bar_x + 133,
+                bar_y + DESIGNER_ZOOM_BAR_H / 2, 13, C_TEXT_SOFT);
 
     int selected = s_design_doc.selected;
     if (selected >= 0 && selected < s_design_doc.node_count &&
@@ -2599,11 +3446,20 @@ static void designer_draw_overlay(void)
     }
 }
 
+static uint32_t designer_preview_page_color(void)
+{
+    if (s_designer_preview_ok && s_designer_preview_active_theme_valid)
+        return s_designer_preview_active_theme.colors.background;
+    return C_EDITOR;
+}
+
 static void designer_draw_canvas(void)
 {
     if (!s_designer_canvas)
         return;
     designer_preview_refresh();
+    aroma_canvas_set_clip(s_designer_canvas, DESIGN_CANVAS_X, design_body_y,
+                          design_canvas_w, design_body_h);
     aroma_canvas_reset(s_designer_canvas);
     if (!s_designer_visible)
     {
@@ -2629,8 +3485,24 @@ static void designer_draw_canvas(void)
          M3_SURFACE_HIGH);
 
     if (page_w > 0 && page_h > 0)
-        fill(s_designer_canvas, view.origin_x, view.origin_y, page_w, page_h,
-             0, C_EDITOR);
+    {
+        /* The page can be larger than the viewport when zoomed.  Keep the
+           page fill inside the frame so it does not paint over the frame
+           border or the PAGE label. */
+        int px = view.origin_x > frame_x ? view.origin_x : frame_x;
+        int py = view.origin_y > frame_y ? view.origin_y : frame_y;
+        int pr = view.origin_x + page_w;
+        int pb = view.origin_y + page_h;
+        int fr = frame_x + frame_w;
+        int fb = frame_y + frame_h;
+        if (pr > fr)
+            pr = fr;
+        if (pb > fb)
+            pb = fb;
+        if (pr > px && pb > py)
+            fill(s_designer_canvas, px, py, pr - px, pb - py, 0,
+                 designer_preview_page_color());
+    }
     designer_draw_overlay();
 }
 
@@ -2655,8 +3527,6 @@ static void designer_history_clear(void)
     s_designer_drag_last_update = 0;
 }
 
-                                                                              
-                                                                             
 static void designer_reset_cache(void)
 {
     ide_design_init(&s_design_doc);
@@ -2674,6 +3544,13 @@ static void designer_reset_cache(void)
     s_designer_available = false;
     s_designer_committing = false;
     s_designer_preview_refreshing = false;
+    s_designer_preview_scale = 0;
+    s_designer_preview_origin_x = INT_MIN;
+    s_designer_preview_origin_y = INT_MIN;
+    s_designer_zoom_scale = 0;
+    s_designer_pan_x = 0;
+    s_designer_pan_y = 0;
+    s_designer_zoom_hover = -1;
     designer_preview_clear();
     s_designer_preview_dirty = true;
     s_designer_palette_hover = -1;
@@ -2852,8 +3729,6 @@ static void designer_set_nodes_visible(bool visible)
         designer_preview_clear();
     if (s_editor)
         aroma_node_set_hidden(s_editor, visible);
-                                                                           
-                                                                        
     if (s_editor_bg)
         aroma_node_set_hidden(s_editor_bg, false);
 }
@@ -2879,6 +3754,9 @@ static void designer_set_visible(bool visible)
         }
         s_designer_available = true;
         s_designer_visible = true;
+        s_designer_graph = false;
+        s_designer_graph_scroll = 0;
+        s_designer_graph_scroll_x = 0;
         s_designer_drag_palette = -1;
         s_designer_drag_node = -1;
         s_designer_dragging = false;
@@ -2888,6 +3766,10 @@ static void designer_set_visible(bool visible)
         s_designer_resize_node = -1;
         s_designer_palette_hover = -1;
         s_designer_tool_hover = -1;
+        s_designer_zoom_scale = 0;
+        s_designer_pan_x = 0;
+        s_designer_pan_y = 0;
+        s_designer_zoom_hover = -1;
         s_designer_preview_dirty = true;
         designer_set_nodes_visible(true);
         designer_history_clear();
@@ -2909,6 +3791,7 @@ static void designer_set_visible(bool visible)
     s_prop_edit_active = false;
     designer_apply_to_file();
     s_designer_visible = false;
+    s_designer_graph = false;
     if (s_dialog_open && s_dialog_mode == IDE_DIALOG_PROPERTIES)
         close_dialog();
     s_designer_drag_palette = -1;
@@ -2978,7 +3861,6 @@ static void designer_add_from_palette(int page_x, int page_y)
     if (s_designer_drag_palette < 0 ||
         s_designer_drag_palette >= DESIGN_PALETTE_COUNT)
         return;
-                                                
     page_x = (page_x / 8) * 8;
     page_y = (page_y / 8) * 8;
     int index = ide_design_add(&s_design_doc,
@@ -3005,6 +3887,11 @@ static bool designer_toolbar_on_click(AromaEvent *event, void *user_data)
     int y = event->data.mouse.y;
     if (y < EDITOR_Y || y >= EDITOR_Y + DESIGN_TOOLBAR_H)
         return true;
+    if (x >= ds_graph_x && x < ds_graph_x + 84)
+    {
+        designer_set_graph(!s_designer_graph);
+        return true;
+    }
     if (x >= ds_code_x && x < ds_code_x + DS_TOOL_W)
     {
         designer_set_visible(false);
@@ -3019,8 +3906,6 @@ static bool designer_toolbar_on_click(AromaEvent *event, void *user_data)
             else
                 toast("Cannot duplicate this element");
         }
-        else
-            toast("Select a widget to duplicate");
         return true;
     }
     if (x >= ds_delete_x && x < ds_delete_x + 72)
@@ -3030,8 +3915,6 @@ static bool designer_toolbar_on_click(AromaEvent *event, void *user_data)
             if (ide_design_remove(&s_design_doc, s_design_doc.selected))
                 designer_after_mutation();
         }
-        else
-            toast("Select a widget to delete");
         return true;
     }
     if (x >= ds_save_x && x < ds_save_x + 74)
@@ -3040,7 +3923,6 @@ static bool designer_toolbar_on_click(AromaEvent *event, void *user_data)
         save_file(s_active_file);
         return true;
     }
-                         
     int align_x = ds_save_x + 84;
     int align_w = 62;
     if (x >= align_x && x < align_x + align_w)
@@ -3071,7 +3953,9 @@ static bool designer_toolbar_on_move(AromaEvent *event, void *user_data)
     int hover = -1;
     if (y >= EDITOR_Y + 7 && y < EDITOR_Y + 7 + DS_TOOL_H)
     {
-        if (x >= ds_code_x && x < ds_code_x + DS_TOOL_W)
+        if (x >= ds_graph_x && x < ds_graph_x + 84)
+            hover = 8;
+        else if (x >= ds_code_x && x < ds_code_x + DS_TOOL_W)
             hover = 1;
         else if (x >= ds_dup_x && x < ds_dup_x + 86)
             hover = 2;
@@ -3106,7 +3990,6 @@ static void designer_align_selected(const char *mode)
     if (s_design_doc.selected <= 0 ||
         s_design_doc.selected >= s_design_doc.node_count)
         return;
-                                                                      
     int indices[16];
     int count = 1;
     indices[0] = s_design_doc.selected;
@@ -3141,8 +4024,10 @@ static void designer_align_selected(const char *mode)
         else if (strcmp(mode, "right") == 0)
             nx = max_x - aw;
         int parent = n->parent;
-        int parent_x = parent >= 0 ? s_design_doc.nodes[parent].abs_x : 0;
-        int parent_y = parent >= 0 ? s_design_doc.nodes[parent].abs_y : 0;
+        int parent_x = 0;
+        int parent_y = 0;
+        if (parent >= 0)
+            ide_design_child_origin(&s_design_doc, parent, &parent_x, &parent_y);
         char value[32];
         snprintf(value, sizeof(value), "%d", nx - parent_x);
         ide_design_set_attr(&s_design_doc, indices[i], "x", value, false);
@@ -3211,7 +4096,6 @@ static bool designer_palette_on_click(AromaEvent *event, void *user_data)
         s_designer_drag_moved = false;
         designer_draw_palette();
         designer_draw_canvas();
-        toast("Drop %s on the page", k_design_palette[item].label);
     }
     return true;
 }
@@ -3233,6 +4117,39 @@ static bool designer_canvas_on_click(AromaEvent *event, void *user_data)
     (void)user_data;
     if (!s_designer_visible)
         return false;
+    if (s_designer_graph)
+        return designer_graph_on_click(event);
+    int mouse_x = event->data.mouse.x;
+    int mouse_y = event->data.mouse.y;
+    int bar_x = designer_zoom_bar_x();
+    int bar_y = design_body_y + DESIGNER_ZOOM_BAR_TOP;
+    if (mouse_x >= bar_x && mouse_x < bar_x + DESIGNER_ZOOM_BAR_W &&
+        mouse_y >= bar_y && mouse_y < bar_y + DESIGNER_ZOOM_BAR_H)
+    {
+        int control = designer_zoom_control_at(mouse_x, mouse_y);
+        if (control == 0)
+            designer_zoom_fit();
+        else if (control == 1)
+            designer_zoom_out();
+        else if (control == 2)
+            designer_zoom_in();
+        return true;
+    }
+    DesignerScrollBtn scroll_hit;
+    int scroll_view = -1;
+    if (designer_scroll_button_at(mouse_x, mouse_y, &scroll_hit, &scroll_view))
+    {
+        if (scroll_hit.enabled &&
+            ide_design_scroll_by(&s_design_doc, scroll_view, scroll_hit.dx,
+                                 scroll_hit.dy))
+        {
+            s_designer_preview_dirty = true;
+            /* Rebuild the live preview once scrolling settles. */
+            s_designer_zoom_settle_at = now_ms() + DESIGNER_ZOOM_SETTLE_MS;
+            designer_draw_all();
+        }
+        return true;
+    }
     DesignerView view;
     designer_canvas_view(&view);
     int page_x = 0;
@@ -3252,10 +4169,7 @@ static bool designer_canvas_on_click(AromaEvent *event, void *user_data)
     }
 
     int hit = ide_design_hit_test(&s_design_doc, page_x, page_y);
-    int mouse_x = event->data.mouse.x;
-    int mouse_y = event->data.mouse.y;
 
-                                                
     uint64_t now = now_ms();
     if (hit >= 0 && hit < s_design_doc.node_count &&
         s_designer_last_click_node == hit &&
@@ -3272,7 +4186,6 @@ static bool designer_canvas_on_click(AromaEvent *event, void *user_data)
         s_designer_last_click_time = now;
     }
 
-                                                                        
     int selected = s_design_doc.selected;
     int corner = designer_resize_corner_at(mouse_x, mouse_y);
     if (selected > 0 && selected < s_design_doc.node_count && corner >= 0)
@@ -3305,8 +4218,10 @@ static bool designer_canvas_on_click(AromaEvent *event, void *user_data)
         s_designer_drag_node = hit;
         s_designer_dragging = true;
         int parent = s_design_doc.nodes[hit].parent;
-        int parent_x = parent >= 0 ? s_design_doc.nodes[parent].abs_x : 0;
-        int parent_y = parent >= 0 ? s_design_doc.nodes[parent].abs_y : 0;
+        int parent_x = 0;
+        int parent_y = 0;
+        if (parent >= 0)
+            ide_design_child_origin(&s_design_doc, parent, &parent_x, &parent_y);
         s_designer_drag_offset_x = page_x - (parent_x + s_design_doc.nodes[hit].x);
         s_designer_drag_offset_y = page_y - (parent_y + s_design_doc.nodes[hit].y);
         s_designer_drag_moved = false;
@@ -3322,10 +4237,26 @@ static bool designer_canvas_on_move(AromaEvent *event, void *user_data)
     (void)user_data;
     if (!s_designer_visible)
         return false;
-    /* The designer overlay captures mouse moves over the canvas, so the
-     * IDE-level handlers never see them.  Update the cursor here so hovering
-     * (or dragging) a resize grip shows the resize cursor. */
     ide_update_cursor(event->data.mouse.x, event->data.mouse.y);
+    if (s_designer_graph)
+        return true;
+    int zoom_hover =
+        designer_zoom_control_at(event->data.mouse.x, event->data.mouse.y);
+    if (zoom_hover != s_designer_zoom_hover)
+    {
+        s_designer_zoom_hover = zoom_hover;
+        designer_draw_overlay();
+    }
+    int bar_x = designer_zoom_bar_x();
+    int bar_y = design_body_y + DESIGNER_ZOOM_BAR_TOP;
+    if (event->data.mouse.x >= bar_x &&
+        event->data.mouse.x < bar_x + DESIGNER_ZOOM_BAR_W &&
+        event->data.mouse.y >= bar_y &&
+        event->data.mouse.y < bar_y + DESIGNER_ZOOM_BAR_H)
+        aroma_ui_set_cursor(AROMA_CURSOR_ARROW);
+    if (designer_scroll_button_at(event->data.mouse.x, event->data.mouse.y,
+                                  NULL, NULL))
+        aroma_ui_set_cursor(AROMA_CURSOR_ARROW);
     DesignerView view;
     designer_canvas_view(&view);
     int page_x = 0;
@@ -3452,13 +4383,14 @@ static bool designer_canvas_on_move(AromaEvent *event, void *user_data)
         int target_y = page_y - s_designer_drag_offset_y;
         IdeDesignNode *node = &s_design_doc.nodes[s_designer_drag_node];
         int parent = node->parent;
-        int parent_x = parent >= 0 ? s_design_doc.nodes[parent].abs_x : 0;
-        int parent_y = parent >= 0 ? s_design_doc.nodes[parent].abs_y : 0;
+        int parent_x = 0;
+        int parent_y = 0;
+        if (parent >= 0)
+            ide_design_child_origin(&s_design_doc, parent, &parent_x, &parent_y);
         int old_x = parent_x + node->x;
         int old_y = parent_y + node->y;
         if (target_x != old_x || target_y != old_y)
         {
-                                                                        
             uint64_t now = now_ms();
             if (now - s_designer_drag_last_update >= 16)
             {
@@ -3545,8 +4477,12 @@ static bool designer_canvas_on_exit(AromaEvent *event, void *user_data)
 {
     (void)event;
     (void)user_data;
-    /* Pointer left the canvas: make sure a resize/move cursor doesn't stick. */
     aroma_ui_set_cursor(AROMA_CURSOR_ARROW);
+    if (s_designer_zoom_hover != -1)
+    {
+        s_designer_zoom_hover = -1;
+        designer_draw_overlay();
+    }
     if (s_designer_resizing && s_designer_resize_node > 0)
     {
         if (s_designer_drag_moved)
@@ -3618,8 +4554,10 @@ static void designer_nudge_selected(int dx, int dy)
         return;
     IdeDesignNode *node = &s_design_doc.nodes[s_design_doc.selected];
     int parent = node->parent;
-    int parent_x = parent >= 0 ? s_design_doc.nodes[parent].abs_x : 0;
-    int parent_y = parent >= 0 ? s_design_doc.nodes[parent].abs_y : 0;
+    int parent_x = 0;
+    int parent_y = 0;
+    if (parent >= 0)
+        ide_design_child_origin(&s_design_doc, parent, &parent_x, &parent_y);
     int x = parent_x + node->x + dx;
     int y = parent_y + node->y + dy;
     ide_design_set_position(&s_design_doc, s_design_doc.selected, x, y);
@@ -3641,7 +4579,6 @@ static void designer_copy_selected(void)
     }
     free(s_design_clipboard);
     s_design_clipboard = serialized;
-    toast("Copied %s", s_design_doc.nodes[s_design_doc.selected].tag);
 }
 
 static void designer_paste_selected(void)
@@ -3653,7 +4590,6 @@ static void designer_paste_selected(void)
     {
         s_design_doc.selected = index;
         designer_after_mutation();
-        toast("Pasted %s", s_design_doc.nodes[index].tag);
     }
     else
     {
@@ -3687,19 +4623,17 @@ static void ide_open_file(int index, bool force)
     s_active_file = index;
     IdeFile *file = &ide_files[index];
 
-                                                                    
     markdown_preview_destroy();
 
-                                                              
     if (s_editor && !strstr(file->name, ".md"))
         aroma_node_set_hidden(s_editor, false);
 
-                                                                   
     if (strstr(file->name, ".md"))
     {
         s_outline_count = 0;
         s_outline_scroll = 0;
         s_outline_hover = -1;
+        s_md_source_mode = false;
         markdown_preview_create();
         draw_tabs();
         draw_breadcrumb();
@@ -3808,7 +4742,47 @@ static void refresh_workspace(void)
     draw_breadcrumb();
     draw_panel();
     draw_status();
-    toast("Workspace refreshed · %d files", ide_file_count);
+}
+
+#define CLOSED_TAB_MEMORY 16
+static int s_closed_tabs[CLOSED_TAB_MEMORY];
+static int s_closed_tab_count;
+
+static void tab_remember_closed(int file_index)
+{
+    for (int i = 0; i < s_closed_tab_count; i++)
+    {
+        if (s_closed_tabs[i] != file_index)
+            continue;
+        for (int j = i; j < s_closed_tab_count - 1; j++)
+            s_closed_tabs[j] = s_closed_tabs[j + 1];
+        s_closed_tab_count--;
+        break;
+    }
+    if (s_closed_tab_count == CLOSED_TAB_MEMORY)
+    {
+        for (int i = 0; i < CLOSED_TAB_MEMORY - 1; i++)
+            s_closed_tabs[i] = s_closed_tabs[i + 1];
+        s_closed_tab_count--;
+    }
+    s_closed_tabs[s_closed_tab_count++] = file_index;
+}
+
+/* Moves the tab at `from` so that it ends up at `to`. */
+static bool tab_move(int from, int to)
+{
+    if (from < 0 || from >= s_tab_count || to < 0 || to >= s_tab_count ||
+        from == to)
+        return false;
+    int moved = s_tabs[from];
+    if (from < to)
+        for (int i = from; i < to; i++)
+            s_tabs[i] = s_tabs[i + 1];
+    else
+        for (int i = from; i > to; i--)
+            s_tabs[i] = s_tabs[i - 1];
+    s_tabs[to] = moved;
+    return true;
 }
 
 static void close_tab(int index)
@@ -3822,6 +4796,7 @@ static void close_tab(int index)
     }
     if (s_tabs[index] == s_active_file)
         save_active_state();
+    tab_remember_closed(s_tabs[index]);
     ide_files[s_tabs[index]].open = false;
     int was_active = s_tabs[index] == s_active_file;
     for (int i = index; i < s_tab_count - 1; i++)
@@ -3866,8 +4841,6 @@ static void set_panel_visible(bool visible)
             aroma_node_set_hidden(s_div_panel_top, !visible);
     }
 
-                                                                           
-                                                       
     ide_layout_recalc();
     ide_sync_layout_nodes();
     if (s_editor)
@@ -3878,10 +4851,6 @@ static void set_panel_visible(bool visible)
         aroma_node_invalidate(s_editor_bg);
     draw_all();
 
-    if (visible)
-        toast("Bottom panel restored");
-    else
-        toast("Bottom panel hidden - click the panel icon to restore");
     draw_status();
 }
 
@@ -3896,8 +4865,6 @@ static bool goto_definition_target(int file_index, int line, int column,
     log_add("textDocument/definition", "%s -> %s:%d:%d (resolved)",
             symbol && symbol[0] ? symbol : "symbol", ide_files[file_index].path,
             line, column);
-    toast("Definition: %s  ·  %s:%d", symbol && symbol[0] ? symbol : "symbol",
-          base_name(ide_files[file_index].path), line);
     draw_breadcrumb();
     draw_status();
     return true;
@@ -3961,8 +4928,6 @@ static void activate_problem(int problem_index)
     aroma_code_editor_focus(s_editor);
     log_add("window/showDocument", "Opened diagnostic in %s:%d:%d",
             ide_files[file_index].path, diag->line, diag->column);
-    toast("%s  ·  %s:%d", diag->message, base_name(ide_files[file_index].path),
-          diag->line);
 }
 
 static void open_search_hit(int index)
@@ -3977,5 +4942,4 @@ static void open_search_hit(int index)
                                     hit->column > 0 ? hit->column : 1);
     aroma_code_editor_focus(s_editor);
     log_add("workspace/symbol", "Revealed %s:%d", ide_files[hit->file].path, hit->line);
-    toast("Opened %s:%d", ide_files[hit->file].name, hit->line);
 }

@@ -21,6 +21,18 @@
 #include <X11/cursorfont.h>
 #endif
 
+#define AROMA_GLPS_RESIZE_MARGIN 6
+#define AROMA_GLPS_RESIZE_MIN_WIDTH 160
+#define AROMA_GLPS_RESIZE_MIN_HEIGHT 96
+
+enum
+{
+    AROMA_GLPS_RESIZE_LEFT = 1 << 0,
+    AROMA_GLPS_RESIZE_RIGHT = 1 << 1,
+    AROMA_GLPS_RESIZE_TOP = 1 << 2,
+    AROMA_GLPS_RESIZE_BOTTOM = 1 << 3
+};
+
 typedef struct
 {
     glps_WindowManager *wm;
@@ -30,9 +42,11 @@ typedef struct
     double last_mouse_y[AROMA_MAX_WINDOWS];
     bool mouse_button_down[AROMA_MAX_WINDOWS];
     uint8_t mouse_button[AROMA_MAX_WINDOWS];
+    bool window_undecorated[AROMA_MAX_WINDOWS];
     bool capslock_active;
     bool ctrl_active;
     bool shift_active;
+    bool alt_active;
     bool frame_rendered;
     bool glps_initialized;
     void (*frame_update_callback)(size_t window_id, void *data);
@@ -46,6 +60,15 @@ typedef struct
     int drag_start_root_y;
     int drag_window_x;
     int drag_window_y;
+    bool window_resizing;
+    size_t resize_window_id;
+    int resize_edges;
+    int resize_start_root_x;
+    int resize_start_root_y;
+    int resize_start_x;
+    int resize_start_y;
+    int resize_start_width;
+    int resize_start_height;
     bool window_maximized;
     bool window_fullscreen;
     int restore_x;
@@ -71,10 +94,15 @@ static AromaGLPSContext platform_ctx = (AromaGLPSContext){
     .frame_update_callback = NULL,
     .frame_update_data = NULL,
     .window_closed = false,
-    .drag_window_id = (size_t)-1};
+    .drag_window_id = (size_t)-1,
+    .resize_window_id = (size_t)-1};
 
 static void shift_window_input_state(size_t removed_id);
 static void glps_set_window_maximized(size_t window_id, bool maximized);
+static int glps_window_resize_edges_at(size_t window_id, int x, int y);
+static bool glps_begin_window_resize(size_t window_id, int edges);
+static void glps_update_window_resize(size_t window_id);
+static void glps_end_window_resize(void);
 
 static void glps_window_close_callback(size_t window_id, void *data)
 {
@@ -114,22 +142,194 @@ static bool window_mouse_down(size_t window_id)
            platform_ctx.mouse_button_down[window_id];
 }
 
+static int glps_window_resize_edges_at(size_t window_id, int x, int y)
+{
+    if (window_id >= AROMA_MAX_WINDOWS ||
+        !platform_ctx.window_undecorated[window_id] ||
+        !platform_ctx.wm)
+        return 0;
+
+    int width = 0;
+    int height = 0;
+    glps_wm_window_get_dimensions(platform_ctx.wm, window_id, &width, &height);
+    if (width <= 0 || height <= 0)
+        return 0;
+
+    int edges = 0;
+    if (x < AROMA_GLPS_RESIZE_MARGIN)
+        edges |= AROMA_GLPS_RESIZE_LEFT;
+    else if (x >= width - AROMA_GLPS_RESIZE_MARGIN)
+        edges |= AROMA_GLPS_RESIZE_RIGHT;
+    if (y < AROMA_GLPS_RESIZE_MARGIN)
+        edges |= AROMA_GLPS_RESIZE_TOP;
+    else if (y >= height - AROMA_GLPS_RESIZE_MARGIN)
+        edges |= AROMA_GLPS_RESIZE_BOTTOM;
+    return edges;
+}
+
+static bool glps_begin_window_resize(size_t window_id, int edges)
+{
+#ifdef GLPS_USE_X11
+    if (window_id >= AROMA_MAX_WINDOWS || !platform_ctx.wm ||
+        !platform_ctx.window_undecorated[window_id] ||
+        platform_ctx.window_maximized || edges == 0)
+        return false;
+
+    Display *display = (Display *)glps_wm_get_display(platform_ctx.wm);
+    Window native_window = (Window)glps_wm_window_get_native_ptr(
+        platform_ctx.wm, window_id);
+    if (!display || !native_window)
+        return false;
+
+    Window root = 0;
+    Window child = 0;
+    int root_x = 0;
+    int root_y = 0;
+    int win_x = 0;
+    int win_y = 0;
+    unsigned int mask = 0;
+    XWindowAttributes attrs;
+    if (!XQueryPointer(display, native_window, &root, &child, &root_x,
+                       &root_y, &win_x, &win_y, &mask) ||
+        !XGetWindowAttributes(display, native_window, &attrs))
+        return false;
+
+    platform_ctx.window_resizing = true;
+    platform_ctx.resize_window_id = window_id;
+    platform_ctx.resize_edges = edges;
+    platform_ctx.resize_start_root_x = root_x;
+    platform_ctx.resize_start_root_y = root_y;
+    platform_ctx.resize_start_x = attrs.x;
+    platform_ctx.resize_start_y = attrs.y;
+    platform_ctx.resize_start_width = attrs.width;
+    platform_ctx.resize_start_height = attrs.height;
+
+    /* Keep motion and release events while the pointer crosses the window
+     * edge, so a resize always finishes cleanly. */
+    XGrabPointer(display, native_window, True,
+                 ButtonReleaseMask | PointerMotionMask, GrabModeAsync,
+                 GrabModeAsync, None, None, CurrentTime);
+    XFlush(display);
+    return true;
+#else
+    (void)window_id;
+    (void)edges;
+    return false;
+#endif
+}
+
+static void glps_update_window_resize(size_t window_id)
+{
+#ifdef GLPS_USE_X11
+    if (!platform_ctx.window_resizing || !platform_ctx.wm ||
+        window_id != platform_ctx.resize_window_id)
+        return;
+
+    Display *display = (Display *)glps_wm_get_display(platform_ctx.wm);
+    Window native_window = (Window)glps_wm_window_get_native_ptr(
+        platform_ctx.wm, window_id);
+    if (!display || !native_window)
+        return;
+
+    Window root = 0;
+    Window child = 0;
+    int root_x = 0;
+    int root_y = 0;
+    int win_x = 0;
+    int win_y = 0;
+    unsigned int mask = 0;
+    if (!XQueryPointer(display, native_window, &root, &child, &root_x,
+                       &root_y, &win_x, &win_y, &mask))
+        return;
+
+    int dx = root_x - platform_ctx.resize_start_root_x;
+    int dy = root_y - platform_ctx.resize_start_root_y;
+    int nx = platform_ctx.resize_start_x;
+    int ny = platform_ctx.resize_start_y;
+    int nw = platform_ctx.resize_start_width;
+    int nh = platform_ctx.resize_start_height;
+
+    if (platform_ctx.resize_edges & AROMA_GLPS_RESIZE_LEFT)
+    {
+        nx += dx;
+        nw -= dx;
+    }
+    else if (platform_ctx.resize_edges & AROMA_GLPS_RESIZE_RIGHT)
+    {
+        nw += dx;
+    }
+    if (platform_ctx.resize_edges & AROMA_GLPS_RESIZE_TOP)
+    {
+        ny += dy;
+        nh -= dy;
+    }
+    else if (platform_ctx.resize_edges & AROMA_GLPS_RESIZE_BOTTOM)
+    {
+        nh += dy;
+    }
+
+    if (nw < AROMA_GLPS_RESIZE_MIN_WIDTH)
+    {
+        if (platform_ctx.resize_edges & AROMA_GLPS_RESIZE_LEFT)
+            nx -= AROMA_GLPS_RESIZE_MIN_WIDTH - nw;
+        nw = AROMA_GLPS_RESIZE_MIN_WIDTH;
+    }
+    if (nh < AROMA_GLPS_RESIZE_MIN_HEIGHT)
+    {
+        if (platform_ctx.resize_edges & AROMA_GLPS_RESIZE_TOP)
+            ny -= AROMA_GLPS_RESIZE_MIN_HEIGHT - nh;
+        nh = AROMA_GLPS_RESIZE_MIN_HEIGHT;
+    }
+
+    XMoveResizeWindow(display, native_window, nx, ny, nw, nh);
+    XFlush(display);
+#else
+    (void)window_id;
+#endif
+}
+
+static void glps_end_window_resize(void)
+{
+#ifdef GLPS_USE_X11
+    if (platform_ctx.wm)
+    {
+        Display *display = (Display *)glps_wm_get_display(platform_ctx.wm);
+        if (display)
+        {
+            XUngrabPointer(display, CurrentTime);
+            XFlush(display);
+        }
+    }
+#endif
+    platform_ctx.window_resizing = false;
+    platform_ctx.resize_window_id = (size_t)-1;
+    platform_ctx.resize_edges = 0;
+}
+
 static void shift_window_input_state(size_t removed_id)
 {
     if (removed_id >= AROMA_MAX_WINDOWS)
         return;
+
+    if (platform_ctx.window_resizing &&
+        platform_ctx.resize_window_id == removed_id)
+        glps_end_window_resize();
+
     for (size_t i = removed_id; i + 1 < AROMA_MAX_WINDOWS; i++)
     {
         platform_ctx.last_mouse_x[i] = platform_ctx.last_mouse_x[i + 1];
         platform_ctx.last_mouse_y[i] = platform_ctx.last_mouse_y[i + 1];
         platform_ctx.mouse_button_down[i] =
             platform_ctx.mouse_button_down[i + 1];
+        platform_ctx.window_undecorated[i] =
+            platform_ctx.window_undecorated[i + 1];
         platform_ctx.cursor_shape[i] = platform_ctx.cursor_shape[i + 1];
         platform_ctx.mapped_cursor[i] = platform_ctx.mapped_cursor[i + 1];
     }
     platform_ctx.last_mouse_x[AROMA_MAX_WINDOWS - 1] = 0.0;
     platform_ctx.last_mouse_y[AROMA_MAX_WINDOWS - 1] = 0.0;
     platform_ctx.mouse_button_down[AROMA_MAX_WINDOWS - 1] = false;
+    platform_ctx.window_undecorated[AROMA_MAX_WINDOWS - 1] = false;
     platform_ctx.cursor_shape[AROMA_MAX_WINDOWS - 1] = -1;
     platform_ctx.mapped_cursor[AROMA_MAX_WINDOWS - 1] = -1;
 }
@@ -149,7 +349,6 @@ static bool queue_mouse_event(size_t window_id, AromaEventType type,
 
     AromaNode *target = aroma_event_hit_test(root, (int)mouse_x, (int)mouse_y);
     uint64_t target_id = target ? target->node_id : root->node_id;
-
     AromaEvent *event = aroma_event_create_mouse(type, target_id, (int)mouse_x, (int)mouse_y, button);
     if (!event)
     {
@@ -190,8 +389,13 @@ static void glps_mouse_move_callback(size_t window_id, double mouse_x, double mo
     (void)data;
     glps_activate_window(window_id);
 #ifdef GLPS_USE_X11
-    if (platform_ctx.window_dragging &&
-        window_id == platform_ctx.drag_window_id)
+    if (platform_ctx.window_resizing &&
+        window_id == platform_ctx.resize_window_id)
+    {
+        glps_update_window_resize(window_id);
+    }
+    else if (platform_ctx.window_dragging &&
+             window_id == platform_ctx.drag_window_id)
     {
         Display *display = (Display *)glps_wm_get_display(platform_ctx.wm);
         Window native_window = (Window)glps_wm_window_get_native_ptr(
@@ -288,6 +492,34 @@ static void glps_mouse_click_callback(size_t window_id, bool state, void *data)
             platform_ctx.mouse_button[window_id] =
                 glps_pointer_button(window_id, true);
     }
+
+#ifdef GLPS_USE_X11
+    if (window_id < AROMA_MAX_WINDOWS)
+    {
+        if (state && !platform_ctx.window_resizing)
+        {
+            int edges = glps_window_resize_edges_at(
+                window_id, (int)window_mouse_x(window_id),
+                (int)window_mouse_y(window_id));
+            if (edges && glps_begin_window_resize(window_id, edges))
+            {
+                platform_ctx.mouse_button_down[window_id] = false;
+                return;
+            }
+        }
+        if (platform_ctx.window_resizing &&
+            window_id == platform_ctx.resize_window_id)
+        {
+            if (!state)
+            {
+                glps_end_window_resize();
+                platform_ctx.mouse_button_down[window_id] = false;
+            }
+            return;
+        }
+    }
+#endif
+
     AromaEventType type = state ? EVENT_TYPE_MOUSE_CLICK : EVENT_TYPE_MOUSE_RELEASE;
     queue_mouse_event(window_id, type, window_mouse_x(window_id),
                       window_mouse_y(window_id),
@@ -319,6 +551,10 @@ static void glps_keyboard_callback(size_t window_id, bool state, const char *val
         {
             platform_ctx.shift_active = false;
         }
+        if (keycode == 64 || keycode == 108)
+        {
+            platform_ctx.alt_active = false;
+        }
         return;
     }
 
@@ -348,6 +584,12 @@ static void glps_keyboard_callback(size_t window_id, bool state, const char *val
         return;
     }
 
+    if (keycode == 64 || keycode == 108)
+    {
+        platform_ctx.alt_active = true;
+        return;
+    }
+
     uint16_t modifiers = 0;
     if (platform_ctx.capslock_active)
         modifiers |= AROMA_KEY_MOD_CAPSLOCK;
@@ -355,6 +597,8 @@ static void glps_keyboard_callback(size_t window_id, bool state, const char *val
         modifiers |= AROMA_KEY_MOD_CTRL;
     if (platform_ctx.shift_active)
         modifiers |= AROMA_KEY_MOD_SHIFT;
+    if (platform_ctx.alt_active)
+        modifiers |= AROMA_KEY_MOD_ALT;
 
     if (value && value[0] != '\0')
     {
@@ -447,6 +691,31 @@ static void glps_keyboard_callback(size_t window_id, bool state, const char *val
                                 modifiers);
                 return;
             }
+        }
+    }
+
+    /* X11 hands us a physical KeyCode for non-printable keys.  Wayland uses
+     * evdev scancodes, but GLPS offsets them by 8 so these common keycodes
+     * match on both backends.  Without this map F5/F7/F11/F12 never reach the
+     * event API on X11. */
+    static const struct
+    {
+        unsigned long keycode;
+        uint32_t key;
+    } physical_keys[] = {
+        {67, 0xFFBE}, {68, 0xFFBF}, {69, 0xFFC0}, {70, 0xFFC1},
+        {71, 0xFFC2}, {72, 0xFFC3}, {73, 0xFFC4}, {74, 0xFFC5},
+        {75, 0xFFC6}, {76, 0xFFC7}, {95, 0xFFC8}, {96, 0xFFC9},
+        {86, 0xFFAB}, {82, 0xFFAD}, {90, 0xFFB0},
+    };
+    for (size_t i = 0; i < sizeof(physical_keys) / sizeof(physical_keys[0]);
+         i++)
+    {
+        if (keycode == physical_keys[i].keycode)
+        {
+            queue_key_event(EVENT_TYPE_KEY_PRESS, physical_keys[i].key,
+                            modifiers);
+            return;
         }
     }
 
@@ -572,7 +841,18 @@ static void glps_scroll_callback(size_t window_id, GLPS_SCROLL_AXES axe,
     AromaNode *target = aroma_event_hit_test(root, mx, my);
     uint64_t node_id = target ? target->node_id : root->node_id;
 
-    AromaEvent *ev = aroma_event_create_scroll(node_id, mx, my, scroll_x, scroll_y);
+    uint16_t modifiers = 0;
+    if (platform_ctx.capslock_active)
+        modifiers |= AROMA_KEY_MOD_CAPSLOCK;
+    if (platform_ctx.ctrl_active)
+        modifiers |= AROMA_KEY_MOD_CTRL;
+    if (platform_ctx.shift_active)
+        modifiers |= AROMA_KEY_MOD_SHIFT;
+    if (platform_ctx.alt_active)
+        modifiers |= AROMA_KEY_MOD_ALT;
+
+    AromaEvent *ev = aroma_event_create_scroll_ex(node_id, mx, my, scroll_x,
+                                                  scroll_y, modifiers);
     if (ev)
         aroma_event_queue(ev);
 }
@@ -677,6 +957,8 @@ size_t create_window(const char *title, int x, int y, int width, int height)
 
     platform_ctx.window_closed = false;
     size_t window_id = glps_wm_window_create(platform_ctx.wm, title, x, y, width, height);
+    if (window_id < AROMA_MAX_WINDOWS)
+        platform_ctx.window_undecorated[window_id] = false;
 
     if (!platform_ctx.has_primary_window)
     {
@@ -762,11 +1044,19 @@ bool run_event_loop()
     }
     if (platform_ctx.window_closed)
         return false;
-    if (glps_wm_should_close(platform_ctx.wm))
+
+    size_t win_count = glps_wm_get_window_count(platform_ctx.wm);
+    if (win_count == 0)
         return false;
 
+    /* glps_wm_should_close() calls wl_display_dispatch internally and can
+     * return true transiently while a window swap is in progress (the old
+     * window was just destroyed but a new one already exists in GLPS).
+     * Only honour it when no windows are actually alive any more. */
+    if (glps_wm_should_close(platform_ctx.wm) && win_count == 0)
+        return false;
 
-    return glps_wm_get_window_count(platform_ctx.wm) > 0;
+    return true;
 }
 
 void swap_buffers(size_t window_id)
@@ -899,6 +1189,13 @@ static void glps_set_window_decorated(size_t window_id, bool decorated)
 {
     if (!platform_ctx.wm)
         return;
+    if (window_id < AROMA_MAX_WINDOWS)
+    {
+        platform_ctx.window_undecorated[window_id] = !decorated;
+        if (decorated && platform_ctx.window_resizing &&
+            platform_ctx.resize_window_id == window_id)
+            glps_end_window_resize();
+    }
 #ifdef GLPS_USE_X11
     Display *display = (Display *)glps_wm_get_display(platform_ctx.wm);
     Window native_window = (Window)glps_wm_window_get_native_ptr(

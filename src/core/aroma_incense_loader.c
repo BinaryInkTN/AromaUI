@@ -29,6 +29,7 @@
 #include "widgets/aroma_tooltip.h"
 #include "widgets/aroma_container.h"
 #include "widgets/aroma_listview.h"
+#include "widgets/aroma_titlebar.h"
 #include "aroma_dp.h"
 
 #include <stdio.h>
@@ -94,6 +95,8 @@ typedef struct
 struct IncenseRegistry
 {
     WidgetRegistry reg;
+    AromaTheme theme;
+    bool has_theme;
 };
 typedef struct
 {
@@ -2751,7 +2754,7 @@ static void validate_properties(IncenseNode *node, const PropBag *bag)
     "phi", "placeholder", "point_type", "points", "popup", "position", "press_lift", "progress", "radius", "ring_inset", "route_width", "rows", "scale", "secondary",
     "selected", "series", "series_colors", "series_lines", "series_points", "series_thickness", "show", "size", "src", "start_angle", "step", "style", "target_x", "target_y",
     "target_z", "text", "text_color", "theta", "thickness", "thicknesses", "tick_color", "tick_thickness",
-    "ticks", "tint", "title", "track_color", "track_thickness", "type", "value", "variant", "visible",
+    "ticks", "tint", "title", "titlebar", "track_color", "track_thickness", "type", "value", "variant", "visible",
     "width", "wrap", "x", "x_data", "x_labels", "x_max", "x_min", "x_series", "y", "y_labels", "y_max",
     "y_min", "year", "z_index", "zoom", NULL};
 
@@ -5448,6 +5451,79 @@ static bool verify_widget_table_sorted(void)
     return true;
 }
 
+static bool theme_decl_build(IncenseNode *root, AromaTheme *out)
+{
+    if (!root || !out)
+        return false;
+    IncenseNode *decl = NULL;
+    for (IncenseNode *c = root->first_child; c; c = c->next_sibling)
+    {
+        if (c->type == INCENSE_OBJECT && c->name && strcmp(c->name, "Theme") == 0)
+        {
+            decl = c;
+            break;
+        }
+    }
+    if (!decl)
+        return false;
+
+    PropBag bag;
+    props_collect(decl, &bag);
+
+    AromaTheme t = aroma_theme_create_default();
+    const char *base = props_get(&bag, "base");
+    if (base && base[0])
+    {
+        if (strcmp(base, "dark") == 0)
+            t = aroma_theme_create_dark();
+        else if (strcmp(base, "high_contrast") == 0)
+            t = aroma_theme_create_high_contrast();
+        else if (strcmp(base, "high_contrast_dark") == 0)
+            t = aroma_theme_create_high_contrast_dark();
+        else if (strcmp(base, "material_black") == 0)
+            t = aroma_theme_create_material_black();
+        else if (strcmp(base, "light") != 0 && strcmp(base, "default") != 0)
+        {
+            ERR_WARN_N(decl, "Unknown Theme base '%s'", base);
+            ERR_SUGGEST("Use light, dark, default, high_contrast, high_contrast_dark or material_black");
+        }
+    }
+
+    t.colors.primary = props_color(&bag, "primary", t.colors.primary);
+    t.colors.primary_dark = props_color(&bag, "primary_dark", t.colors.primary_dark);
+    t.colors.primary_light = props_color(&bag, "primary_light", t.colors.primary_light);
+    t.colors.secondary = props_color(&bag, "secondary", t.colors.secondary);
+    t.colors.background = props_color(&bag, "background", t.colors.background);
+    t.colors.surface = props_color(&bag, "surface", t.colors.surface);
+    t.colors.text_primary = props_color(&bag, "text_primary", t.colors.text_primary);
+    t.colors.text_secondary = props_color(&bag, "text_secondary", t.colors.text_secondary);
+    t.colors.border = props_color(&bag, "border", t.colors.border);
+    t.colors.error = props_color(&bag, "error", t.colors.error);
+    t.typography.font_color = t.colors.text_primary;
+
+    t.spacing.padding = props_int(&bag, "padding", (int)t.spacing.padding);
+    t.spacing.margin = props_int(&bag, "margin", (int)t.spacing.margin);
+    t.spacing.border_radius = props_int(&bag, "border_radius", (int)t.spacing.border_radius);
+    t.spacing.border_width = props_int(&bag, "border_width", (int)t.spacing.border_width);
+    t.spacing.shadow_offset = props_int(&bag, "shadow_offset", (int)t.spacing.shadow_offset);
+    t.typography.font_size = props_int(&bag, "font_size", (int)t.typography.font_size);
+    t.typography.line_height = props_int(&bag, "line_height", (int)t.typography.line_height);
+    t.transition_duration_ms = props_int(&bag, "transition_ms", (int)t.transition_duration_ms);
+    t.enable_shadows = props_bool(&bag, "shadows", t.enable_shadows);
+
+    props_free(&bag);
+    *out = t;
+    return true;
+}
+
+bool IncenseRegistryGetTheme(const IncenseRegistry *registry, AromaTheme *out)
+{
+    if (!registry || !registry->has_theme || !out)
+        return false;
+    *out = registry->theme;
+    return true;
+}
+
 static AromaNode *build_widget(IncenseNode *node, AromaNode *sp, BuildCtx *ctx)
 {
     if (!node || node->type != INCENSE_OBJECT || !node->name || !ctx)
@@ -5455,7 +5531,8 @@ static AromaNode *build_widget(IncenseNode *node, AromaNode *sp, BuildCtx *ctx)
 
     if (strcmp(node->name, "If") == 0 ||
         strcmp(node->name, "Then") == 0 ||
-        strcmp(node->name, "Else") == 0)
+        strcmp(node->name, "Else") == 0 ||
+        strcmp(node->name, "Theme") == 0)
     {
         return NULL;
     }
@@ -6160,7 +6237,11 @@ static bool reload_hot_window(HotReloadWatcher *watcher)
     }
 
     AromaNode *root_node = (AromaNode *)watcher->window;
-    if (!root_node)
+    AromaWindow *window_data =
+        root_node && root_node->node_widget_ptr
+            ? (AromaWindow *)root_node->node_widget_ptr
+            : NULL;
+    if (!root_node || !window_data)
     {
         IncenseDestroy(doc);
         free(freg);
@@ -6168,6 +6249,10 @@ static bool reload_hot_window(HotReloadWatcher *watcher)
     }
 
     aroma_animation_cleanup_all();
+
+    /* The framework titlebar is one of the root's children and is about to be
+     * rebuilt along with the rest of the document. */
+    window_data->titlebar_node = NULL;
 
     uint64_t child_count = root_node->child_count;
     if (child_count > AROMA_MAX_CHILD_NODES)
@@ -6195,6 +6280,20 @@ static bool reload_hot_window(HotReloadWatcher *watcher)
         .font_registry = freg,
         .default_font = watcher->font,
         .icon_font = watcher->icon_font};
+    {
+        AromaTheme decl_theme;
+        if (watcher->out_registry && *watcher->out_registry)
+            (*watcher->out_registry)->has_theme = false;
+        if (theme_decl_build(doc->root, &decl_theme))
+        {
+            aroma_theme_set_global(&decl_theme);
+            if (watcher->out_registry && *watcher->out_registry)
+            {
+                (*watcher->out_registry)->theme = decl_theme;
+                (*watcher->out_registry)->has_theme = true;
+            }
+        }
+    }
     int new_w = 0, new_h = 0;
     if (doc->root)
     {
@@ -6208,13 +6307,32 @@ static bool reload_hot_window(HotReloadWatcher *watcher)
     IncenseDestroy(doc);
     free(freg);
 
-    if (new_w > 0 && new_h > 0 && (watcher->window->rect.width != new_w || watcher->window->rect.height != new_h))
+    int outer_w = new_w;
+    int outer_h = new_h + window_data->content_inset_top;
+    if (outer_w <= 0)
+        outer_w = window_data->rect.width;
+    if (outer_h <= window_data->content_inset_top)
+        outer_h = window_data->rect.height;
+
+    if (window_data->custom_titlebar)
     {
-        watcher->window->rect.x = 0;
-        watcher->window->rect.y = 0;
-        watcher->window->rect.width = new_w;
-        watcher->window->rect.height = new_h;
+        AromaNode *titlebar =
+            aroma_titlebar_create(root_node, window_data, outer_w);
+        window_data->titlebar_node = titlebar;
     }
+
+    if (outer_w > 0 && outer_h > 0 &&
+        (window_data->rect.width != outer_w ||
+         window_data->rect.height != outer_h))
+    {
+        window_data->rect.x = 0;
+        window_data->rect.y = 0;
+        window_data->rect.width = outer_w;
+        window_data->rect.height = outer_h;
+    }
+
+    if (outer_w > 0 && outer_h > 0)
+        aroma_node_update_layout(root_node, 0, 0, outer_w, outer_h);
 
     watcher->last_modified = get_file_modified_time(watcher->file_path);
     if (watcher->on_reload)
@@ -6257,8 +6375,12 @@ static AromaWindow *IncenseLoadCore(const IncenseDocument *doc, AromaFont *font,
         w = 800;
         h = 600;
     }
+    bool want_titlebar =
+        props_bool(&bag, "titlebar", aroma_ui_get_custom_titlebar_default());
     char *title = props_str_dup(&bag, "title", "Incense App");
-    AromaWindow *window = title ? aroma_ui_create_window(title, w, h) : NULL;
+    AromaWindow *window = title ? aroma_ui_create_window_with_titlebar(
+                                      title, w, h, want_titlebar)
+                                : NULL;
     free(title);
     props_free(&bag);
     if (!window)
@@ -6289,12 +6411,33 @@ static AromaWindow *IncenseLoadCore(const IncenseDocument *doc, AromaFont *font,
     }
 
     AromaNode *root_node = (AromaNode *)window;
+    AromaWindow *window_data =
+        root_node && root_node->node_widget_ptr
+            ? (AromaWindow *)root_node->node_widget_ptr
+            : NULL;
+    AromaTheme decl_theme;
+    if (theme_decl_build(root, &decl_theme))
+    {
+        aroma_theme_set_global(&decl_theme);
+        if (ireg)
+        {
+            ireg->theme = decl_theme;
+            ireg->has_theme = true;
+        }
+    }
     BuildCtx ctx = {.registry = ireg ? &ireg->reg : NULL, .font_registry = freg, .default_font = font, .icon_font = icon_font};
     build_children(root, root_node, &ctx);
 
     /* Arrange immediately so the first presented frame never flashes
-     * widgets stacked at the origin before layout runs. */
-    aroma_node_update_layout(root_node, 0, 0, w, h);
+     * widgets stacked at the origin before layout runs.  The native window
+     * may be taller than the declared content when framework titlebars are
+     * enabled, so lay out against the real outer size. */
+    int layout_w = w, layout_h = h;
+    if (window_data && window_data->rect.width > 0)
+        layout_w = window_data->rect.width;
+    if (window_data && window_data->rect.height > 0)
+        layout_h = window_data->rect.height;
+    aroma_node_update_layout(root_node, 0, 0, layout_w, layout_h);
 
     free(freg);
     if (out_registry)
@@ -6579,7 +6722,21 @@ static bool build_doc_into_parent(const IncenseDocument *doc, AromaNode *parent,
     }
 
     BuildCtx ctx = {.registry = ireg ? &ireg->reg : NULL, .font_registry = freg, .default_font = font, .icon_font = icon_font};
+    AromaTheme decl_theme;
+    AromaTheme prev_theme = aroma_theme_get_global();
+    bool scoped_theme = theme_decl_build(root, &decl_theme);
+    if (scoped_theme)
+    {
+        aroma_theme_set_global(&decl_theme);
+        if (ireg)
+        {
+            ireg->theme = decl_theme;
+            ireg->has_theme = true;
+        }
+    }
     build_children(root, parent, &ctx);
+    if (scoped_theme)
+        aroma_theme_set_global(&prev_theme);
 
 
     aroma_node_invalidate_tree(parent);

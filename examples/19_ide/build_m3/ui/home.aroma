@@ -1,0 +1,32 @@
+Window {
+    width: 1120
+    height: 720
+    title: "AromaUI Studio"
+    titlebar: false
+
+    Container {
+        id: "home_root"
+        x: 0
+        y: 0
+        width: 1120
+        height: 720
+
+        Card {
+            x: 0
+            y: 0
+            width: 1120
+            height: 720
+            type: filled
+            color: #101418
+            corner_radius: 0
+        }
+
+        Canvas {
+            id: "home_canvas"
+            x: 0
+            y: 0
+            width: 1120
+            height: 720
+        }
+    }
+}

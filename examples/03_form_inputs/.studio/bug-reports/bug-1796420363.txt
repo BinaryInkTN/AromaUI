@@ -1,0 +1,20 @@
+AromaUI Studio bug report
+Time: 2026-12-04 22:39:23
+Project: 03_form_inputs (/home/yassine/Projects/AromaUI/examples/03_form_inputs)
+
+Description:
+chip
+
+Window: 1440x936
+LSP: connected
+Active file: src/main.c
+Designer: not open
+
+Recent log (newest last):
+[22:38:57] initialize Opening Aroma project /home/yassine/Projects/AromaUI/examples/03_form_inputs
+[22:38:57] initialize aroma-language-server ready in 24 ms
+[22:38:57] window/logMessage Incense schema v2 loaded
+[22:38:57] window/logMessage C11 parser indexed 8 files
+[22:38:57] workspace/diagnostic Published diagnostics for 8 workspace files
+[22:38:57] window/showDocument Revealed ui/app.aroma
+[22:39:11] window/showDocument Revealed src/main.c

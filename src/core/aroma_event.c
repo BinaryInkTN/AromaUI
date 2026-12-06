@@ -88,6 +88,19 @@ static int      g_down_y[AROMA_MAX_WINDOWS][AROMA_MAX_TOUCHES]             = {{0
 static AromaGlobalKeyHandler g_global_key_handler = NULL;
 static void *g_global_key_handler_data = NULL;
 
+typedef struct
+{
+    AromaShortcutId id;
+    uint32_t key_code;
+    uint16_t modifiers;
+    AromaShortcutHandler handler;
+    void *user_data;
+    bool used;
+} AromaShortcutBinding;
+
+static AromaShortcutBinding g_shortcuts[AROMA_SHORTCUT_MAX];
+static AromaShortcutId g_next_shortcut_id = 1;
+
 static AromaNode *find_scrollable_ancestor(AromaNode *start);
 static AromaNode *find_node_cached(uint64_t node_id);
 
@@ -440,6 +453,8 @@ void aroma_event_system_shutdown(void)
     memset(g_event_pool,    0, sizeof(g_event_pool));
     g_global_key_handler = NULL;
     g_global_key_handler_data = NULL;
+    memset(g_shortcuts, 0, sizeof(g_shortcuts));
+    g_next_shortcut_id = 1;
 }
 
 void aroma_event_set_root(AromaNode *root)
@@ -457,6 +472,151 @@ void aroma_event_set_global_key_handler(AromaGlobalKeyHandler handler,
 {
     g_global_key_handler = handler;
     g_global_key_handler_data = user_data;
+}
+
+#define AROMA_SHORTCUT_MOD_MASK \
+    (AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT | AROMA_KEY_MOD_ALT)
+
+static uint32_t shortcut_normalize_key(uint32_t key)
+{
+    if (key >= 'a' && key <= 'z')
+        return key - 'a' + 'A';
+    return key;
+}
+
+/* Backends deliver Ctrl+letter as an ASCII control code on X11 (Ctrl+N is
+ * 0x0E).  Convert that form back to the printable letter so callers can use
+ * natural key values.  Uppercase letters are already normalized above. */
+static uint32_t shortcut_event_key(const AromaEvent *event)
+{
+    uint32_t key = event->data.key.key_code;
+    if ((event->data.key.modifiers & AROMA_KEY_MOD_CTRL) &&
+        key >= 1 && key <= 26)
+        key = (uint32_t)('A' + key - 1);
+    return shortcut_normalize_key(key);
+}
+
+bool aroma_shortcut_register(uint32_t key_code, uint16_t modifiers,
+                             AromaShortcutHandler handler, void *user_data,
+                             AromaShortcutId *out_id)
+{
+    if (out_id)
+        *out_id = AROMA_SHORTCUT_INVALID;
+    if (!handler || key_code == 0 || !g_event_system.initialized ||
+        g_event_system.shutting_down)
+        return false;
+
+    uint32_t key = shortcut_normalize_key(key_code);
+    uint16_t mods = (uint16_t)(modifiers & AROMA_SHORTCUT_MOD_MASK);
+
+    bool registered = false;
+    EVENT_LOCK();
+    bool duplicate = false;
+    for (int i = 0; i < AROMA_SHORTCUT_MAX; i++)
+    {
+        AromaShortcutBinding *binding = &g_shortcuts[i];
+        if (binding->used && binding->key_code == key &&
+            binding->modifiers == mods)
+        {
+            duplicate = true;
+            break;
+        }
+    }
+    if (!duplicate)
+    {
+        for (int i = 0; i < AROMA_SHORTCUT_MAX; i++)
+        {
+            AromaShortcutBinding *binding = &g_shortcuts[i];
+            if (!binding->used)
+            {
+                AromaShortcutId id = g_next_shortcut_id++;
+                if (id == AROMA_SHORTCUT_INVALID)
+                    id = g_next_shortcut_id++;
+                binding->id = id;
+                binding->key_code = key;
+                binding->modifiers = mods;
+                binding->handler = handler;
+                binding->user_data = user_data;
+                binding->used = true;
+                if (out_id)
+                    *out_id = id;
+                registered = true;
+                break;
+            }
+        }
+    }
+    EVENT_UNLOCK();
+    return registered;
+}
+
+bool aroma_shortcut_unregister(AromaShortcutId id)
+{
+    if (id == AROMA_SHORTCUT_INVALID)
+        return false;
+    bool removed = false;
+    bool locked = g_event_system.initialized && !g_event_system.shutting_down;
+    if (locked)
+        EVENT_LOCK();
+    for (int i = 0; i < AROMA_SHORTCUT_MAX; i++)
+    {
+        if (g_shortcuts[i].used && g_shortcuts[i].id == id)
+        {
+            memset(&g_shortcuts[i], 0, sizeof(g_shortcuts[i]));
+            removed = true;
+            break;
+        }
+    }
+    if (locked)
+        EVENT_UNLOCK();
+    return removed;
+}
+
+void aroma_shortcut_clear(void)
+{
+    bool locked = g_event_system.initialized && !g_event_system.shutting_down;
+    if (locked)
+        EVENT_LOCK();
+    memset(g_shortcuts, 0, sizeof(g_shortcuts));
+    g_next_shortcut_id = 1;
+    if (locked)
+        EVENT_UNLOCK();
+}
+
+bool aroma_shortcut_handle_event(AromaEvent *event)
+{
+    if (!event || event->event_type != EVENT_TYPE_KEY_PRESS ||
+        event->consumed || !g_event_system.initialized ||
+        g_event_system.shutting_down)
+        return false;
+
+    uint32_t key = shortcut_event_key(event);
+    uint16_t mods =
+        (uint16_t)(event->data.key.modifiers & AROMA_SHORTCUT_MOD_MASK);
+    AromaShortcutHandler handler = NULL;
+    void *user_data = NULL;
+
+    EVENT_LOCK();
+    for (int i = 0; i < AROMA_SHORTCUT_MAX; i++)
+    {
+        AromaShortcutBinding *binding = &g_shortcuts[i];
+        if (binding->used && binding->key_code == key &&
+            binding->modifiers == mods)
+        {
+            handler = binding->handler;
+            user_data = binding->user_data;
+            break;
+        }
+    }
+    EVENT_UNLOCK();
+
+    if (!handler)
+        return false;
+    bool consumed = handler(event, user_data);
+    if (event->consumed)
+        consumed = true;
+    if (consumed)
+        event->consumed = true;
+    return consumed;
 }
 
 
@@ -574,6 +734,8 @@ void aroma_event_process_queue(void)
             bool consumed = false;
             if (ev->event_type == EVENT_TYPE_KEY_PRESS && g_global_key_handler)
                 consumed = g_global_key_handler(ev, g_global_key_handler_data);
+            if (!consumed && ev->event_type == EVENT_TYPE_KEY_PRESS)
+                consumed = aroma_shortcut_handle_event(ev);
             if (!consumed)
                 aroma_event_dispatch(ev);
             aroma_event_destroy(ev);
@@ -1279,20 +1441,28 @@ AromaEvent *aroma_event_create_custom(uint64_t node_id, uint32_t custom_type,
     return ev;
 }
 
-AromaEvent *aroma_event_create_scroll(uint64_t node_id, int x, int y,
-                                      float scroll_x, float scroll_y)
+AromaEvent *aroma_event_create_scroll_ex(uint64_t node_id, int x, int y,
+                                         float scroll_x, float scroll_y,
+                                         uint16_t modifiers)
 {
     AromaEvent *ev = aroma_event_alloc();
     if (!ev) return NULL;
     ev->event_type     = EVENT_TYPE_MOUSE_SCROLL;
     ev->target_node_id = node_id;
     ev->target_node    = find_node_cached(node_id);
-    ev->data.mouse.x        = x;
-    ev->data.mouse.y        = y;
-    ev->data.mouse.scroll_x = scroll_x;
-    ev->data.mouse.scroll_y = scroll_y;
+    ev->data.mouse.x         = x;
+    ev->data.mouse.y         = y;
+    ev->data.mouse.modifiers = modifiers;
+    ev->data.mouse.scroll_x  = scroll_x;
+    ev->data.mouse.scroll_y  = scroll_y;
     clock_gettime(CLOCK_MONOTONIC, &ev->timestamp);
     return ev;
+}
+
+AromaEvent *aroma_event_create_scroll(uint64_t node_id, int x, int y,
+                                      float scroll_x, float scroll_y)
+{
+    return aroma_event_create_scroll_ex(node_id, x, y, scroll_x, scroll_y, 0);
 }
 
 AromaEvent *aroma_event_create_back(uint64_t target_node_id)

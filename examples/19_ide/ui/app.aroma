@@ -15,8 +15,8 @@ Window {
             y: 0
             width: 1440
             height: 900
-            type: glass
-            color: #1C1C1E
+            type: filled
+            color: #101418
             corner_radius: 0
         }
 
@@ -26,8 +26,8 @@ Window {
             y: 0
             width: 1440
             height: 36
-            type: glass
-            color: #1C1C1E
+            type: filled
+            color: #101418
             corner_radius: 0
         }
 
@@ -37,8 +37,8 @@ Window {
             y: 36
             width: 54
             height: 832
-            type: glass
-            color: #1C1C1E
+            type: filled
+            color: #101418
             corner_radius: 0
         }
 
@@ -48,8 +48,8 @@ Window {
             y: 36
             width: 260
             height: 832
-            type: glass
-            color: #202022
+            type: filled
+            color: #161A1F
             corner_radius: 0
         }
 
@@ -59,8 +59,8 @@ Window {
             y: 36
             width: 912
             height: 36
-            type: glass
-            color: #1C1C1E
+            type: filled
+            color: #101418
             corner_radius: 0
         }
 
@@ -70,8 +70,8 @@ Window {
             y: 72
             width: 912
             height: 28
-            type: glass
-            color: #202022
+            type: filled
+            color: #101418
             corner_radius: 0
         }
 
@@ -81,8 +81,8 @@ Window {
             y: 100
             width: 912
             height: 520
-            type: glass
-            color: #18181A
+            type: filled
+            color: #0B0F12
             corner_radius: 0
         }
 
@@ -92,8 +92,8 @@ Window {
             y: 36
             width: 214
             height: 832
-            type: glass
-            color: #202022
+            type: filled
+            color: #161A1F
             corner_radius: 0
         }
 
@@ -103,8 +103,8 @@ Window {
             y: 620
             width: 1172
             height: 248
-            type: glass
-            color: #202022
+            type: filled
+            color: #161A1F
             corner_radius: 0
         }
 
@@ -114,8 +114,8 @@ Window {
             y: 868
             width: 1440
             height: 32
-            type: glass
-            color: #242426
+            type: filled
+            color: #1A1F24
             corner_radius: 0
         }
 
@@ -125,8 +125,8 @@ Window {
             y: 35
             width: 1440
             height: 1
-            type: glass
-            color: #38383A
+            type: filled
+            color: #3A4248
             corner_radius: 0
         }
 
@@ -136,8 +136,8 @@ Window {
             y: 36
             width: 1
             height: 832
-            type: glass
-            color: #38383A
+            type: filled
+            color: #3A4248
             corner_radius: 0
         }
 
@@ -147,8 +147,8 @@ Window {
             y: 36
             width: 1
             height: 832
-            type: glass
-            color: #38383A
+            type: filled
+            color: #3A4248
             corner_radius: 0
         }
 
@@ -158,8 +158,8 @@ Window {
             y: 619
             width: 1172
             height: 1
-            type: glass
-            color: #38383A
+            type: filled
+            color: #3A4248
             corner_radius: 0
         }
 
@@ -169,8 +169,8 @@ Window {
             y: 867
             width: 1440
             height: 1
-            type: glass
-            color: #38383A
+            type: filled
+            color: #3A4248
             corner_radius: 0
         }
 

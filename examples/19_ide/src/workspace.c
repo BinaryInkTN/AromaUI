@@ -271,8 +271,12 @@ static bool normalize_relative_path(const char *input, char *output, size_t outp
             continue;
         if (length == 2 && component[0] == '.' && component[1] == '.')
             return false;
-        if (used && used + 1 < sizeof(temporary))
+        if (used)
+        {
+            if (used + 1 >= sizeof(temporary))
+                return false;
             temporary[used++] = '/';
+        }
         for (size_t i = 0; i < length; i++)
         {
             if (used + 1 >= sizeof(temporary))
@@ -316,6 +320,12 @@ bool ide_workspace_init(const char *root)
     }
     closedir(check);
 
+    if (strlen(normalized) >= sizeof(ide_workspace_root))
+    {
+        set_error("Project path is too long (max %d characters)",
+                  IDE_PATH_MAX - 1);
+        return false;
+    }
     snprintf(ide_workspace_root, sizeof(ide_workspace_root), "%s", normalized);
     snprintf(ide_workspace_name, sizeof(ide_workspace_name), "%s",
              file_name_of(normalized));
@@ -387,11 +397,28 @@ bool ide_workspace_reload(void)
     if (ide_file_count > 1)
         qsort(ide_files, (size_t)ide_file_count, sizeof(IdeFile), compare_files);
 
+    bool needs_sort = false;
     for (int i = 0; i < preserved_count; i++)
     {
         int index = ide_workspace_file_by_path(preserved[i].path);
         if (index < 0)
         {
+
+            if (preserved[i].text && ide_file_count < IDE_MAX_FILES)
+            {
+                IdeFile *lost = &ide_files[ide_file_count++];
+                memset(lost, 0, sizeof(*lost));
+                snprintf(lost->path, sizeof(lost->path), "%s", preserved[i].path);
+                snprintf(lost->name, sizeof(lost->name), "%s",
+                         file_name_of(preserved[i].path));
+                lost->language =
+                    aroma_code_editor_language_from_path(preserved[i].path);
+                lost->text = preserved[i].text;
+                lost->open = preserved[i].open;
+                lost->dirty = true;
+                preserved[i].text = NULL;
+                needs_sort = true;
+            }
             free(preserved[i].text);
             continue;
         }
@@ -408,6 +435,8 @@ bool ide_workspace_reload(void)
         }
     }
     free(preserved);
+    if (needs_sort && ide_file_count > 1)
+        qsort(ide_files, (size_t)ide_file_count, sizeof(IdeFile), compare_files);
     return true;
 }
 
@@ -427,7 +456,14 @@ const char *ide_workspace_absolute_path(int index, char *out, size_t out_size)
 {
     if (index < 0 || index >= ide_file_count || !out || out_size == 0)
         return NULL;
-    snprintf(out, out_size, "%s/%s", ide_workspace_root, ide_files[index].path);
+    int needed = snprintf(out, out_size, "%s/%s", ide_workspace_root,
+                          ide_files[index].path);
+    if (needed < 0 || (size_t)needed >= out_size)
+    {
+        out[0] = '\0';
+        set_error("The path is too long: %s", ide_files[index].path);
+        return NULL;
+    }
     return out;
 }
 
@@ -442,7 +478,20 @@ bool ide_workspace_save(int index)
     if (!ensure_parent_directories(absolute_path))
         return false;
 
-    FILE *handle = fopen(absolute_path, "wb");
+    char target[PATH_MAX];
+    if (!realpath(absolute_path, target))
+        snprintf(target, sizeof(target), "%s", absolute_path);
+    char temporary[PATH_MAX + 16];
+    if (snprintf(temporary, sizeof(temporary), "%s.ide-tmp", target) >=
+        (int)sizeof(temporary))
+    {
+        set_error("The path is too long: %s", file->path);
+        return false;
+    }
+    struct stat original;
+    bool have_original = stat(target, &original) == 0;
+
+    FILE *handle = fopen(temporary, "wb");
     if (!handle)
     {
         set_error("Cannot save %s: %s", file->path, strerror(errno));
@@ -452,10 +501,21 @@ bool ide_workspace_save(int index)
     size_t length = strlen(text);
     size_t written = fwrite(text, 1, length, handle);
     bool ok = written == length;
+    if (fflush(handle) != 0)
+        ok = false;
     if (fclose(handle) != 0)
         ok = false;
+    if (ok && have_original)
+        (void)chmod(temporary, original.st_mode & 07777);
+    if (ok && rename(temporary, target) != 0)
+    {
+        set_error("Cannot save %s: %s", file->path, strerror(errno));
+        unlink(temporary);
+        return false;
+    }
     if (!ok)
     {
+        unlink(temporary);
         set_error("Failed while writing %s", file->path);
         return false;
     }
@@ -501,22 +561,47 @@ int ide_workspace_create_file(const char *relative_path)
         set_error("The path is too long");
         return -1;
     }
-    if (!ensure_parent_directories(absolute_path))
-        return -1;
 
-    FILE *handle = fopen(absolute_path, "ab");
-    if (!handle)
-    {
-        set_error("Cannot create %s: %s", normalized, strerror(errno));
-        return -1;
-    }
-    fclose(handle);
-
+    char *existing_text = NULL;
     struct stat info;
-    if (stat(absolute_path, &info) != 0 || !S_ISREG(info.st_mode))
+    if (stat(absolute_path, &info) == 0)
     {
-        set_error("Cannot create %s", normalized);
-        return -1;
+        if (!S_ISREG(info.st_mode))
+        {
+            set_error("%s is not a regular file", normalized);
+            return -1;
+        }
+        if (info.st_size > 0)
+        {
+            if (info.st_size > (off_t)IDE_MAX_FILE_BYTES)
+            {
+                set_error("%s is too large to open", normalized);
+                return -1;
+            }
+            existing_text = read_text_file(absolute_path, (size_t)info.st_size);
+            if (!existing_text)
+            {
+                set_error("%s is not a readable text file", normalized);
+                return -1;
+            }
+        }
+    }
+    else
+    {
+        if (!ensure_parent_directories(absolute_path))
+            return -1;
+        FILE *handle = fopen(absolute_path, "ab");
+        if (!handle)
+        {
+            set_error("Cannot create %s: %s", normalized, strerror(errno));
+            return -1;
+        }
+        fclose(handle);
+        if (stat(absolute_path, &info) != 0 || !S_ISREG(info.st_mode))
+        {
+            set_error("Cannot create %s", normalized);
+            return -1;
+        }
     }
 
     IdeFile *file = &ide_files[ide_file_count];
@@ -524,7 +609,7 @@ int ide_workspace_create_file(const char *relative_path)
     snprintf(file->path, sizeof(file->path), "%s", normalized);
     snprintf(file->name, sizeof(file->name), "%s", file_name_of(normalized));
     file->language = aroma_code_editor_language_from_path(normalized);
-    file->text = (char *)calloc(1, 1);
+    file->text = existing_text ? existing_text : (char *)calloc(1, 1);
     if (!file->text)
     {
         set_error("Out of memory while creating %s", normalized);

@@ -7,11 +7,13 @@
 #include <emscripten.h>
 #endif
 
+
 static AromaFont *g_font;
 static AromaFont *g_icon_font;
 static IncenseRegistry *g_registry;
 static char g_plan[16] = "Free";
 static char g_country[32] = "Canada";
+
 
 static void picked_country(int index, const char *option, void *userdata)
 {

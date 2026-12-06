@@ -72,6 +72,53 @@ static void test_create_guards(void)
     __node_system_destroy();
 }
 
+static void test_clip_children_bounds(void)
+{
+    __node_system_init();
+    AromaNode *root = make_root();
+    AromaNode *c = aroma_container_create(root, 10, 20, 200, 100);
+    if (!c)
+    {
+        CHECK(0, "container created for clip test");
+        __destroy_node(root);
+        __node_system_destroy();
+        return;
+    }
+
+    AromaRect bounds = {0};
+    CHECK(!aroma_container_clips_children(c), "children not clipped by default");
+    CHECK(!aroma_container_get_clip_children_bounds(c, &bounds),
+          "no clip bounds by default");
+
+    aroma_container_set_clip_children(c, true);
+    CHECK(aroma_container_clips_children(c), "children clipped after enable");
+
+    aroma_container_set_clip_children_bounds(c, 5, 6, 120, 80);
+    CHECK(aroma_container_get_clip_children_bounds(c, &bounds),
+          "clip bounds reported after set");
+    CHECK(bounds.x == 5 && bounds.y == 6 && bounds.width == 120 &&
+              bounds.height == 80,
+          "clip bounds stored");
+
+    aroma_container_set_clip_children_bounds(c, 0, 0, 0, 40);
+    CHECK(!aroma_container_get_clip_children_bounds(c, &bounds),
+          "zero width clears clip bounds");
+
+    aroma_container_set_clip_children_bounds(c, 1, 2, 30, 40);
+    aroma_container_set_clip_children(c, false);
+    CHECK(!aroma_container_clips_children(c), "children unclipped after disable");
+    CHECK(!aroma_container_get_clip_children_bounds(c, &bounds),
+          "disabling clip clears clip bounds");
+
+    aroma_container_set_clip_children_bounds(NULL, 0, 0, 1, 1);
+    CHECK(!aroma_container_get_clip_children_bounds(NULL, &bounds),
+          "NULL has no clip bounds");
+
+    aroma_container_destroy(c);
+    __destroy_node(root);
+    __node_system_destroy();
+}
+
 static void test_scroll_state(void)
 {
     __node_system_init();
@@ -122,6 +169,7 @@ void run_container_tests(int *passed, int *failed)
     s_failed = 0;
     printf("=== Aroma Container Tests ===\n");
     test_create_guards();
+    test_clip_children_bounds();
     test_scroll_state();
     printf("Aroma Container: %d passed, %d failed\n", s_passed, s_failed);
     *passed = s_passed;

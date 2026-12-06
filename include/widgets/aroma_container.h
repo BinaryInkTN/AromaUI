@@ -31,6 +31,17 @@ void aroma_container_set_debug_bg(AromaNode* container_node, uint32_t color);
 
 void aroma_container_set_scrollable(AromaNode* node, bool scrollable);
 
+/* Clip child drawing to this container's bounds without enabling scrolling.
+   Useful for viewports that position their children manually. */
+void aroma_container_set_clip_children(AromaNode* node, bool clip);
+bool aroma_container_clips_children(AromaNode* node);
+
+/* Override the clip rectangle used by clip_children, in window coordinates.
+   Passing a non-positive width or height clears the override. */
+void aroma_container_set_clip_children_bounds(AromaNode* node, int x, int y,
+                                              int width, int height);
+bool aroma_container_get_clip_children_bounds(AromaNode* node, AromaRect* out);
+
 void aroma_container_set_content_size(AromaNode* node, int content_width, int content_height);
 
 void aroma_container_set_scroll_direction(AromaNode* node, AromaScrollDirection direction);

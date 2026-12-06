@@ -1,6 +1,7 @@
 #ifndef AROMA_NODE_H
 #define AROMA_NODE_H
 #include "aroma_common.h"
+#include "aroma_style.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -117,6 +118,7 @@ struct  AromaNode
     void (*destroy_cb)(struct AromaNode* node);
     AromaNodeHitTestFn hit_test_cb;
     void *hit_test_user_data;
+    const AromaTheme *theme_override;
 
     uint64_t child_count;
     uint64_t child_capacity;
@@ -127,6 +129,10 @@ struct  AromaNode
     bool is_hidden;
     bool propagate_dirty;
 
+    /* Framework chrome reserved at the top of a window root's native surface.
+     * Kept on the node so layout never has to reinterpret an arbitrary root
+     * widget as AromaWindow. */
+    int32_t content_inset_top;
 
     uint8_t _padding[4];
 
@@ -201,6 +207,11 @@ void __print_node_info(AromaNode* node);
 void aroma_node_set_z_index(AromaNode* node, int32_t z_index);
 
 int32_t aroma_node_get_z_index(AromaNode* node);
+
+/* Pin a subtree to a theme regardless of the process-wide UI theme. Pass NULL
+   to return the subtree to the global theme. The theme must outlive the node. */
+void aroma_node_set_theme_override(AromaNode* node, const AromaTheme* theme);
+const AromaTheme* aroma_node_get_theme_override(AromaNode* node);
 
 AromaNode* aroma_node_get_window(AromaNode* node);
 

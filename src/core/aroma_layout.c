@@ -516,7 +516,32 @@ void aroma_node_update_layout(AromaNode* start_node, int parent_x, int parent_y,
     int new_w = parent_width;
     int new_h = parent_height;
 
-    if (!start_node->parent_node)
+    bool is_window_root =
+        (!start_node->parent_node &&
+         start_node->node_type == NODE_TYPE_ROOT &&
+         start_node->node_widget_ptr != NULL);
+    int content_inset =
+        is_window_root ? start_node->content_inset_top : 0;
+    if (content_inset < 0)
+        content_inset = 0;
+
+    if (is_window_root)
+    {
+        /* The window root still covers the whole native surface for hit
+         * testing and clearing, but its children live below framework window
+         * chrome.  Content keeps its declared size; only its origin moves. */
+        widget->x      = parent_x;
+        widget->y      = parent_y;
+        widget->width  = parent_width;
+        widget->height = parent_height;
+        new_x = parent_x;
+        new_y = parent_y + content_inset;
+        new_w = parent_width;
+        new_h = parent_height - content_inset;
+        if (new_h < 1)
+            new_h = 1;
+    }
+    else if (!start_node->parent_node)
     {
         widget->x      = parent_x;
         widget->y      = parent_y;
@@ -528,6 +553,13 @@ void aroma_node_update_layout(AromaNode* start_node, int parent_x, int parent_y,
         new_h = parent_height;
     }
 
+    if (is_window_root)
+    {
+        /* The root is not a normal laid-out widget.  Its declared layout mode
+         * only affects how children are arranged; the root rect itself always
+         * spans the native window. */
+    }
+    else
     switch (start_node->layout.type) {
         case AROMA_LAYOUT_FILL_PARENT:
             widget->x      = parent_x;
@@ -649,7 +681,8 @@ void aroma_node_update_layout(AromaNode* start_node, int parent_x, int parent_y,
         }
 
 
-        if (start_node->layout.mode == AROMA_LAYOUT_MODE_NONE)
+        if (!is_window_root &&
+            start_node->layout.mode == AROMA_LAYOUT_MODE_NONE)
             apply_shrink_to_fit(start_node, new_x, new_w);
 
         for (uint64_t i = 0; i < start_node->child_count; i++) {

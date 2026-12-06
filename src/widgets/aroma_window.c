@@ -29,11 +29,18 @@ static bool window_resize_handler(AromaEvent* event, void* user_data) {
 
  AromaNode* aroma_window_create(const char* title, int x, int y, int width, int height)
  {
-     printf("[WIN] Creating window: title=%s %dx%d\n", title ? title : "(null)", width, height);
+     return aroma_window_create_ex(title, x, y, width, height, false);
+ }
+
+ AromaNode* aroma_window_create_ex(const char* title, int x, int y, int width,
+                                   int height, bool custom_titlebar)
+ {
+     LOG_INFO("Creating window: title=%s %dx%d%s", title ? title : "(null)",
+              width, height, custom_titlebar ? " (custom titlebar)" : "");
      AromaWindow* node = (AromaWindow*)aroma_widget_alloc(sizeof(AromaWindow));
      if (!node)
      {
-         printf("[WIN] widget_alloc failed\n");
+         LOG_ERROR("aroma_window_create_ex: widget_alloc failed");
          return NULL;
      }
 #ifdef __ANDROID__
@@ -46,7 +53,7 @@ static bool window_resize_handler(AromaEvent* event, void* user_data) {
       AromaNode* scene_node = (AromaNode*) __create_node(NODE_TYPE_ROOT, NULL, node);
       if(!scene_node)
       {
-          printf("[WIN] __create_node failed\n");
+          LOG_ERROR("aroma_window_create_ex: __create_node failed");
 #ifdef ESP32
           __slab_pool_free(&global_memory_system.node_pool, node);
 #else
@@ -57,10 +64,23 @@ static bool window_resize_handler(AromaEvent* event, void* user_data) {
 
     AromaPlatformInterface* platform_interface = aroma_backend_abi.get_platform_interface();
     node->window_id = platform_interface->create_window(title, x, y, width, height);
-    printf("[WIN] platform->create_window returned id=%hu\n", node->window_id);
+    LOG_INFO("platform->create_window returned id=%hu", node->window_id);
     node->rect.x = x;
     node->rect.y = y;
+    node->custom_titlebar = custom_titlebar;
+    node->content_inset_top = 0;
+    node->titlebar_node = NULL;
+    scene_node->content_inset_top = 0;
+    if (title)
+    {
+        strncpy(node->title, title, sizeof(node->title) - 1);
+        node->title[sizeof(node->title) - 1] = '\0';
+    }
 
+    /* Native decorations have to go before the first paint when the
+     * framework supplies its own chrome. */
+    if (custom_titlebar && platform_interface->set_window_decorated)
+        platform_interface->set_window_decorated(node->window_id, false);
 
     if (platform_interface->get_window_size) {
         int pw = 0, ph = 0;
@@ -88,7 +108,15 @@ void aroma_window_get_size(AromaNode* window_node, int* width, int* height) {
     }
     AromaWindow* win = (AromaWindow*)window_node->node_widget_ptr;
     AromaPlatformInterface* platform_interface = aroma_backend_abi.get_platform_interface();
-    platform_interface->get_window_size(win->window_id, width, height);
+    int w = 0, h = 0;
+    if (platform_interface && platform_interface->get_window_size)
+        platform_interface->get_window_size(win->window_id, &w, &h);
+    if (w <= 0)
+        w = win->rect.width;
+    if (h <= 0)
+        h = win->rect.height;
+    if (width) *width = w;
+    if (height) *height = h;
 }
 
 void aroma_window_set_fullscreen(AromaNode* window_node, bool enable) {

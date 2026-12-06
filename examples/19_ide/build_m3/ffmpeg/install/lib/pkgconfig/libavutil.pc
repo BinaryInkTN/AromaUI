@@ -1,0 +1,14 @@
+prefix=/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/ffmpeg/install
+exec_prefix=${prefix}
+libdir=/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/ffmpeg/install/lib
+includedir=/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/ffmpeg/install/include
+
+Name: libavutil
+Description: FFmpeg utility library
+Version: 60.8.100
+Requires: 
+Requires.private: 
+Conflicts:
+Libs: -L${libdir}  -lavutil -lm -latomic -pthread -lX11
+Libs.private: 
+Cflags: -I${includedir}

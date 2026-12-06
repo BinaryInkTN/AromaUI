@@ -1,0 +1,1 @@
+/home/yassine/Projects/AromaUI/examples/08_theming/android/app/build/intermediates/cxx/Debug/1wr4z3p5/obj/x86_64

@@ -1,0 +1,102 @@
+install prefix            /home/yassine/Projects/AromaUI/examples/19_ide/build_m3/ffmpeg/install
+source path               /home/yassine/Projects/AromaUI/vendors/ffmpeg
+C compiler                /usr/bin/cc
+C library                 glibc
+ARCH                      x86 (generic)
+big-endian                no
+runtime cpu detection     yes
+standalone assembly       no
+x86 assembler             nasm
+MMX enabled               yes
+MMXEXT enabled            yes
+3DNow! enabled            yes
+3DNow! extended enabled   yes
+SSE enabled               yes
+SSSE3 enabled             yes
+AESNI enabled             yes
+AVX enabled               yes
+AVX2 enabled              yes
+AVX-512 enabled           yes
+AVX-512ICL enabled        yes
+XOP enabled               yes
+FMA3 enabled              yes
+FMA4 enabled              yes
+i686 features enabled     yes
+CMOV is fast              yes
+EBX available             yes
+EBP available             yes
+debug symbols             no
+strip symbols             yes
+optimize for size         no
+optimizations             yes
+static                    yes
+shared                    no
+network support           no
+threading support         pthreads
+safe bitstream reader     yes
+texi2html enabled         no
+perl enabled              yes
+pod2man enabled           yes
+makeinfo enabled          no
+makeinfo supports HTML    no
+xmllint enabled           no
+
+External libraries:
+alsa                    libxcb                  libxcb_shm
+iconv                   libxcb_shape            libxcb_xfixes
+
+External libraries providing hardware acceleration:
+v4l2_m2m
+
+Libraries:
+avcodec                 avutil                  swscale
+avformat                swresample
+
+Programs:
+
+Enabled decoders:
+aac                     mjpeg                   vorbis
+ac3                     mp3                     vp3
+alac                    mpeg1video              vp6
+av1                     mpeg2video              vp6a
+flac                    mpeg4                   vp6f
+flv                     msmpeg4v3               vp8
+gif                     pcm_s16be               vp9
+h263                    pcm_s16le               wmv3
+h264                    theora
+hevc                    vc1
+
+Enabled encoders:
+
+Enabled hwaccels:
+
+Enabled parsers:
+aac                     h264                    opus
+ac3                     hevc                    png
+av1                     mjpeg                   vc1
+flac                    mpeg4video              vorbis
+gif                     mpegaudio               vp9
+h263                    mpegvideo
+
+Enabled demuxers:
+aac                     gif                     mpegts
+asf                     matroska                mpegvideo
+avi                     mov                     ogg
+flac                    mp3                     wav
+flv                     mpegps
+
+Enabled muxers:
+
+Enabled protocols:
+file
+
+Enabled filters:
+
+Enabled bsfs:
+vp9_superframe_split
+
+Enabled indevs:
+
+Enabled outdevs:
+
+License: LGPL version 2.1 or later

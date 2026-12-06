@@ -125,6 +125,7 @@ typedef struct IncenseRegistry IncenseRegistry;
 AromaNode *IncenseFindWidget(const IncenseRegistry *registry, const char *id);
 AromaNode *IncenseFindWidgetQuiet(const IncenseRegistry *registry, const char *id);
 void       IncenseFreeRegistry(IncenseRegistry *registry);
+bool       IncenseRegistryGetTheme(const IncenseRegistry *registry, AromaTheme *out);
 
 AromaWindow *IncenseLoad(const IncenseDocument *doc, AromaFont *font, AromaFont *icon_font);
 AromaWindow *IncenseLoadFile(const char *path, AromaFont *font, AromaFont *icon_font);

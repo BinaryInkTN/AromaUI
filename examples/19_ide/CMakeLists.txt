@@ -30,6 +30,7 @@ add_executable(19_ide
     src/ide_command_palette.c
     src/ide_dialogs.c
     src/ide_rendering.c
+    src/ide_onboarding.c
     src/ide_events.c
     src/ide_home.c
     src/ide_layout.c
@@ -44,6 +45,7 @@ set_source_files_properties(
     src/ide_command_palette.c
     src/ide_dialogs.c
     src/ide_rendering.c
+    src/ide_onboarding.c
     src/ide_events.c
     src/ide_home.c
     src/ide_layout.c

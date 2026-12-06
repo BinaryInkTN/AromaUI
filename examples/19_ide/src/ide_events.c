@@ -15,6 +15,27 @@ static void toggle_window_fullscreen(bool *state)
     aroma_ui_set_window_fullscreen(window, *state);
 }
 
+static void sidebar_set_hidden(bool hidden)
+{
+    if (s_sidebar_detached || s_sidebar_hidden == hidden)
+        return;
+    s_sidebar_hidden = hidden;
+    if (hidden)
+    {
+        s_sidebar_mode = 0;
+        s_sidebar_row_hover = -1;
+        s_resizing_sidebar = false;
+    }
+    ide_layout_recalc();
+    ide_sync_layout_nodes();
+    if (s_editor)
+        aroma_code_editor_set_bounds(s_editor, EDITOR_X, EDITOR_Y, editor_w,
+                                     editor_h);
+    s_designer_preview_dirty = true;
+    draw_all();
+    aroma_ui_request_frame();
+}
+
 static void ide_update_cursor(int x, int y)
 {
     AromaCursorShape shape = AROMA_CURSOR_ARROW;
@@ -40,7 +61,7 @@ static void ide_update_cursor(int x, int y)
         {
             shape = AROMA_CURSOR_RESIZE_HORIZONTAL;
         }
-        else if (!s_sidebar_detached &&
+        else if (!s_sidebar_detached && !s_sidebar_hidden &&
                  (s_resizing_sidebar ||
                   (x >= SIDEBAR_X + s_sidebar_w - hit &&
                    x <= SIDEBAR_X + s_sidebar_w + hit)))
@@ -233,16 +254,6 @@ static bool title_on_click(AromaEvent *event, void *user_data)
     case 2:
         open_android_device_manager();
         break;
-    case 3:
-        aroma_ui_set_window_minimized(aroma_ui_get_window_at(0), true);
-        break;
-    case 4:
-        toggle_window_fullscreen(&s_title_fullscreen);
-        draw_title();
-        break;
-    case 5:
-        aroma_ui_request_exit();
-        break;
     default:
         break;
     }
@@ -289,13 +300,17 @@ static bool rail_on_click(AromaEvent *event, void *user_data)
             settings_window_open();
         return true;
     }
-                                     
     s_sidebar_mode = hit;
     s_sidebar_row_hover = -1;
     s_script_hover = -1;
     s_setting_hover = -1;
-    draw_rail();
-    draw_sidebar();
+    if (s_sidebar_hidden)
+        sidebar_set_hidden(false);
+    else
+    {
+        draw_rail();
+        draw_sidebar();
+    }
     return true;
 }
 
@@ -372,7 +387,7 @@ static bool sidebar_on_move(AromaEvent *event, void *user_data)
                 int item_x = sx + cat_w + 20;
                 int iy = TITLE_H + 80;
                 int item_h = 46;
-                int bottom = s_panel_visible ? panel_y : status_y;
+                int bottom = sidebar_bottom();
                 int visible = (bottom - iy) / item_h;
                 if (visible < 1)
                     visible = 1;
@@ -469,7 +484,7 @@ static bool sidebar_on_scroll(AromaEvent *event, void *user_data)
     {
         int step = delta > 0 ? 1 : -1;
         s_search_scroll += step;
-        int bottom = s_panel_visible ? panel_y : status_y;
+        int bottom = sidebar_bottom();
         int visible = (bottom - 158) / 38;
         int maximum = s_search_hit_count - visible;
         if (maximum < 0)
@@ -486,7 +501,7 @@ static bool sidebar_on_scroll(AromaEvent *event, void *user_data)
         s_setting_scroll += step;
         int iy = TITLE_H + 80;
         int item_h = 46;
-        int bottom = s_panel_visible ? panel_y : status_y;
+        int bottom = sidebar_bottom();
         int visible = (bottom - iy) / item_h;
         if (visible < 1)
             visible = 1;
@@ -494,7 +509,7 @@ static bool sidebar_on_scroll(AromaEvent *event, void *user_data)
         const int *cat_rows = k_setting_cat_rows;
         int total = 0;
         for (int c = 0; c < SETTING_CAT_COUNT; c++)
-            total += 1 + cat_rows[c];                     
+            total += 1 + cat_rows[c];
 
         int max_scroll = total - visible;
         if (max_scroll < 0)
@@ -677,14 +692,34 @@ static void trim_line(char *line)
         memmove(line, start, strlen(start) + 1);
 }
 
-static void android_device_add(const char *serial, const char *details)
+typedef struct AndroidScan
+{
+    int count;
+    char serials[PROJECT_ANDROID_MAX_DEVICES][PROJECT_ANDROID_SERIAL_MAX];
+    char details[PROJECT_ANDROID_MAX_DEVICES][256];
+    AndroidDevInfo info[PROJECT_ANDROID_MAX_DEVICES];
+    char adb_path[PROJECT_PATH_MAX];
+    char configured[PROJECT_ANDROID_SERIAL_MAX];
+    char root[PROJECT_PATH_MAX];
+    char helper[PROJECT_PATH_MAX];
+    bool with_info;
+    bool open_when_done;
+    bool notify;
+    int gen;
+} AndroidScan;
+
+static AndroidScan *s_android_scan_ready;
+static int s_android_scan_gen;
+
+static void android_scan_add(AndroidScan *scan, const char *serial,
+                             const char *details)
 {
     if (!serial || !serial[0])
         return;
     int index = -1;
-    for (int i = 0; i < s_android_device_count; i++)
+    for (int i = 0; i < scan->count; i++)
     {
-        if (strcmp(s_android_devices[i], serial) == 0)
+        if (strcmp(scan->serials[i], serial) == 0)
         {
             index = i;
             break;
@@ -692,102 +727,337 @@ static void android_device_add(const char *serial, const char *details)
     }
     if (index < 0)
     {
-        if (s_android_device_count >= PROJECT_ANDROID_MAX_DEVICES)
+        if (scan->count >= PROJECT_ANDROID_MAX_DEVICES)
             return;
-        index = s_android_device_count++;
-        snprintf(s_android_devices[index], sizeof(s_android_devices[index]),
-                 "%s", serial);
+        index = scan->count++;
+        snprintf(scan->serials[index], sizeof(scan->serials[index]), "%s",
+                 serial);
     }
-    snprintf(s_android_device_details[index],
-             sizeof(s_android_device_details[index]), "%s",
+    snprintf(scan->details[index], sizeof(scan->details[index]), "%s",
              details ? details : "");
 }
 
-static void project_android_refresh_devices(bool notify)
+/* Runs `adb devices` (through the helper when available). Thread-safe: only
+ * touches the scan it is given. */
+static void android_scan_list(AndroidScan *scan)
 {
-    char previous[PROJECT_ANDROID_SERIAL_MAX];
-    snprintf(previous, sizeof(previous), "%s", s_project.android_serial);
-    char configured[PROJECT_ANDROID_SERIAL_MAX] = "";
-    s_android_device_count = 0;
-    s_android_adb_path[0] = '\0';
-
-    const char *helper = ide_helper_path();
     char cmd[PROJECT_CMD_MAX];
-    if (helper)
+    if (scan->helper[0])
         snprintf(cmd, sizeof(cmd),
-                 "python3 \"%s\" adb-devices \"%s\" 2>/dev/null", helper,
-                 s_project.root);
+                 "python3 \"%s\" adb-devices \"%s\" 2>/dev/null", scan->helper,
+                 scan->root);
     else
         snprintf(cmd, sizeof(cmd), "adb devices -l 2>/dev/null");
 
     FILE *fp = popen(cmd, "r");
-    if (fp)
+    if (!fp)
+        return;
+    char line[512];
+    while (fgets(line, sizeof(line), fp))
     {
-        char line[512];
-        while (fgets(line, sizeof(line), fp))
+        trim_line(line);
+        if (!line[0])
+            continue;
+        if (strncmp(line, "ADB:", 4) == 0)
         {
-            trim_line(line);
-            if (!line[0])
-                continue;
-            if (strncmp(line, "ADB:", 4) == 0)
+            snprintf(scan->adb_path, sizeof(scan->adb_path), "%s", line + 4);
+            continue;
+        }
+        if (strncmp(line, "SELECTED:", 9) == 0)
+        {
+            snprintf(scan->configured, sizeof(scan->configured), "%s",
+                     line + 9);
+            continue;
+        }
+        if (strncmp(line, "DEVICE:", 7) == 0)
+        {
+            char *details = strchr(line + 7, '|');
+            if (details)
             {
-                snprintf(s_android_adb_path, sizeof(s_android_adb_path), "%s",
-                         line + 4);
-                continue;
-            }
-            if (strncmp(line, "SELECTED:", 9) == 0)
-            {
-                snprintf(configured, sizeof(configured), "%s", line + 9);
-                continue;
-            }
-            if (strncmp(line, "DEVICE:", 7) == 0)
-            {
-                char *details = strchr(line + 7, '|');
-                if (details)
-                {
-                    *details = '\0';
+                *details = '\0';
+                details++;
+                while (*details == ' ' || *details == '\t')
                     details++;
-                    while (*details == ' ' || *details == '\t')
-                        details++;
-                }
-                android_device_add(line + 7, details);
-                continue;
             }
-            if (strstr(line, "List of devices") || strstr(line, "daemon"))
-                continue;
+            android_scan_add(scan, line + 7, details);
+            continue;
+        }
+        if (strstr(line, "List of devices") || strstr(line, "daemon"))
+            continue;
 
-            /* Parse `adb devices -l` output:
-               serial  device  product:... model:... transport_id:... */
-            char *p = line;
-            while (*p == ' ' || *p == '\t')
-                p++;
-            char *serial_end = p;
-            while (*serial_end && !isspace((unsigned char)*serial_end))
-                serial_end++;
-            char saved = *serial_end;
-            *serial_end = '\0';
-            char *state = serial_end + 1;
-            if (saved)
+        char *p = line;
+        while (*p == ' ' || *p == '\t')
+            p++;
+        char *serial_end = p;
+        while (*serial_end && !isspace((unsigned char)*serial_end))
+            serial_end++;
+        char saved = *serial_end;
+        *serial_end = '\0';
+        char *state = serial_end + 1;
+        if (saved)
+        {
+            while (*state == ' ' || *state == '\t')
+                state++;
+            char *state_end = state;
+            while (*state_end && !isspace((unsigned char)*state_end))
+                state_end++;
+            char state_saved = *state_end;
+            *state_end = '\0';
+            if (strcmp(state, "device") == 0)
             {
-                while (*state == ' ' || *state == '\t')
-                    state++;
-                char *state_end = state;
-                while (*state_end && !isspace((unsigned char)*state_end))
-                    state_end++;
-                char state_saved = *state_end;
-                *state_end = '\0';
-                if (strcmp(state, "device") == 0)
-                {
-                    char *details = state_end + 1;
-                    while (*details == ' ' || *details == '\t')
-                        details++;
-                    android_device_add(p, details);
-                }
-                *state_end = state_saved;
+                char *details = state_end + 1;
+                while (*details == ' ' || *details == '\t')
+                    details++;
+                android_scan_add(scan, p, details);
+            }
+            *state_end = state_saved;
+        }
+    }
+    pclose(fp);
+}
+
+static bool android_dev_serial_safe(const char *s)
+{
+    if (!s || !*s)
+        return false;
+    for (; *s; s++)
+    {
+        if (!(isalnum((unsigned char)*s) || *s == ':' || *s == '.' ||
+              *s == '_' || *s == '-'))
+            return false;
+    }
+    return true;
+}
+
+static const char *android_dev_first_digit(const char *s)
+{
+    while (*s && !isdigit((unsigned char)*s))
+        s++;
+    return s;
+}
+
+static bool android_dev_query_props(const char *adb, const char *serial,
+                                    AndroidDevInfo *info)
+{
+    info->battery = -1;
+    if (!android_dev_serial_safe(serial))
+        return false;
+    char cmd[1024];
+    snprintf(cmd, sizeof(cmd),
+             "timeout 5 \"%s\" -s \"%s\" shell '"
+             "echo mf=$(getprop ro.product.manufacturer);"
+             "echo model=$(getprop ro.product.model);"
+             "echo android=$(getprop ro.build.version.release);"
+             "echo sdk=$(getprop ro.build.version.sdk);"
+             "echo abi=$(getprop ro.product.cpu.abi);"
+             "echo patch=$(getprop ro.build.version.security_patch);"
+             "echo size=$(wm size | tail -n 1);"
+             "echo density=$(wm density | tail -n 1);"
+             "echo battery=$(dumpsys battery | grep -m1 level)"
+             "' 2>/dev/null",
+             adb, serial);
+    FILE *fp = popen(cmd, "r");
+    if (!fp)
+        return false;
+    char line[256];
+    while (fgets(line, sizeof(line), fp))
+    {
+        trim_line(line);
+        char *eq = strchr(line, '=');
+        if (!eq)
+            continue;
+        *eq = '\0';
+        const char *key = line;
+        const char *val = eq + 1;
+        if (strcmp(key, "mf") == 0)
+            snprintf(info->manufacturer, sizeof(info->manufacturer), "%s", val);
+        else if (strcmp(key, "model") == 0)
+            snprintf(info->model, sizeof(info->model), "%s", val);
+        else if (strcmp(key, "android") == 0)
+            snprintf(info->android, sizeof(info->android), "%s", val);
+        else if (strcmp(key, "sdk") == 0)
+            snprintf(info->sdk, sizeof(info->sdk), "%s", val);
+        else if (strcmp(key, "abi") == 0)
+            snprintf(info->abi, sizeof(info->abi), "%s", val);
+        else if (strcmp(key, "patch") == 0)
+            snprintf(info->patch, sizeof(info->patch), "%s", val);
+        else if (strcmp(key, "size") == 0)
+        {
+            int w = 0, h = 0;
+            if (sscanf(android_dev_first_digit(val), "%dx%d", &w, &h) == 2)
+            {
+                info->width = w;
+                info->height = h;
             }
         }
-        pclose(fp);
+        else if (strcmp(key, "density") == 0)
+            info->density = atoi(android_dev_first_digit(val));
+        else if (strcmp(key, "battery") == 0 && *android_dev_first_digit(val))
+            info->battery = atoi(android_dev_first_digit(val));
     }
+    pclose(fp);
+    return info->model[0] || info->sdk[0];
+}
+
+/* Reads the pixel size from a PNG header, so the preview follows whatever
+ * aspect ratio / orientation the screenshot really has. */
+static bool android_png_size(const char *path, int *w, int *h)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return false;
+    unsigned char b[24];
+    size_t got = fread(b, 1, sizeof(b), f);
+    fclose(f);
+    static const unsigned char sig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A,
+                                         0x1A, 0x0A};
+    if (got < sizeof(b) || memcmp(b, sig, 8) != 0)
+        return false;
+    unsigned pw = ((unsigned)b[16] << 24) | ((unsigned)b[17] << 16) |
+                  ((unsigned)b[18] << 8) | (unsigned)b[19];
+    unsigned ph = ((unsigned)b[20] << 24) | ((unsigned)b[21] << 16) |
+                  ((unsigned)b[22] << 8) | (unsigned)b[23];
+    if (pw == 0 || ph == 0 || pw > 32768 || ph > 32768)
+        return false;
+    *w = (int)pw;
+    *h = (int)ph;
+    return true;
+}
+
+static bool android_dev_screenshot(const char *adb, const char *serial,
+                                   AndroidDevInfo *info)
+{
+    if (!android_dev_serial_safe(serial))
+        return false;
+    static unsigned counter;
+    char tag[PROJECT_ANDROID_SERIAL_MAX];
+    snprintf(tag, sizeof(tag), "%s", serial);
+    for (char *p = tag; *p; p++)
+        if (!isalnum((unsigned char)*p))
+            *p = '_';
+    char path[PROJECT_PATH_MAX];
+    snprintf(path, sizeof(path), "/tmp/ide_devshot_%s_%u.png", tag,
+             __atomic_add_fetch(&counter, 1, __ATOMIC_RELAXED));
+    char cmd[1024];
+    snprintf(cmd, sizeof(cmd),
+             "timeout 8 \"%s\" -s \"%s\" exec-out screencap -p > \"%s\" "
+             "2>/dev/null",
+             adb, serial, path);
+    int rc = system(cmd);
+    struct stat st;
+    int pw = 0, ph = 0;
+    if (rc != 0 || stat(path, &st) != 0 || st.st_size < 256 ||
+        !android_png_size(path, &pw, &ph))
+    {
+        remove(path);
+        return false;
+    }
+    if (info->shot_path[0])
+        remove(info->shot_path);
+    snprintf(info->shot_path, sizeof(info->shot_path), "%s", path);
+    info->has_shot = true;
+    info->shot_w = pw;
+    info->shot_h = ph;
+    return true;
+}
+
+/* Blocking worker: lists devices and (optionally) reads details and a
+ * screenshot for each one. Safe to run off the UI thread. */
+static void android_scan_run(AndroidScan *scan)
+{
+    android_scan_list(scan);
+    if (!scan->with_info)
+        return;
+    const char *adb = scan->adb_path[0] ? scan->adb_path : "adb";
+    for (int i = 0; i < scan->count; i++)
+    {
+        AndroidDevInfo *info = &scan->info[i];
+        info->loaded = true;
+        info->ok = android_dev_query_props(adb, scan->serials[i], info);
+        if (info->ok)
+            android_dev_screenshot(adb, scan->serials[i], info);
+    }
+}
+
+static void android_scan_discard_shots(AndroidScan *scan)
+{
+    for (int i = 0; i < PROJECT_ANDROID_MAX_DEVICES; i++)
+        if (scan->info[i].shot_path[0])
+            remove(scan->info[i].shot_path);
+}
+
+static void android_dev_cleanup(void)
+{
+    pthread_mutex_lock(&s_ui_lock);
+    s_android_scan_gen++;
+    AndroidScan *ready = s_android_scan_ready;
+    s_android_scan_ready = NULL;
+    pthread_mutex_unlock(&s_ui_lock);
+    if (ready)
+    {
+        android_scan_discard_shots(ready);
+        free(ready);
+    }
+    s_android_scan_running = false;
+    s_android_scan_open_pending = false;
+    for (int i = 0; i < PROJECT_ANDROID_MAX_DEVICES; i++)
+        if (s_android_info[i].shot_path[0])
+            remove(s_android_info[i].shot_path);
+    memset(s_android_info, 0, sizeof(s_android_info));
+}
+
+/* UI thread: install a finished scan into the global device state. */
+static void android_scan_apply(AndroidScan *scan, bool notify)
+{
+    char previous[PROJECT_ANDROID_SERIAL_MAX];
+    snprintf(previous, sizeof(previous), "%s", s_project.android_serial);
+
+    AndroidDevInfo *old = (AndroidDevInfo *)malloc(sizeof(s_android_info));
+    char(*old_serials)[PROJECT_ANDROID_SERIAL_MAX] =
+        (char(*)[PROJECT_ANDROID_SERIAL_MAX])malloc(
+            sizeof(s_android_devices));
+    int old_count = s_android_device_count;
+    if (old && old_serials)
+    {
+        memcpy(old, s_android_info, sizeof(s_android_info));
+        memcpy(old_serials, s_android_devices, sizeof(s_android_devices));
+    }
+    else
+        old_count = 0;
+    memset(s_android_info, 0, sizeof(s_android_info));
+
+    snprintf(s_android_adb_path, sizeof(s_android_adb_path), "%s",
+             scan->adb_path);
+    s_android_device_count = scan->count;
+    for (int i = 0; i < scan->count; i++)
+    {
+        snprintf(s_android_devices[i], sizeof(s_android_devices[i]), "%s",
+                 scan->serials[i]);
+        snprintf(s_android_device_details[i],
+                 sizeof(s_android_device_details[i]), "%s", scan->details[i]);
+        if (scan->info[i].loaded)
+        {
+            s_android_info[i] = scan->info[i];
+            continue;
+        }
+        for (int j = 0; j < old_count; j++)
+        {
+            if (old[j].loaded && strcmp(old_serials[j], scan->serials[i]) == 0)
+            {
+                s_android_info[i] = old[j];
+                old[j].shot_path[0] = '\0'; /* ownership moved */
+                break;
+            }
+        }
+    }
+    if (old)
+    {
+        for (int j = 0; j < old_count; j++)
+            if (old[j].shot_path[0])
+                remove(old[j].shot_path);
+        free(old);
+    }
+    free(old_serials);
 
     s_android_device_selected = -1;
     for (int i = 0; i < s_android_device_count; i++)
@@ -798,11 +1068,11 @@ static void project_android_refresh_devices(bool notify)
             break;
         }
     }
-    if (s_android_device_selected < 0 && configured[0])
+    if (s_android_device_selected < 0 && scan->configured[0])
     {
         for (int i = 0; i < s_android_device_count; i++)
         {
-            if (strcmp(s_android_devices[i], configured) == 0)
+            if (strcmp(s_android_devices[i], scan->configured) == 0)
             {
                 s_android_device_selected = i;
                 break;
@@ -826,19 +1096,129 @@ static void project_android_refresh_devices(bool notify)
         s_android_device_scroll = 0;
     s_android_device_hover = -1;
 
-    if (notify)
-    {
-        if (s_android_device_count > 0)
-            toast("Android: %d device%s (%s)", s_android_device_count,
-                  s_android_device_count == 1 ? "" : "s",
-                  s_project.android_serial);
-        else
-            toast("No Android devices found");
-    }
+    (void)notify;
     s_project_ui_dirty = true;
     draw_status();
     if (s_panel_visible && s_panel_tab == 1)
         draw_panel();
+}
+
+static void android_scan_prepare(AndroidScan *scan, bool with_info)
+{
+    const char *helper = ide_helper_path();
+    snprintf(scan->helper, sizeof(scan->helper), "%s", helper ? helper : "");
+    snprintf(scan->root, sizeof(scan->root), "%s", s_project.root);
+    scan->with_info = with_info;
+    scan->gen = s_android_scan_gen;
+}
+
+/* Fast, synchronous refresh of the device list only (no details). Cached
+ * details/screenshots of devices that are still connected are kept. */
+static void project_android_refresh_devices(bool notify)
+{
+    AndroidScan *scan = (AndroidScan *)calloc(1, sizeof(*scan));
+    if (!scan)
+        return;
+    android_scan_prepare(scan, false);
+    android_scan_run(scan);
+    android_scan_apply(scan, notify);
+    free(scan);
+}
+
+static void *android_scan_thread(void *arg)
+{
+    AndroidScan *scan = (AndroidScan *)arg;
+    android_scan_run(scan);
+    bool keep = false;
+    pthread_mutex_lock(&s_ui_lock);
+    if (scan->gen == s_android_scan_gen && !s_android_scan_ready)
+    {
+        s_android_scan_ready = scan;
+        keep = true;
+    }
+    pthread_mutex_unlock(&s_ui_lock);
+    if (!keep)
+    {
+        android_scan_discard_shots(scan);
+        free(scan);
+    }
+    return NULL;
+}
+
+static void android_scan_open_dialog(void)
+{
+    if (s_dialog_open && s_dialog_mode == IDE_DIALOG_ANDROID_DEVICES)
+        draw_dialog();
+    else
+        open_dialog(IDE_DIALOG_ANDROID_DEVICES, "");
+}
+
+/* Starts an asynchronous scan (device list + details + screenshots). When
+ * open_when_done is set, the device manager is opened once it finishes. */
+static void android_scan_start(bool open_when_done, bool notify)
+{
+    if (s_android_scan_running)
+    {
+        if (open_when_done)
+            s_android_scan_open_pending = true;
+        return;
+    }
+    AndroidScan *scan = (AndroidScan *)calloc(1, sizeof(*scan));
+    if (!scan)
+        return;
+    android_scan_prepare(scan, true);
+    scan->open_when_done = open_when_done;
+    scan->notify = notify;
+
+    s_android_scan_running = true;
+    pthread_t thread;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    int rc = pthread_create(&thread, &attr, android_scan_thread, scan);
+    pthread_attr_destroy(&attr);
+    if (rc != 0)
+    {
+        s_android_scan_running = false;
+        android_scan_run(scan);
+        android_scan_apply(scan, notify);
+        free(scan);
+        if (open_when_done)
+            android_scan_open_dialog();
+        return;
+    }
+    if (!open_when_done && s_dialog_open &&
+        s_dialog_mode == IDE_DIALOG_ANDROID_DEVICES)
+        draw_dialog();
+}
+
+/* Called every tick from the UI thread. */
+static void android_scan_poll(void)
+{
+    /* Redraw if the window was resized while the manager is open. */
+    static int last_w, last_h;
+    if (s_dialog_open && s_dialog_mode == IDE_DIALOG_ANDROID_DEVICES &&
+        (s_dialog_w != last_w || s_dialog_h != last_h))
+    {
+        last_w = s_dialog_w;
+        last_h = s_dialog_h;
+        draw_dialog();
+    }
+    if (!s_android_scan_running)
+        return;
+    pthread_mutex_lock(&s_ui_lock);
+    AndroidScan *scan = s_android_scan_ready;
+    s_android_scan_ready = NULL;
+    pthread_mutex_unlock(&s_ui_lock);
+    if (!scan)
+        return;
+    s_android_scan_running = false;
+    bool open = scan->open_when_done || s_android_scan_open_pending;
+    s_android_scan_open_pending = false;
+    android_scan_apply(scan, scan->notify);
+    free(scan);
+    if (open || (s_dialog_open && s_dialog_mode == IDE_DIALOG_ANDROID_DEVICES))
+        android_scan_open_dialog();
 }
 
 static void project_android_select_device(int index)
@@ -857,7 +1237,6 @@ static void project_android_select_device(int index)
                  helper, s_project.root, s_project.android_serial);
         (void)system(cmd);
     }
-    toast("Android device: %s", s_project.android_serial);
     s_project_ui_dirty = true;
     draw_status();
     if (s_panel_visible && s_panel_tab == 1)
@@ -868,8 +1247,7 @@ static void open_android_device_manager(void)
 {
     s_android_device_scroll = 0;
     s_android_device_hover = -1;
-    project_android_refresh_devices(false);
-    open_dialog(IDE_DIALOG_ANDROID_DEVICES, "");
+    android_scan_start(true, false);
 }
 
 static void project_android_next_device(void)
@@ -896,14 +1274,9 @@ static void project_set_target(int target)
     if (target == 1)
     {
         project_android_refresh_devices(false);
-        if (s_android_device_selected >= 0)
-            toast("Target: Android (%s)", s_project.android_serial);
-        else
-            toast("Target: Android (no device connected)");
     }
     else
     {
-        toast("Target: Linux");
     }
     log_add("workspace/executeCommand", "Target: %s",
             target == 1 ? "Android" : "Linux");
@@ -1013,8 +1386,6 @@ static void project_clean_command(char *out, size_t out_size)
     snprintf(out, out_size, "rm -rf build");
 }
 
-/* Append to a fixed-size output buffer; when full, drop the oldest text so
- * the newest output (errors, final status) is always kept.  Thread-safe. */
 static void project_buf_append(char *buf, size_t size, bool *has_flag,
                                const char *text)
 {
@@ -1058,9 +1429,6 @@ static void project_append_clean_output(const char *text)
                        &s_project.has_clean_output, text);
 }
 
-/* Worker threads must never touch UI code (toast animations, canvases, the
- * log array).  They post messages here; ide_tick() drains them on the UI
- * thread. */
 static void post_toast(const char *fmt, ...)
 {
     char buf[256];
@@ -1221,15 +1589,19 @@ static bool project_create_extended(const char *name, const char *path,
     wizard_cmake_identifier(name, cmake_name, sizeof(cmake_name));
     wizard_default_markup(template_id, name, markup, sizeof(markup));
     wizard_default_main(main_source, sizeof(main_source));
+    int template_width = 900;
+    int template_height = 620;
+    wizard_template_size(template_id, &template_width, &template_height);
 
     if (!wizard_write_file(root, "ui/app.aroma", markup) ||
         !wizard_write_file(root, "src/main.c", main_source))
         return false;
 
     snprintf(json, sizeof(json),
-             "{\n  \"title\": \"%s\",\n  \"width\": 900,\n"
-             "  \"height\": 620,\n  \"template\": \"%s\"\n}\n",
-             name, k_wizard_template_titles[template_id]);
+             "{\n  \"title\": \"%s\",\n  \"width\": %d,\n"
+             "  \"height\": %d,\n  \"template\": \"%s\"\n}\n",
+             name, template_width, template_height,
+             k_wizard_template_titles[template_id]);
     if (!wizard_write_file(root, "aroma.json", json))
         return false;
 
@@ -1284,7 +1656,7 @@ static bool project_create_extended(const char *name, const char *path,
                  "# %s\n\n"
                  "Created with AromaUI Studio using the **%s** template.\n\n"
                  "## Layout\n\n"
-                 "- `ui/app.aroma` - declarative UI, editable in the drag-and-drop designer\n"
+                 "- `ui/app.aroma` - declarative UI and its `Theme` block, editable in the drag-and-drop designer\n"
                  "- `src/main.c` - application bootstrap and callbacks\n"
                  "- `aroma.json` - project metadata\n"
                  "%s\n"
@@ -1633,7 +2005,6 @@ static bool project_create(const char *name, const char *path)
 
     if (!project_open(project_root))
         return false;
-    toast("Created and opened %s", name);
     return true;
 }
 
@@ -1656,8 +2027,6 @@ static bool project_open(const char *path)
         log_add("workspace/applyEdit", "Saved %d modified files before switching project",
                 saved);
 
-                                                                              
-                                                   
     designer_reset_cache();
 
     if (!ide_workspace_init(path))
@@ -1670,10 +2039,8 @@ static bool project_open(const char *path)
     reset_workspace_ui();
     open_initial_files();
     draw_all();
-    toast("Opened project %s", ide_workspace_project_name());
     log_add("workspace/openProject", "Opened project at %s", path);
 
-                                                                        
     snprintf(s_home_recent_project_path, sizeof(s_home_recent_project_path),
              "%s", path);
     const char *proj_name = ide_workspace_project_name();
@@ -1747,8 +2114,6 @@ static void project_build(void)
     char build_cmd[PROJECT_CMD_MAX];
     project_build_command(build_cmd, sizeof(build_cmd));
     log_add("workspace/executeCommand", "$ %s", build_cmd);
-    toast("Building %s%s...", s_project.name,
-          s_project.target == 1 ? " for Android" : "");
     s_panel_tab = 1;
     if (!s_panel_visible)
         set_panel_visible(true);
@@ -1790,7 +2155,6 @@ static void *clean_thread_fn(void *arg)
     if (rc == 0)
     {
         project_append_clean_output("Build directory removed\n");
-        post_toast("Clean completed");
         post_log("Clean completed");
     }
     else
@@ -1819,8 +2183,6 @@ static void project_clean(void)
     char clean_cmd[PROJECT_CMD_MAX];
     project_clean_command(clean_cmd, sizeof(clean_cmd));
     log_add("workspace/executeCommand", "$ %s", clean_cmd);
-    toast("Cleaning %s%s...", s_project.name,
-          s_project.target == 1 ? " for Android" : "");
     s_panel_tab = 1;
     if (!s_panel_visible)
         set_panel_visible(true);
@@ -1862,7 +2224,6 @@ static void *run_thread_fn(void *arg)
     if (rc == 0)
     {
         project_append_run_output("Program exited normally\n");
-        post_toast("Program finished");
         post_log("Program exited normally");
     }
     else
@@ -1871,7 +2232,6 @@ static void *run_thread_fn(void *arg)
         snprintf(rc_msg, sizeof(rc_msg), "Program exited (code %d)\n",
                  WEXITSTATUS(rc));
         project_append_run_output(rc_msg);
-        post_toast("Program exited");
         post_log("Program exited (code %d)",
                 WEXITSTATUS(rc));
     }
@@ -1910,8 +2270,6 @@ static void project_run(void)
     char run_cmd[PROJECT_CMD_MAX];
     project_run_command(run_cmd, sizeof(run_cmd));
     log_add("workspace/executeCommand", "$ %s", run_cmd);
-    toast("Running %s%s...", s_project.name,
-          s_project.target == 1 ? " on Android" : "");
     s_panel_tab = 1;
     if (!s_panel_visible)
         set_panel_visible(true);
@@ -1935,27 +2293,16 @@ static void project_draw_output_panel(void)
 
     AromaFont *ui10 = font_ui(10);
     AromaFont *mono11 = font_mono(11);
-    AromaFont *ui11 = font_ui(11);
 
     int px = s_panel_draw_px;
     int y = s_panel_draw_py + 10;
     y += 24;
 
-    text(canvas, "BUILD & RUN OUTPUT", px + 8, y, C_TEXT_SOFT, ui11);
-    y += 24;
+    y += 4;
 
     int line_right = s_panel_draw_right_x - px - 28;
     line(canvas, px + 8, y, px + 308, y, C_BORDER, 1);
     y += 16;
-
-    //text(canvas, "Project: ", px + 8, y, C_TEXT_DIM, ui10);
-    //text(canvas, s_project.name, px + 68, y, C_TEXT, ui10);
-    //y += 18;
-
-    //text(canvas, "Root:   ", px + 8, y, C_TEXT_DIM, ui10);
-    //text_fit(canvas, s_project.root, px + 58, y,
-      //       s_panel_draw_right_x - px - 58, C_TEXT, ui10);
-    //y += 18;
 
     text(canvas, "Target: ", px + 8, y, C_TEXT_DIM, ui10);
     text(canvas, s_project.target == 1 ? "Android" : "Linux", px + 68, y,
@@ -1973,22 +2320,6 @@ static void project_draw_output_panel(void)
     }
     y += 20;
 
-    // //if (s_project.is_building)
-    // //{
-    //     fill(canvas, px + 8, y, 8, 8, 4, C_PRIMARY);
-    //     text(canvas, "Building...", px + 22, y + 2, C_PRIMARY, ui10);
-    // }
-    // else if (s_project.is_cleaning)
-    // {
-    //     fill(canvas, px + 8, y, 8, 8, 4, C_PRIMARY);
-    //     text(canvas, "Cleaning...", px + 22, y + 2, C_PRIMARY, ui10);
-    // }
-    // else if (s_project.is_running)
-    // {
-    //     fill(canvas, px + 8, y, 8, 8, 4, C_GREEN);
-    //     text(canvas, "Running...", px + 22, y + 2, C_GREEN, ui10);
-    // }
-
     const char *src_output = s_project.build_output;
     bool has_output = s_project.has_build_output;
     const char *empty_hint = "No build output yet. Press F7 or choose Build.";
@@ -2005,7 +2336,6 @@ static void project_draw_output_panel(void)
         empty_hint = "No clean output yet. Choose Clean Build.";
     }
 
-    /* Snapshot the buffer so a worker thread can't change it mid-draw. */
     static char output_copy[sizeof(s_project.build_output)];
     pthread_mutex_lock(&s_ui_lock);
     snprintf(output_copy, sizeof(output_copy), "%s", src_output);
@@ -2094,8 +2424,6 @@ static void destroy_prop_widgets(void)
     {
         if (s_prop_row_widgets[i])
         {
-                                                                    
-                                                                                 
             __destroy_node(s_prop_row_widgets[i]);
             s_prop_row_widgets[i] = NULL;
         }
@@ -2106,475 +2434,11 @@ static void destroy_prop_widgets(void)
     }
 }
 
-static void redraw_properties_widgets(void)
-{
-    if (s_dialog_open && s_dialog_mode == IDE_DIALOG_PROPERTIES)
-        draw_dialog();
-    else
-        draw_panel();
-}
-
-static void prop_row_on_click(void *user_data)
-{
-    intptr_t ptr = (intptr_t)user_data;
-    if (ptr <= -100)
-    {
-        int cat_idx = -100 - (int)ptr;
-        if (cat_idx >= 0 && cat_idx < s_prop_cat_count)
-        {
-            s_prop_cats[cat_idx].expanded = !s_prop_cats[cat_idx].expanded;
-            redraw_properties_widgets();
-        }
-        return;
-    }
-    if (ptr < 0)
-    {
-        int opt = -1 - (int)ptr;
-        if (!s_designer_visible || s_prop_dropdown_index < 0 ||
-            s_prop_dropdown_index >= s_design_doc.node_count ||
-            s_prop_dropdown_row < 0 || s_prop_dropdown_row >= PROP_SCHEMA_COUNT)
-            return;
-        const PropSchemaEntry *schema = &k_prop_schema_all[s_prop_dropdown_row];
-        const char *prop_key = schema->key;
-        int opt_count = 0;
-        const char *const *opts = prop_dropdown_options(
-            s_design_doc.nodes[s_prop_dropdown_index].tag, prop_key,
-            &opt_count);
-        if (opts && opt_count > 0 && opt >= 0 && opt < opt_count)
-        {
-            ide_design_set_attr(&s_design_doc, s_prop_dropdown_index,
-                                prop_key, opts[opt], true);
-            designer_after_mutation();
-        }
-        s_prop_dropdown_open = false;
-        s_prop_edit_active = false;
-        ide_layout_recalc();
-        ide_update_panel_rects();
-        redraw_properties_widgets();
-        return;
-    }
-
-    int row = (int)ptr;
-    if (!s_designer_visible || s_design_doc.selected < 0 ||
-        s_design_doc.selected >= s_design_doc.node_count)
-        return;
-    const IdeDesignNode *node = &s_design_doc.nodes[s_design_doc.selected];
-    if (row < 0 || row >= PROP_SCHEMA_COUNT)
-        return;
-    const PropSchemaEntry *schema = &k_prop_schema_all[row];
-    const char *prop_key = schema->key;
-    int opt_count = 0;
-    const char *const *opts = prop_dropdown_options(node->tag, prop_key,
-                                                    &opt_count);
-    if (opts && opt_count > 0)
-    {
-        s_prop_dropdown_index = s_design_doc.selected;
-        s_prop_dropdown_row = row;
-        s_prop_dropdown_open = true;
-        s_prop_edit_active = false;
-        s_prop_edit_row = 0;
-        const char *cur_val = ide_design_attr(
-            &s_design_doc, s_design_doc.selected, prop_key);
-        for (int o = 0; o < opt_count; o++)
-        {
-            if (cur_val && strcmp(cur_val, opts[o]) == 0)
-            {
-                s_prop_edit_row = o;
-                break;
-            }
-        }
-        ide_layout_recalc();
-        ide_update_panel_rects();
-        redraw_properties_widgets();
-        return;
-    }
-    s_prop_edit_index = s_design_doc.selected;
-    s_prop_edit_row = row;
-    s_prop_edit_active = true;
-    const char *cur_val = ide_design_attr(&s_design_doc, s_design_doc.selected,
-                                          prop_key);
-    const char *cur = cur_val ? cur_val : "";
-    snprintf(s_prop_edit_buf, sizeof(s_prop_edit_buf), "%s", cur);
-    redraw_properties_widgets();
-}
-static void draw_properties_content(AromaNode *canvas, int offset_x,
-                                    int offset_y, int canvas_w,
-                                    int canvas_h)
-{
-    if (!s_designer_visible || s_design_doc.selected <= 0 ||
-        s_design_doc.selected >= s_design_doc.node_count)
-    {
-        if (s_prop_last_selected >= 0)
-        {
-            destroy_prop_widgets();
-            s_prop_last_selected = -1;
-            s_prop_edit_active = false;
-            s_prop_dropdown_open = false;
-            s_prop_cat_count = 0;
-        }
-        text(canvas, "No widget selected", offset_x + PANEL_X_MARGIN,
-             offset_y + 60, C_TEXT_DIM, font_ui(11));
-        text(canvas, "Select a widget on the canvas to edit its properties",
-             offset_x + PANEL_X_MARGIN, offset_y + 78, C_TEXT_FAINT,
-             font_ui(10));
-        return;
-    }
-
-    int index = s_design_doc.selected;
-    const IdeDesignNode *node = &s_design_doc.nodes[index];
-    AromaFont *ui11 = font_ui(11);
-    AromaFont *ui10 = font_ui(10);
-    int row_h = 26;
-    int cat_h = 22;
-                                                     
-    if (s_prop_last_selected != index)
-    {
-        destroy_prop_widgets();
-        s_prop_last_selected = index;
-        s_prop_edit_active = false;
-        s_prop_dropdown_open = false;
-        s_prop_cat_count = 0;
-        for (int c = 0; c < 16; c++)
-            s_prop_cats[c].expanded = true;
-    }
-
-                   
-    text(canvas, "PROPERTIES", offset_x + PANEL_X_MARGIN, offset_y + 16,
-         C_TEXT, ui11);
-    text(canvas, node->tag, offset_x + PANEL_X_MARGIN + 90, offset_y + 16,
-         C_TEXT_SOFT, ui10);
-
-                    
-    text(canvas, "\ue8b2  Search properties", offset_x + PANEL_X_MARGIN,
-         offset_y + 42, C_TEXT_DIM, ui10);
-
-                                                
-    const WidgetPropMap *wmap = widget_prop_find(node->tag);
-
-                                                              
-    int cat_count = 0;
-    int cat_start_idx[16];
-    int cat_prop_count[16];
-    const char *cat_names[16];
-
-    for (int i = 0; i < 16; i++)
-    {
-        cat_start_idx[i] = -1;
-        cat_prop_count[i] = 0;
-        cat_names[i] = NULL;
-    }
-
-                                        
-    for (int pi = 0; pi < wmap->count; pi++)
-    {
-        const char *key = wmap->keys[pi];
-        int schema_idx = prop_schema_find_index(key);
-        if (schema_idx < 0)
-            continue;
-        const char *cat_name = k_prop_schema_all[schema_idx].category;
-        int ci = -1;
-        for (int c = 0; c < cat_count; c++)
-        {
-            if (strcmp(cat_names[c], cat_name) == 0)
-            {
-                ci = c;
-                break;
-            }
-        }
-        if (ci < 0)
-        {
-            ci = cat_count;
-            cat_names[ci] = cat_name;
-            cat_start_idx[ci] = 0;
-            cat_prop_count[ci] = 0;
-            cat_count++;
-        }
-        cat_prop_count[ci]++;
-    }
-
-    s_prop_cat_count = cat_count;
-    for (int c = 0; c < cat_count; c++)
-    {
-        s_prop_cats[c].name = cat_names[c];
-        s_prop_cats[c].start_row = cat_start_idx[c];
-        s_prop_cats[c].row_count = cat_prop_count[c];
-        s_prop_cats[c].expanded = true;
-    }
-
-                                                    
-    int cy = offset_y + 70;
-    int row_x = offset_x + PANEL_X_MARGIN;
-    int row_w = canvas_w - PANEL_X_MARGIN * 2;
-    if (s_prop_last_panel_y != offset_y || s_prop_last_selected != index)
-    {
-        s_prop_last_panel_y = offset_y;
-        int widget_counter = 0;
-
-                                              
-        int prop_idx = 0;
-        for (int ci = 0; ci < s_prop_cat_count; ci++)
-        {
-            struct PropCategory *cat = &s_prop_cats[ci];
-
-                                 
-            AromaNode *cat_card = aroma_card_create(
-                canvas, row_x - 4, cy - 2, row_w + 8, cat_h - 4, CARD_TYPE_GLASS);
-            if (cat_card)
-            {
-                s_prop_category_widgets[ci] = cat_card;
-                aroma_node_set_z_index(cat_card, 5);
-                AromaRect *cr = aroma_node_get_rect(cat_card);
-                if (cr)
-                {
-                    cr->x = row_x - 4;
-                    cr->y = cy - 2;
-                    cr->width = row_w + 8;
-                    cr->height = cat_h - 4;
-                }
-                aroma_card_set_corner_radius(cat_card, 10.0f);
-                aroma_card_set_colors(cat_card,
-                                      cat->expanded ? M3_SURFACE_HIGH : M3_SURFACE_LOWEST,
-                                      cat->expanded ? M3_SURFACE_HIGH : M3_SURFACE_LOWEST);
-                aroma_card_set_click_callback(cat_card, prop_row_on_click,
-                                              (void *)(intptr_t)(-100 - ci));
-            }
-
-            const char *arrow = cat->expanded ? "\ue5e5" : "\ue5e4";
-            text(canvas, arrow, row_x + 4, cy, cat->expanded ? C_PRIMARY : C_TEXT_DIM,
-                 ui10);
-            text(canvas, cat->name, row_x + 20, cy, C_TEXT, ui10);
-            cy += cat_h;
-
-            if (!cat->expanded)
-            {
-                prop_idx += cat->row_count;
-                continue;
-            }
-
-                                               
-            for (int pi = 0; pi < wmap->count; pi++)
-            {
-                const char *key = wmap->keys[pi];
-                int schema_idx = prop_schema_find_index(key);
-                if (schema_idx < 0)
-                    continue;
-                const PropSchemaEntry *schema = &k_prop_schema_all[schema_idx];
-                if (strcmp(schema->category, cat->name) != 0)
-                    continue;
-                const char *prop_label = schema->label;
-
-                int row_y = cy;
-                bool editing = s_prop_edit_active && s_prop_edit_index == index &&
-                               s_prop_edit_row == schema_idx;
-                bool dropdown_open = s_prop_dropdown_open &&
-                                     s_prop_dropdown_index == index &&
-                                     s_prop_dropdown_row == schema_idx;
-
-                                       
-                char val_buf[128];
-                const char *val = "";
-                if (strcmp(key, "x") == 0)
-                    snprintf(val_buf, sizeof(val_buf), "%d", node->x), val = val_buf;
-                else if (strcmp(key, "y") == 0)
-                    snprintf(val_buf, sizeof(val_buf), "%d", node->y), val = val_buf;
-                else if (strcmp(key, "width") == 0)
-                    snprintf(val_buf, sizeof(val_buf), "%d", node->width),
-                        val = val_buf;
-                else if (strcmp(key, "height") == 0)
-                    snprintf(val_buf, sizeof(val_buf), "%d", node->height),
-                        val = val_buf;
-                else
-                    val = ide_design_attr(&s_design_doc, index, key);
-                if (!val)
-                    val = "";
-                if (editing)
-                    val = s_prop_edit_buf;
-
-                int opt_count = 0;
-                const char *const *opts = NULL;
-                if (schema->is_dropdown)
-                {
-                    opts = prop_dropdown_options(node->tag, key, &opt_count);
-                }
-                bool is_dropdown = opts != NULL && opt_count > 0;
-
-                              
-                AromaNode *row_card = aroma_card_create(
-                    canvas, row_x, row_y - 2, row_w, row_h - 4, CARD_TYPE_GLASS);
-                if (row_card)
-                {
-                    aroma_node_set_z_index(row_card, 5);
-                    aroma_card_set_corner_radius(row_card, 8.0f);
-                    AromaRect *rr = aroma_node_get_rect(row_card);
-                    if (rr)
-                    {
-                        rr->x = row_x;
-                        rr->y = row_y - 2;
-                        rr->width = row_w;
-                        rr->height = row_h - 4;
-                    }
-                    if (editing)
-                        aroma_card_set_colors(row_card, C_SELECT, C_SELECT);
-                    else if (dropdown_open || is_dropdown)
-                        aroma_card_set_colors(row_card, C_HOVER_SOFT, C_HOVER_SOFT);
-                    else
-                        aroma_card_set_colors(row_card, M3_SURFACE_LOWEST, M3_SURFACE_LOWEST);
-                    aroma_card_set_click_callback(row_card, prop_row_on_click,
-                                                  (void *)(intptr_t)schema_idx);
-                }
-
-                                    
-                int name_w = (row_w * 30) / 100;
-                AromaNode *lbl = aroma_label_create(
-                    row_card, prop_label, 6, 2, LABEL_STYLE_LABEL_MEDIUM);
-                if (lbl)
-                {
-                    aroma_node_set_z_index(lbl, 6);
-                    aroma_label_set_color(
-                        lbl, editing ? C_PRIMARY
-                                     : (is_dropdown ? C_TEXT_SOFT : C_TEXT));
-                }
-
-                                    
-                int val_x = row_x + name_w + 8;
-                int val_w = row_w - name_w - 16;
-                AromaNode *val_lbl = aroma_label_create(
-                    row_card, val, val_x - row_x + 6, 2,
-                    LABEL_STYLE_LABEL_MEDIUM);
-                if (val_lbl)
-                {
-                    aroma_node_set_z_index(val_lbl, 6);
-                    aroma_label_set_color(val_lbl, C_TEXT);
-                }
-
-                                    
-                AromaNode *arrow_lbl = NULL;
-                if (is_dropdown && !dropdown_open)
-                {
-                    arrow_lbl = aroma_label_create(
-                        row_card, AROMA_ICON_ARROW_DROP_DOWN, row_w - 18, 2,
-                        LABEL_STYLE_LABEL_MEDIUM);
-                    if (arrow_lbl)
-                    {
-                        aroma_node_set_z_index(arrow_lbl, 6);
-                        aroma_label_set_color(arrow_lbl, C_TEXT_DIM);
-                    }
-                }
-
-                                                   
-                if (widget_counter < 48)
-                {
-                    s_prop_row_widgets[widget_counter] = row_card;
-                    s_prop_label_widgets[widget_counter] = lbl;
-                    s_prop_value_widgets[widget_counter] = val_lbl;
-                    s_prop_dropdown_widgets[widget_counter] =
-                        is_dropdown ? arrow_lbl : NULL;
-                    s_prop_dropdown_widget_count[widget_counter] =
-                        is_dropdown ? 1 : 0;
-                }
-                widget_counter++;
-
-                cy += row_h;
-            }
-        }
-    }
-                                             
-    int widget_counter = 0;
-    for (int ci = 0; ci < s_prop_cat_count; ci++)
-    {
-        if (!s_prop_cats[ci].expanded)
-            continue;
-        for (int pi = 0; pi < wmap->count; pi++)
-        {
-            const char *key = wmap->keys[pi];
-            int schema_idx = prop_schema_find_index(key);
-            if (schema_idx < 0)
-                continue;
-            const PropSchemaEntry *schema = &k_prop_schema_all[schema_idx];
-            if (strcmp(schema->category, s_prop_cats[ci].name) != 0)
-                continue;
-            bool editing = s_prop_edit_active && s_prop_edit_index == index &&
-                           s_prop_edit_row == schema_idx;
-            bool dropdown_open = s_prop_dropdown_open &&
-                                 s_prop_dropdown_index == index &&
-                                 s_prop_dropdown_row == schema_idx;
-            int opt_count = 0;
-            const char *const *opts = NULL;
-            if (schema->is_dropdown)
-            {
-                opts = prop_dropdown_options(node->tag, key, &opt_count);
-            }
-            bool is_dropdown = opts != NULL && opt_count > 0;
-
-                                   
-            char val_buf[128];
-            const char *val = "";
-            if (strcmp(key, "x") == 0)
-                snprintf(val_buf, sizeof(val_buf), "%d", node->x), val = val_buf;
-            else if (strcmp(key, "y") == 0)
-                snprintf(val_buf, sizeof(val_buf), "%d", node->y), val = val_buf;
-            else if (strcmp(key, "width") == 0)
-                snprintf(val_buf, sizeof(val_buf), "%d", node->width),
-                    val = val_buf;
-            else if (strcmp(key, "height") == 0)
-                snprintf(val_buf, sizeof(val_buf), "%d", node->height),
-                    val = val_buf;
-            else if (editing)
-                val = s_prop_edit_buf;
-            else
-                val = ide_design_attr(&s_design_doc, index, key);
-            if (!val)
-                val = "";
-
-            if (widget_counter < 48)
-            {
-                if (s_prop_row_widgets[widget_counter])
-                {
-                    if (editing)
-                        aroma_card_set_colors(s_prop_row_widgets[widget_counter],
-                                              C_SELECT, C_SELECT);
-                    else if (dropdown_open || is_dropdown)
-                        aroma_card_set_colors(s_prop_row_widgets[widget_counter],
-                                              C_HOVER_SOFT, C_HOVER_SOFT);
-                    else
-                        aroma_card_set_colors(s_prop_row_widgets[widget_counter],
-                                              M3_SURFACE_LOWEST, M3_SURFACE_LOWEST);
-                }
-                if (s_prop_label_widgets[widget_counter])
-                {
-                    aroma_label_set_color(
-                        s_prop_label_widgets[widget_counter],
-                        editing ? C_PRIMARY
-                                : (is_dropdown ? C_TEXT_SOFT : C_TEXT));
-                }
-                if (s_prop_value_widgets[widget_counter])
-                    aroma_label_set_text(s_prop_value_widgets[widget_counter],
-                                         val);
-                if (s_prop_dropdown_widgets[widget_counter] &&
-                    is_dropdown && !dropdown_open)
-                {
-                    aroma_label_set_text(s_prop_dropdown_widgets[widget_counter],
-                                         AROMA_ICON_ARROW_DROP_DOWN);
-                }
-            }
-            widget_counter++;
-        }
-    }
-
-                                    
-    int desc_y = cy + 10;
-    if (desc_y < offset_y + canvas_h - 40)
-    {
-        text(canvas, "Description:", offset_x + PANEL_X_MARGIN, desc_y,
-             C_TEXT_DIM, ui10);
-        text(canvas, "Sets the widget's properties.",
-             offset_x + PANEL_X_MARGIN, desc_y + 16, C_TEXT_FAINT, ui10);
-    }
-}
-
 static void project_show_in_sidebar(void)
 {
     s_sidebar_mode = 3;
+    if (s_sidebar_hidden)
+        sidebar_set_hidden(false);
     draw_rail();
     draw_sidebar();
 }
@@ -2598,23 +2462,8 @@ static void run_project_task(int index)
             set_panel_visible(true);
         else
             draw_panel();
-        toast("Embedded Aroma language server is ready");
         break;
     }
-}
-
-static void run_npm_script(int index)
-{
-    static const char *const scripts[4] = {"dev", "build", "preview", "tauri"};
-    if (index < 0 || index > 3)
-        return;
-    log_add("terminal/run", "$ npm run %s", scripts[index]);
-    s_panel_tab = 3;
-    if (!s_panel_visible)
-        set_panel_visible(true);
-    else
-        draw_panel();
-    toast("Running npm run %s", scripts[index]);
 }
 
 static bool sidebar_on_click(AromaEvent *event, void *user_data)
@@ -2625,8 +2474,6 @@ static bool sidebar_on_click(AromaEvent *event, void *user_data)
     debug_click("sidebar", event);
     int sx = s_sidebar_detached ? 0 : SIDEBAR_X;
 
-                                                                        
-                                                                              
     if (s_sidebar_detached && s_sidebar_detached_canvas)
         aroma_ui_set_focused_node(s_sidebar_detached_canvas);
 
@@ -2737,12 +2584,52 @@ static bool sidebar_on_click(AromaEvent *event, void *user_data)
     return true;
 }
 
+/* Drag-to-reorder: armed by a click on a tab, updated while the mouse moves
+ * and disarmed on release (see splitter_on_release) or the next click. */
+#define TAB_DRAG_THRESHOLD 6
+static int s_tab_drag = -1;
+static int s_tab_drag_start_x;
+static bool s_tab_drag_moved;
+
+static void tab_drag_end(void)
+{
+    bool moved = s_tab_drag_moved;
+    s_tab_drag = -1;
+    s_tab_drag_moved = false;
+    if (moved)
+        draw_tabs();
+}
+
 static bool tabs_on_move(AromaEvent *event, void *user_data)
 {
     (void)user_data;
     ide_update_cursor(event->data.mouse.x, event->data.mouse.y);
     int x = event->data.mouse.x;
     int y = event->data.mouse.y;
+
+    if (s_tab_drag >= 0 && s_tab_drag < s_tab_count)
+    {
+        int dx = x - s_tab_drag_start_x;
+        if (dx < 0)
+            dx = -dx;
+        if (!s_tab_drag_moved && dx >= TAB_DRAG_THRESHOLD)
+            s_tab_drag_moved = true;
+        if (s_tab_drag_moved)
+        {
+            int width = tab_width();
+            int target = width > 0 ? (x - EDITOR_X) / width : s_tab_drag;
+            if (target < 0)
+                target = 0;
+            if (target > s_tab_count - 1)
+                target = s_tab_count - 1;
+            if (tab_move(s_tab_drag, target))
+                s_tab_drag = target;
+            s_tab_hover = s_tab_drag;
+            s_tab_close_hover = false;
+            draw_tabs();
+            return true;
+        }
+    }
     int hover = -1;
     bool close_hover = false;
     int width = tab_width();
@@ -2788,6 +2675,8 @@ static bool tabs_on_click(AromaEvent *event, void *user_data)
     int x = event->data.mouse.x;
     int y = event->data.mouse.y;
     int width = tab_width();
+    s_tab_drag = -1;
+    s_tab_drag_moved = false;
     if (y < TITLE_H || y >= TITLE_H + TAB_H)
         return true;
     if (x >= right_x - TAB_ACTION_W)
@@ -2802,16 +2691,23 @@ static bool tabs_on_click(AromaEvent *event, void *user_data)
         if (x >= left && x < left + width)
         {
             if (x >= left + width - 27)
+            {
                 close_tab(i);
+            }
             else
+            {
                 ide_open_file(s_tabs[i], false);
+                s_tab_drag = i;
+                s_tab_drag_start_x = x;
+                s_tab_drag_moved = false;
+            }
             return true;
         }
     }
 
     if (x >= right_x - 23 && x <= right_x)
     {
-        s_menu_index = 3;
+        s_menu_index = IDE_MENU_VIEW;
         s_menu_open = true;
         s_window_menu_open = false;
         s_menu_hover = -1;
@@ -2826,6 +2722,11 @@ static bool breadcrumb_on_click(AromaEvent *event, void *user_data)
 {
     (void)user_data;
     int x = event->data.mouse.x;
+    if (markdown_is_active_file() && x >= right_x - 104)
+    {
+        markdown_switch_mode();
+        return true;
+    }
     if (s_designer_available && s_active_file >= 0 &&
         s_active_file < ide_file_count &&
         designer_is_markup_path(ide_files[s_active_file].path) &&
@@ -2834,8 +2735,6 @@ static bool breadcrumb_on_click(AromaEvent *event, void *user_data)
         designer_set_visible(!s_designer_visible);
         return true;
     }
-    if (s_active_file >= 0 && s_active_file < ide_file_count)
-        toast("Breadcrumb: %s", ide_files[s_active_file].path);
     return true;
 }
 
@@ -2938,7 +2837,7 @@ static bool panel_on_move(AromaEvent *event, void *user_data)
     ide_update_cursor(event->data.mouse.x, event->data.mouse.y);
     int x = event->data.mouse.x;
     int y = event->data.mouse.y;
-    int py = s_panel_detached ? 0 : panel_y;
+    int py = s_panel_detached ? s_panel_detached_inset : panel_y;
     int px = s_panel_detached ? 0 : SIDEBAR_X;
     int pw = s_panel_detached ? s_panel_detached_w : panel_w;
     int right_x = px + (pw > 0 ? pw : panel_w);
@@ -2998,7 +2897,7 @@ static bool panel_on_key(AromaEvent *event, void *user_data)
     if (event->event_type != EVENT_TYPE_KEY_PRESS)
         return false;
     uint32_t key = event->data.key.key_code;
-    if (key == 27 || key == 0xFF1B)                         
+    if (key == 27 || key == 0xFF1B)
     {
         if (s_panel_detached)
             panel_attach();
@@ -3014,7 +2913,7 @@ static bool panel_on_click(AromaEvent *event, void *user_data)
     (void)user_data;
     int x = event->data.mouse.x;
     int y = event->data.mouse.y;
-    int py = s_panel_detached ? 0 : panel_y;
+    int py = s_panel_detached ? s_panel_detached_inset : panel_y;
     int px = s_panel_detached ? 0 : SIDEBAR_X;
     int pw = s_panel_detached ? s_panel_detached_w : panel_w;
     int ph = s_panel_detached ? s_panel_detached_h : panel_h;
@@ -3022,10 +2921,8 @@ static bool panel_on_click(AromaEvent *event, void *user_data)
     if (y < py || y >= py + (ph > 0 ? ph : panel_h))
         return true;
     if (y < py + 4)
-        return true;                          
+        return true;
 
-                                                                      
-                                                                              
     if (s_panel_detached && s_panel_detached_canvas)
         aroma_ui_set_focused_node(s_panel_detached_canvas);
 
@@ -3039,7 +2936,6 @@ static bool panel_on_click(AromaEvent *event, void *user_data)
         if (x >= right_x - 58 && x < right_x - 34)
         {
             draw_panel();
-            toast("Panel refreshed");
             return true;
         }
         int tab = panel_tab_at(x, y, py, px);
@@ -3069,9 +2965,6 @@ static bool panel_on_click(AromaEvent *event, void *user_data)
     return true;
 }
 
-/* Shared by the outline / sidebar / bottom-panel splitters.  Redrawing the
- * whole IDE on every raw mouse event made dragging freeze, so redraws are
- * throttled to ~60 fps; the final position is always applied on release. */
 static void splitter_apply(bool force)
 {
     static uint64_t s_last_apply = 0;
@@ -3132,7 +3025,6 @@ static bool outline_resize_on_click(AromaEvent *event, void *user_data)
     (void)user_data;
     int x = event->data.mouse.x;
     int y = event->data.mouse.y;
-    /* Hit the left edge of the outline panel (right_x ± 4) */
     if (x >= right_x - 4 && x < right_x + 4 && y >= TITLE_H && y < win_h - STATUS_H)
     {
         s_resizing_outline = !s_resizing_outline;
@@ -3146,7 +3038,7 @@ static bool sidebar_resize_on_move(AromaEvent *event, void *user_data)
 {
     (void)user_data;
     ide_update_cursor(event->data.mouse.x, event->data.mouse.y);
-    if (!s_resizing_sidebar || s_sidebar_detached)
+    if (!s_resizing_sidebar || s_sidebar_detached || s_sidebar_hidden)
         return true;
     int x = event->data.mouse.x;
     int new_w = x - SIDEBAR_X;
@@ -3162,14 +3054,13 @@ static bool sidebar_resize_on_move(AromaEvent *event, void *user_data)
 static bool sidebar_resize_on_click(AromaEvent *event, void *user_data)
 {
     (void)user_data;
-    if (s_sidebar_detached)
+    if (s_sidebar_detached || s_sidebar_hidden)
         return true;
     int x = event->data.mouse.x;
     int y = event->data.mouse.y;
     int hx = SIDEBAR_X + s_sidebar_w;
     if (x >= hx - 4 && x < hx + 4 && y >= TITLE_H && y < win_h - STATUS_H)
     {
-                                                                           
         if (y >= panel_y && y < panel_y + PANEL_HEADER_H && x >= SIDEBAR_X)
             return true;
         s_resizing_sidebar = !s_resizing_sidebar;
@@ -3215,11 +3106,10 @@ static bool panel_resize_on_click(AromaEvent *event, void *user_data)
 static bool splitter_on_release(AromaEvent *event, void *user_data)
 {
     (void)user_data;
+    if (s_tab_drag >= 0)
+        tab_drag_end();
     if (!splitter_active())
         return false;
-    /* A release with (almost) no movement is just the tail of a click: keep
-     * the splitter grabbed so click-to-grab / click-to-drop still works.  A
-     * release after a real drag ends it. */
     int dx = event->data.mouse.x - s_splitter_start_x;
     int dy = event->data.mouse.y - s_splitter_start_y;
     if (dx < 0)
@@ -3237,9 +3127,6 @@ static bool splitter_on_release(AromaEvent *event, void *user_data)
     return true;
 }
 
-/* The designer overlay sits on top of the editor area and swallows mouse
- * events, which left a splitter drag stuck when the pointer crossed it.
- * Route events to the splitter handlers while a drag is active. */
 static bool designer_overlay_move(AromaEvent *event, void *user_data)
 {
     if (s_resizing_outline)
@@ -3262,7 +3149,6 @@ static bool settings_editor_bg_on_click(AromaEvent *event, void *user_data)
 {
     (void)event;
     (void)user_data;
-                                                
     return false;
 }
 
@@ -3324,9 +3210,6 @@ static bool status_on_click(AromaEvent *event, void *user_data)
     }
     if (x >= win_w - 380 && x < win_w - 275)
     {
-        toast("Language: %s", (s_active_file >= 0 && s_active_file < ide_file_count)
-                                  ? language_label(ide_files[s_active_file].language)
-                                  : "AromaUI");
         return true;
     }
     if (x >= win_w - 32)
@@ -3336,7 +3219,6 @@ static bool status_on_click(AromaEvent *event, void *user_data)
             set_panel_visible(true);
         else
             draw_panel();
-        toast("Activity log opened");
     }
     return true;
 }
@@ -3354,7 +3236,7 @@ static bool menu_on_move(AromaEvent *event, void *user_data)
         for (int i = 0; i < k_menu_item_counts[s_menu_index]; i++)
         {
             int item_y = menu_item_y(i);
-            if (y >= item_y && y < item_y + MENU_ITEM_H)
+            if (y >= item_y && y < item_y + MENU_DROPDOWN_ITEM_H)
             {
                 hover = i;
                 break;
@@ -3472,6 +3354,33 @@ static void ide_open_project_via_nfd(void)
     aroma_file_dialog_free(selected);
 }
 
+/* Ask to return to the home screen. Unsaved files need a second request
+ * within 4 seconds to be discarded. */
+static void ide_request_home(void)
+{
+    if (s_designer_visible)
+        designer_apply_to_file();
+    int dirty = 0;
+    for (int i = 0; i < ide_file_count; i++)
+        if (ide_files[i].dirty)
+            dirty++;
+    uint64_t now = now_ms();
+    if (dirty > 0 && !(s_home_request_ms && now - s_home_request_ms < 4000))
+    {
+        s_home_request_ms = now;
+        toast("%d unsaved file%s - repeat to discard and go home", dirty,
+              dirty == 1 ? "" : "s");
+        return;
+    }
+    s_home_request_ms = 0;
+    s_home_requested = true;
+}
+
+bool ide_home_return_requested(void)
+{
+    return s_home_requested;
+}
+
 static void menu_execute_action(IdeMenuAction action)
 {
     switch (action)
@@ -3489,7 +3398,6 @@ static void menu_execute_action(IdeMenuAction action)
     case IDE_ACTION_SAVE_ALL:
     {
         int saved = save_all_files_ex(true);
-        toast("Saved %d file%s", saved, saved == 1 ? "" : "s");
         break;
     }
     case IDE_ACTION_CLOSE_EDITOR:
@@ -3535,6 +3443,9 @@ static void menu_execute_action(IdeMenuAction action)
     case IDE_ACTION_ANDROID_SETUP:
         project_android_setup();
         break;
+    case IDE_ACTION_HOME:
+        ide_request_home();
+        break;
     case IDE_ACTION_EXIT:
         aroma_ui_request_exit();
         break;
@@ -3567,6 +3478,10 @@ static void menu_execute_action(IdeMenuAction action)
             aroma_code_editor_select_all(s_editor);
         break;
     case IDE_ACTION_FIND:
+        if (s_designer_visible)
+            designer_set_visible(false);
+        if (s_markdown_visible)
+            markdown_switch_mode();
         if (s_editor)
         {
             aroma_code_editor_focus(s_editor);
@@ -3582,10 +3497,8 @@ static void menu_execute_action(IdeMenuAction action)
         }
         break;
     case IDE_ACTION_TOGGLE_SIDEBAR:
-        s_sidebar_mode = 0;
-        s_sidebar_row_hover = -1;
-        draw_rail();
-        draw_sidebar();
+        if (!s_sidebar_detached)
+            sidebar_set_hidden(!s_sidebar_hidden);
         break;
     case IDE_ACTION_TOGGLE_PANEL:
         set_panel_visible(!s_panel_visible);
@@ -3620,19 +3533,15 @@ static void menu_execute_action(IdeMenuAction action)
         }
         else
         {
-            toast("No problems in this workspace");
         }
         break;
     }
     case IDE_ACTION_LANGUAGE_SERVER:
         menu_show_panel(2);
-        toast("Embedded Aroma language server is ready");
         break;
     case IDE_ACTION_ABOUT:
-        toast("AromaUI Studio 0.1.0  ·  %s", ide_workspace_root);
         break;
     case IDE_ACTION_SHORTCUTS:
-        toast("Ctrl+P open · Ctrl+S save · F7 build · F5 run · F12 definition");
         break;
     case IDE_ACTION_OPEN_README:
     {
@@ -3642,7 +3551,6 @@ static void menu_execute_action(IdeMenuAction action)
         if (index >= 0)
         {
             ide_open_file(index, false);
-            toast("Opened README.md");
         }
         else
         {
@@ -3680,8 +3588,6 @@ static bool menu_on_click(AromaEvent *event, void *user_data)
         return true;
     }
 
-                                                                             
-                                                                               
     int title_menu = title_menu_hit(x, y);
     if (title_menu >= 0 && title_menu != s_menu_index)
     {
@@ -3703,7 +3609,7 @@ static bool menu_on_click(AromaEvent *event, void *user_data)
         for (int i = 0; i < k_menu_item_counts[s_menu_index]; i++)
         {
             int item_y = menu_item_y(i);
-            if (y >= item_y && y < item_y + MENU_ITEM_H)
+            if (y >= item_y && y < item_y + MENU_DROPDOWN_ITEM_H)
             {
                 item = i;
                 break;
@@ -3716,14 +3622,6 @@ static bool menu_on_click(AromaEvent *event, void *user_data)
     close_menu();
     if (action != IDE_ACTION_NONE)
         menu_execute_action(action);
-    return true;
-}
-
-static bool toast_on_click(AromaEvent *event, void *user_data)
-{
-    (void)event;
-    (void)user_data;
-    hide_toast();
     return true;
 }
 
@@ -3743,7 +3641,7 @@ static void editor_flush_pending(bool force)
     IdeFile *file = &ide_files[index];
     ide_lsp_refresh_diagnostics(index);
     if (index != s_active_file)
-        return;                                                              
+        return;
 
     if (s_editor)
         aroma_code_editor_set_diagnostics(s_editor, file->diagnostics,
@@ -3785,7 +3683,6 @@ static void editor_on_change(AromaNode *node, const char *text_value, void *user
     file->text = copy;
     file->dirty = true;
 
-                                                                             
     if (s_edit_pending && s_edit_pending_file != s_active_file)
         editor_flush_pending(true);
     uint64_t now = now_ms();
@@ -3895,10 +3792,6 @@ static void editor_on_definition(AromaNode *node, int line, int column,
     }
 }
 
-/* Toggle // comments on the selected lines (or cursor line if no selection).
-   Works for C, C++, JS, TS, Rust, Go, Shell (#), Python (#), AROMA (#).
-   For languages where # is the comment character (Python, Shell, AROMA, YAML, TOML,
-   Dockerfile) uses "#". For all others uses "//". */
 static void editor_toggle_line_comment(void)
 {
     if (!s_editor)
@@ -3910,7 +3803,6 @@ static void editor_toggle_line_comment(void)
 
     size_t text_len = strlen(text);
 
-    /* Pick comment prefix based on language */
     AromaCodeLanguage lang = aroma_code_editor_get_language(s_editor);
     const char *prefix;
     int prefix_len;
@@ -3930,18 +3822,14 @@ static void editor_toggle_line_comment(void)
         prefix_len = 3;
     }
 
-    /* Determine affected line range */
     size_t sel_start = 0, sel_end = 0;
     bool has_sel = aroma_code_editor_get_selection(s_editor, &sel_start, &sel_end);
     if (!has_sel || sel_start == sel_end)
     {
-        /* No selection — work on the cursor line only */
         size_t cur = aroma_code_editor_get_cursor(s_editor);
-        /* find start of line */
         size_t ls = cur;
         while (ls > 0 && text[ls - 1] != '\n')
             ls--;
-        /* find end of line */
         size_t le = cur;
         while (le < text_len && text[le] != '\n')
             le++;
@@ -3950,31 +3838,24 @@ static void editor_toggle_line_comment(void)
     }
     else
     {
-        /* Extend sel_start to beginning of its line */
         while (sel_start > 0 && text[sel_start - 1] != '\n')
             sel_start--;
-        /* If sel_end points past a newline or at beginning of next line,
-           retract it so we don't include an empty last line */
         if (sel_end > sel_start && text[sel_end - 1] == '\n')
             sel_end--;
         while (sel_end > sel_start && text[sel_end - 1] != '\n')
             sel_end--;
         if (sel_end > sel_start)
-            sel_end--; /* back to end of previous line */
-        /* now extend to end of sel_end's line */
+            sel_end--;
         while (sel_end < text_len && text[sel_end] != '\n')
             sel_end++;
     }
 
-    /* Collect lines in the selection range */
-    /* First pass: check if ALL non-empty lines are already commented */
     bool all_commented = true;
     {
         size_t i = sel_start;
         bool found_nonempty = false;
         while (i <= sel_end && i < text_len)
         {
-            /* skip leading whitespace */
             size_t ls = i;
             while (i < text_len && text[i] != '\n' && (text[i] == ' ' || text[i] == '\t'))
                 i++;
@@ -3984,41 +3865,35 @@ static void editor_toggle_line_comment(void)
                 if (strncmp(text + i, prefix, (size_t)prefix_len) != 0)
                     all_commented = false;
             }
-            /* advance to next line */
             while (i < text_len && text[i] != '\n')
                 i++;
             if (i < text_len)
-                i++; /* skip \n */
+                i++;
         }
         if (!found_nonempty)
             return;
     }
 
-    /* Second pass: build new text */
     size_t buf_cap = text_len + 4096;
     char *buf = (char *)malloc(buf_cap);
     if (!buf)
         return;
     size_t out = 0;
 
-    /* Copy everything before selection */
     if (sel_start > 0)
     {
         memcpy(buf, text, sel_start);
         out = sel_start;
     }
 
-    /* Process selected lines */
     {
         size_t i = sel_start;
         while (i <= sel_end && i < text_len)
         {
             size_t line_start = i;
-            /* find end of this line */
             size_t line_end = i;
             while (line_end < text_len && text[line_end] != '\n')
                 line_end++;
-            /* leading whitespace */
             size_t ws_end = line_start;
             while (ws_end < line_end && (text[ws_end] == ' ' || text[ws_end] == '\t'))
                 ws_end++;
@@ -4027,7 +3902,6 @@ static void editor_toggle_line_comment(void)
 
             if (ws_end == line_end)
             {
-                /* empty / whitespace-only line: copy as-is */
                 if (out + line_len + 1 >= buf_cap)
                 {
                     buf_cap = buf_cap * 2 + line_len + prefix_len + 2;
@@ -4040,7 +3914,6 @@ static void editor_toggle_line_comment(void)
             }
             else if (all_commented)
             {
-                /* Remove comment prefix: copy indent, skip prefix, copy rest */
                 size_t indent_len = ws_end - line_start;
                 size_t rest_start = ws_end + (size_t)prefix_len;
                 size_t rest_len = (line_end > rest_start) ? line_end - rest_start : 0;
@@ -4062,7 +3935,6 @@ static void editor_toggle_line_comment(void)
             }
             else
             {
-                /* Add comment prefix after indent */
                 size_t indent_len = ws_end - line_start;
                 size_t rest_len   = line_end - ws_end;
                 size_t new_len = indent_len + (size_t)prefix_len + rest_len;
@@ -4081,7 +3953,6 @@ static void editor_toggle_line_comment(void)
                 out += rest_len;
             }
 
-            /* newline */
             if (line_end < text_len)
             {
                 if (out + 2 >= buf_cap)
@@ -4101,18 +3972,12 @@ static void editor_toggle_line_comment(void)
         }
     }
 
-    /* Copy rest of text after selection */
     size_t after_start = sel_end + 1 < text_len ? sel_end + 1 : text_len;
-    /* Actually sel_end points to the last char of the last selected line,
-       so after is sel_end's newline character onward */
-    /* Recompute: after_start = line_end of sel_end's line + 1 */
-    /* We already advanced i past the last selected line in the loop above;
-       but let's just copy from sel_end's end: find the newline at/after sel_end */
     {
         size_t ae = sel_end;
         while (ae < text_len && text[ae] != '\n')
             ae++;
-        after_start = ae; /* the \n itself, or end */
+        after_start = ae;
     }
     size_t after_len = text_len - after_start;
     if (after_len > 0)
@@ -4129,12 +3994,10 @@ static void editor_toggle_line_comment(void)
     }
     buf[out] = '\0';
 
-    /* Apply */
     size_t cursor_before = aroma_code_editor_get_cursor(s_editor);
     aroma_code_editor_set_text(s_editor, buf);
     free(buf);
 
-    /* Restore approximate cursor position */
     aroma_code_editor_set_cursor(s_editor, cursor_before < out ? cursor_before : out);
 }
 
@@ -4144,25 +4007,24 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
     if (!event || event->event_type != EVENT_TYPE_KEY_PRESS)
         return false;
 
+    if (changelog_handle_key(event))
+        return true;
+
+    if (s_settings_visible && settings_search_handle_key(event))
+        return true;
+
     uint32_t key = event->data.key.key_code;
     uint16_t mods = event->data.key.modifiers;
     bool ctrl = (mods & AROMA_KEY_MOD_CTRL) != 0;
     bool shift = (mods & AROMA_KEY_MOD_SHIFT) != 0;
 
-                                                                             
-                                 
     if (s_dialog_open && s_dialog_mode != IDE_DIALOG_PROPERTIES)
         return false;
 
-                                                                            
-                                                               
     if (s_dialog_open && s_dialog_mode == IDE_DIALOG_PROPERTIES &&
         aroma_ui_get_focused_node() == s_dialog_canvas)
         return props_on_key(key);
 
-                                                                              
-                                                                        
-                                                                
     if (s_panel_detached && s_panel_detached_canvas &&
         aroma_ui_get_focused_node() == s_panel_detached_canvas)
     {
@@ -4170,11 +4032,10 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
         return true;
     }
 
-                                        
     if (s_sidebar_detached && s_sidebar_detached_canvas &&
         aroma_ui_get_focused_node() == s_sidebar_detached_canvas)
     {
-        if (key == 27 || key == 0xFF1B)                               
+        if (key == 27 || key == 0xFF1B)
         {
             sidebar_attach();
             return true;
@@ -4182,26 +4043,15 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
         return true;
     }
 
-                                                                          
-                                                                             
-                                                                              
-                                                                              
-                                                                             
-                               
     bool is_enter = !ctrl && (key == 0xFF0D || key == 0xFF8D || key == 13 ||
                               key == 10);
     if (s_editor && is_enter && !s_designer_visible && !s_markdown_visible)
     {
         if (s_prop_edit_active || s_prop_dropdown_open)
         {
-                                                   
         }
         else
         {
-                                                                         
-                                                                           
-                                                                        
-                                                                       
             if (event->target_node == s_editor &&
                 aroma_ui_get_focused_node() == s_editor)
                 return false;
@@ -4211,7 +4061,6 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
         }
     }
 
-                               
     if (s_prop_edit_active || s_prop_dropdown_open)
     {
         if (s_editor && aroma_ui_get_focused_node() == s_editor)
@@ -4228,7 +4077,6 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
         }
         else
         {
-                                 
         if (s_prop_dropdown_open)
         {
             int opt_count = 0;
@@ -4237,7 +4085,7 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
                 k_prop_schema_all[s_prop_dropdown_row].key,
                 &opt_count);
 
-            if (key == 0xFF1B || key == 27)                             
+            if (key == 0xFF1B || key == 27)
             {
                 s_prop_dropdown_open = false;
                 ide_layout_recalc();
@@ -4245,7 +4093,7 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
                 draw_panel();
                 return true;
             }
-            if (key == 0xFF0D || key == 13 || key == 10)                    
+            if (key == 0xFF0D || key == 13 || key == 10)
             {
                 if (s_prop_dropdown_index >= 0 &&
                     s_prop_dropdown_index < s_design_doc.node_count &&
@@ -4268,7 +4116,7 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
                 draw_panel();
                 return true;
             }
-            if (key == 0xFF52 || key == 0xFF54)                    
+            if (key == 0xFF52 || key == 0xFF54)
             {
                 int step = key == 0xFF52 ? -1 : 1;
                 int new_sel = s_prop_edit_row + step;
@@ -4282,7 +4130,7 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
             }
         }
 
-        if (key == 0xFF0D || key == 13 || key == 10)                   
+        if (key == 0xFF0D || key == 13 || key == 10)
         {
             if (s_prop_edit_index >= 0 &&
                 s_prop_edit_index < s_design_doc.node_count &&
@@ -4297,13 +4145,13 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
             draw_panel();
             return true;
         }
-        if (key == 0xFF1B || key == 27)                     
+        if (key == 0xFF1B || key == 27)
         {
             s_prop_edit_active = false;
             draw_panel();
             return true;
         }
-        if (key == 0xFF08 || key == 127)                
+        if (key == 0xFF08 || key == 127)
         {
             int len = (int)strlen(s_prop_edit_buf);
             if (len > 0)
@@ -4322,18 +4170,14 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
         }
         return true;
     }
-                                                                        
-                                                                
     if (s_editor && aroma_ui_get_focused_node() == s_editor)
     {
         s_prop_edit_active = false;
         s_prop_dropdown_open = false;
         draw_panel();
-                                                              
     }
     else
     {
-                                 
         if (s_prop_dropdown_open)
         {
             int opt_count = 0;
@@ -4342,7 +4186,7 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
                 k_prop_schema_all[s_prop_dropdown_row].key,
                 &opt_count);
 
-            if (key == 0xFF1B || key == 27)                             
+            if (key == 0xFF1B || key == 27)
             {
                 s_prop_dropdown_open = false;
                 ide_layout_recalc();
@@ -4350,7 +4194,7 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
                 draw_panel();
                 return true;
             }
-            if (key == 0xFF0D || key == 13 || key == 10)                    
+            if (key == 0xFF0D || key == 13 || key == 10)
             {
                 if (s_prop_dropdown_index >= 0 &&
                     s_prop_dropdown_index < s_design_doc.node_count &&
@@ -4373,7 +4217,7 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
                 draw_panel();
                 return true;
             }
-            if (key == 0xFF52 || key == 0xFF54)                    
+            if (key == 0xFF52 || key == 0xFF54)
             {
                 int step = key == 0xFF52 ? -1 : 1;
                 int new_sel = s_prop_edit_row + step;
@@ -4387,7 +4231,7 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
             }
         }
 
-        if (key == 0xFF0D || key == 13 || key == 10)                   
+        if (key == 0xFF0D || key == 13 || key == 10)
         {
             if (s_prop_edit_index >= 0 &&
                 s_prop_edit_index < s_design_doc.node_count &&
@@ -4402,13 +4246,13 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
             draw_panel();
             return true;
         }
-        if (key == 0xFF1B || key == 27)                     
+        if (key == 0xFF1B || key == 27)
         {
             s_prop_edit_active = false;
             draw_panel();
             return true;
         }
-        if (key == 0xFF08 || key == 127)                
+        if (key == 0xFF08 || key == 127)
         {
             int len = (int)strlen(s_prop_edit_buf);
             if (len > 0)
@@ -4429,81 +4273,9 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
     }
     }
 
-                          
-
-    if (ctrl && !shift && key == 78)                          
-    {
-        open_dialog(IDE_DIALOG_NEW_PROJECT, "");
-        return true;
-    }
-    if (ctrl && !shift && key == 79)                           
-    {
-        open_dialog(IDE_DIALOG_OPEN_FILE, "");
-        return true;
-    }
-    if (ctrl && !shift && key == 83)                   
-    {
-        if (s_active_file >= 0)
-            save_file(s_active_file);
-        return true;
-    }
-    if (ctrl && shift && key == 83)                             
-    {
-        ide_workspace_save_all();
-        draw_sidebar();
-        draw_tabs();
-        draw_status();
-        toast("Saved all files");
-        return true;
-    }
-    if (ctrl && !shift && key == 66)                    
-    {
-        project_build();
-        return true;
-    }
-    if (ctrl && !shift && key == 82)                  
-    {
-        project_run();
-        return true;
-    }
-    if (ctrl && !shift && key == 44)                       
-    {
-        if (s_settings_visible)
-            settings_window_close();
-        else
-            settings_window_open();
-        return true;
-    }
-
-    if (key == 0xFFC2)              
-    {
-        run_project_task(1);
-        return true;
-    }
-    if (key == 0xFFC4)                
-    {
-        run_project_task(0);
-        return true;
-    }
-    if (key == 0xFFC9)                            
-    {
-        if (s_editor && s_active_file >= 0)
-        {
-            int line = 1, column = 1;
-            aroma_code_editor_get_cursor_position(s_editor, &line, &column);
-            editor_on_definition(s_editor, line, column, NULL);
-        }
-        return true;
-    }
-    if (key == 0xFFC5)                       
-    {
-        menu_execute_action(IDE_ACTION_NEXT_PROBLEM);
-        return true;
-    }
-
     if (s_designer_visible)
     {
-        if (!ctrl && key == 0xFFFF)             
+        if (!ctrl && key == 0xFFFF)
         {
             designer_delete_selected();
             return true;
@@ -4516,27 +4288,27 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
             designer_nudge_selected(dx, dy);
             return true;
         }
-        if (ctrl && !shift && key == 26)             
+        if (ctrl && !shift && key == 26)
         {
             designer_history_undo();
             return true;
         }
-        if (ctrl && ((!shift && key == 25) || (shift && key == 26)))           
+        if (ctrl && ((!shift && key == 25) || (shift && key == 26)))
         {
             designer_history_redo();
             return true;
         }
-        if (ctrl && !shift && key == 4)             
+        if (ctrl && !shift && key == 4)
         {
             designer_duplicate_selected();
             return true;
         }
-        if (ctrl && !shift && key == 3)             
+        if (ctrl && !shift && key == 3)
         {
             designer_copy_selected();
             return true;
         }
-        if (ctrl && !shift && key == 22)             
+        if (ctrl && !shift && key == 22)
         {
             designer_paste_selected();
             return true;
@@ -4546,101 +4318,301 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
     if (!ctrl)
         return false;
 
-    if (!shift && key == 2)                       
-    {
-        menu_execute_action(IDE_ACTION_TOGGLE_SIDEBAR);
-        return true;
-    }
-
-    if (shift && key == 2)                          
-    {
-        run_project_task(0);
-        return true;
-    }
-    if (shift && key == 6)                                     
-    {
-        open_dialog(IDE_DIALOG_SEARCH, s_search_query);
-        return true;
-    }
-    if (shift && key == 14)                                
-    {
-        open_dialog(IDE_DIALOG_NEW_PROJECT, "");
-        return true;
-    }
-    if (shift && key == 15)                                 
-    {
-        ide_open_project_via_nfd();
-        return true;
-    }
-    if (shift && key == 19)                             
-    {
-        if (s_designer_visible)
-            designer_apply_to_file();
-        int saved = ide_workspace_save_all();
-        draw_tabs();
-        draw_status();
-        toast("Saved %d file%s", saved, saved == 1 ? "" : "s");
-        return true;
-    }
-    if (shift && key == 16)                                    
-    {
-        open_dialog(IDE_DIALOG_COMMAND_PALETTE, "");
-        return true;
-    }
-    if (shift && key == 10)                                        
-    {
-        panel_toggle_detach();
-        return true;
-    }
-
-    if (!shift && key == '/')  /* Ctrl+/ */
+    if (!shift && key == '/')
     {
         editor_toggle_line_comment();
         return true;
     }
 
-    switch (key)
+    return false;
+}
+
+static bool ide_shortcut_available(void)
+{
+    if (s_home_mode || s_changelog_visible || s_settings_visible)
+        return false;
+    if (s_dialog_open && s_dialog_mode != IDE_DIALOG_PROPERTIES)
+        return false;
+    if (s_dialog_open && s_dialog_mode == IDE_DIALOG_PROPERTIES &&
+        aroma_ui_get_focused_node() == s_dialog_canvas)
+        return false;
+    if (s_panel_detached && s_panel_detached_canvas &&
+        aroma_ui_get_focused_node() == s_panel_detached_canvas)
+        return false;
+    if (s_sidebar_detached && s_sidebar_detached_canvas &&
+        aroma_ui_get_focused_node() == s_sidebar_detached_canvas)
+        return false;
+    return true;
+}
+
+static bool ide_shortcut_menu_action(AromaEvent *event, void *user_data)
+{
+    (void)event;
+    if (!ide_shortcut_available())
+        return false;
+    menu_execute_action((IdeMenuAction)(intptr_t)user_data);
+    return true;
+}
+
+static bool ide_shortcut_command_palette(AromaEvent *event, void *user_data)
+{
+    (void)event;
+    (void)user_data;
+    if (!ide_shortcut_available())
+        return false;
+    open_dialog(IDE_DIALOG_COMMAND_PALETTE, "");
+    return true;
+}
+
+static bool ide_shortcut_go_to_file(AromaEvent *event, void *user_data)
+{
+    (void)event;
+    (void)user_data;
+    if (!ide_shortcut_available())
+        return false;
+    open_dialog(IDE_DIALOG_OPEN_FILE, "");
+    return true;
+}
+
+static bool ide_shortcut_settings(AromaEvent *event, void *user_data)
+{
+    (void)event;
+    (void)user_data;
+    if (s_home_mode || s_changelog_visible || s_dialog_open)
+        return false;
+    if (s_settings_visible)
+        settings_window_close();
+    else
+        settings_window_open();
+    return true;
+}
+
+static bool ide_shortcut_focus_editor(AromaEvent *event, void *user_data)
+{
+    (void)event;
+    (void)user_data;
+    if (s_menu_open || s_window_menu_open)
     {
-    case 14:             
-        open_dialog(IDE_DIALOG_NEW_FILE, "");
-        return true;
-    case 15:             
-        ide_open_file_via_nfd();
-        return true;
-    case 16:                              
-        open_dialog(IDE_DIALOG_COMMAND_PALETTE, "");
-        return true;
-    case 19:             
-        if (s_active_file >= 0)
-            save_file(s_active_file);
-        return true;
-    case 23:             
-        if (s_active_file >= 0)
-            close_tab(s_active_file);
-        return true;
-    case 10:                           
-    {
-        bool show = !s_panel_visible || s_panel_tab != 1;
-        s_panel_tab = 1;
-        if (show)
-        {
-            if (!s_panel_visible)
-                set_panel_visible(true);
-            aroma_ui_set_focused_node(s_panel_canvas);
-        }
-        else
-        {
-            set_panel_visible(false);
-            if (s_editor)
-                aroma_code_editor_focus(s_editor);
-        }
-        draw_panel();
+        close_menu();
         return true;
     }
-    default:
-        break;
+    if (!ide_shortcut_available())
+        return false;
+    if (s_designer_visible)
+    {
+        designer_set_visible(false);
+        return true;
+    }
+    if (s_markdown_visible)
+    {
+        markdown_switch_mode();
+        return true;
+    }
+    if (s_editor)
+    {
+        aroma_code_editor_focus(s_editor);
+        return true;
     }
     return false;
+}
+
+static bool ide_shortcut_fullscreen(AromaEvent *event, void *user_data)
+{
+    (void)event;
+    (void)user_data;
+    if (!ide_shortcut_available())
+        return false;
+    toggle_window_fullscreen(&s_title_fullscreen);
+    return true;
+}
+
+static bool ide_shortcut_zoom_in(AromaEvent *event, void *user_data)
+{
+    (void)event;
+    (void)user_data;
+    if (!ide_shortcut_available() || !s_designer_visible || s_designer_graph)
+        return false;
+    designer_zoom_in();
+    return true;
+}
+
+static bool ide_shortcut_zoom_out(AromaEvent *event, void *user_data)
+{
+    (void)event;
+    (void)user_data;
+    if (!ide_shortcut_available() || !s_designer_visible || s_designer_graph)
+        return false;
+    designer_zoom_out();
+    return true;
+}
+
+static bool ide_shortcut_zoom_fit(AromaEvent *event, void *user_data)
+{
+    (void)event;
+    (void)user_data;
+    if (!ide_shortcut_available() || !s_designer_visible || s_designer_graph)
+        return false;
+    designer_zoom_fit();
+    return true;
+}
+
+static int ide_active_tab_slot(void)
+{
+    for (int i = 0; i < s_tab_count; i++)
+        if (s_tabs[i] == s_active_file)
+            return i;
+    return -1;
+}
+
+/* Ctrl+Tab / Ctrl+PageDown and the reverse: cycle through open tabs. */
+static bool ide_shortcut_tab_cycle(AromaEvent *event, void *user_data)
+{
+    (void)event;
+    if (!ide_shortcut_available() || s_tab_count < 2)
+        return false;
+    int dir = (int)(intptr_t)user_data;
+    int cur = ide_active_tab_slot();
+    if (cur < 0)
+        cur = 0;
+    int next = (cur + dir + s_tab_count) % s_tab_count;
+    ide_open_file(s_tabs[next], false);
+    return true;
+}
+
+/* Ctrl+Shift+PageUp / PageDown: move the active tab left or right. */
+static bool ide_shortcut_tab_shift(AromaEvent *event, void *user_data)
+{
+    (void)event;
+    if (!ide_shortcut_available() || s_tab_count < 2)
+        return false;
+    int cur = ide_active_tab_slot();
+    int target = cur + (int)(intptr_t)user_data;
+    if (cur >= 0 && tab_move(cur, target))
+        draw_tabs();
+    return true;
+}
+
+/* Ctrl+Shift+T: reopen the most recently closed tab. */
+static bool ide_shortcut_tab_reopen(AromaEvent *event, void *user_data)
+{
+    (void)event;
+    (void)user_data;
+    if (!ide_shortcut_available())
+        return false;
+    while (s_closed_tab_count > 0)
+    {
+        int index = s_closed_tabs[--s_closed_tab_count];
+        if (index < 0 || index >= ide_file_count ||
+            !ide_files[index].path[0] || ide_files[index].open)
+            continue;
+        ide_open_file(index, false);
+        return true;
+    }
+    toast("No recently closed editors");
+    return true;
+}
+
+static void ide_register_shortcut_action(uint32_t key, uint16_t modifiers,
+                                         IdeMenuAction action)
+{
+    aroma_shortcut_register(key, modifiers, ide_shortcut_menu_action,
+                            (void *)(intptr_t)action, NULL);
+}
+
+static void ide_register_shortcuts(void)
+{
+    aroma_shortcut_clear();
+
+    ide_register_shortcut_action('n', AROMA_KEY_MOD_CTRL,
+                                 IDE_ACTION_NEW_FILE);
+    ide_register_shortcut_action('o', AROMA_KEY_MOD_CTRL,
+                                 IDE_ACTION_OPEN_FILE);
+    ide_register_shortcut_action('s', AROMA_KEY_MOD_CTRL, IDE_ACTION_SAVE);
+    ide_register_shortcut_action(
+        's', AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT, IDE_ACTION_SAVE_ALL);
+    ide_register_shortcut_action('w', AROMA_KEY_MOD_CTRL,
+                                 IDE_ACTION_CLOSE_EDITOR);
+    ide_register_shortcut_action(
+        'n', AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT, IDE_ACTION_NEW_PROJECT);
+    ide_register_shortcut_action(
+        'o', AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT, IDE_ACTION_OPEN_PROJECT);
+    ide_register_shortcut_action(
+        'b', AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT, IDE_ACTION_BUILD);
+    aroma_shortcut_register('p', AROMA_KEY_MOD_CTRL, ide_shortcut_go_to_file,
+                            NULL, NULL);
+    ide_register_shortcut_action('z', AROMA_KEY_MOD_CTRL, IDE_ACTION_UNDO);
+    ide_register_shortcut_action('y', AROMA_KEY_MOD_CTRL, IDE_ACTION_REDO);
+    ide_register_shortcut_action(
+        'z', AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT, IDE_ACTION_REDO);
+    ide_register_shortcut_action('x', AROMA_KEY_MOD_CTRL, IDE_ACTION_CUT);
+    ide_register_shortcut_action('c', AROMA_KEY_MOD_CTRL, IDE_ACTION_COPY);
+    ide_register_shortcut_action('v', AROMA_KEY_MOD_CTRL, IDE_ACTION_PASTE);
+    ide_register_shortcut_action('a', AROMA_KEY_MOD_CTRL, IDE_ACTION_SELECT_ALL);
+    ide_register_shortcut_action('f', AROMA_KEY_MOD_CTRL, IDE_ACTION_FIND);
+    ide_register_shortcut_action('b', AROMA_KEY_MOD_CTRL,
+                                 IDE_ACTION_TOGGLE_SIDEBAR);
+    ide_register_shortcut_action('j', AROMA_KEY_MOD_CTRL,
+                                 IDE_ACTION_TOGGLE_PANEL);
+    ide_register_shortcut_action(
+        'j', AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT,
+        IDE_ACTION_TOGGLE_PANEL_DETACH);
+    ide_register_shortcut_action(
+        'h', AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT, IDE_ACTION_HOME);
+    ide_register_shortcut_action(
+        'f', AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT,
+        IDE_ACTION_SEARCH_WORKSPACE);
+    ide_register_shortcut_action(0xFFC2, 0, IDE_ACTION_RUN);
+    ide_register_shortcut_action(0xFFC4, 0, IDE_ACTION_BUILD);
+    ide_register_shortcut_action(0xFFC5, 0, IDE_ACTION_NEXT_PROBLEM);
+    ide_register_shortcut_action(0xFFC9, 0, IDE_ACTION_DEFINITION);
+    ide_register_shortcut_action(0xFFC1, AROMA_KEY_MOD_ALT, IDE_ACTION_EXIT);
+
+    aroma_shortcut_register('p',
+                            AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT,
+                            ide_shortcut_command_palette, NULL, NULL);
+    aroma_shortcut_register(',', AROMA_KEY_MOD_CTRL, ide_shortcut_settings,
+                            NULL, NULL);
+    aroma_shortcut_register(0xFF09, AROMA_KEY_MOD_CTRL, ide_shortcut_tab_cycle,
+                            (void *)(intptr_t)1, NULL);
+    aroma_shortcut_register(0xFF09, AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT,
+                            ide_shortcut_tab_cycle, (void *)(intptr_t)-1,
+                            NULL);
+    aroma_shortcut_register(0xFF56, AROMA_KEY_MOD_CTRL, ide_shortcut_tab_cycle,
+                            (void *)(intptr_t)1, NULL);
+    aroma_shortcut_register(0xFF55, AROMA_KEY_MOD_CTRL, ide_shortcut_tab_cycle,
+                            (void *)(intptr_t)-1, NULL);
+    aroma_shortcut_register(0xFF56, AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT,
+                            ide_shortcut_tab_shift, (void *)(intptr_t)1, NULL);
+    aroma_shortcut_register(0xFF55, AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT,
+                            ide_shortcut_tab_shift, (void *)(intptr_t)-1, NULL);
+    aroma_shortcut_register('t', AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT,
+                            ide_shortcut_tab_reopen, NULL, NULL);
+    aroma_shortcut_register(0xFFC8, 0, ide_shortcut_fullscreen, NULL, NULL);
+    aroma_shortcut_register(27, 0, ide_shortcut_focus_editor, NULL, NULL);
+
+    aroma_shortcut_register('=', AROMA_KEY_MOD_CTRL, ide_shortcut_zoom_in,
+                            NULL, NULL);
+    aroma_shortcut_register(
+        '=', AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT, ide_shortcut_zoom_in,
+        NULL, NULL);
+    aroma_shortcut_register('+', AROMA_KEY_MOD_CTRL, ide_shortcut_zoom_in,
+                            NULL, NULL);
+    aroma_shortcut_register(
+        '+', AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT, ide_shortcut_zoom_in,
+        NULL, NULL);
+    aroma_shortcut_register(0xFFAB, AROMA_KEY_MOD_CTRL, ide_shortcut_zoom_in,
+                            NULL, NULL);
+    aroma_shortcut_register(
+        0xFFAB, AROMA_KEY_MOD_CTRL | AROMA_KEY_MOD_SHIFT,
+        ide_shortcut_zoom_in, NULL, NULL);
+    aroma_shortcut_register('-', AROMA_KEY_MOD_CTRL, ide_shortcut_zoom_out,
+                            NULL, NULL);
+    aroma_shortcut_register(0xFFAD, AROMA_KEY_MOD_CTRL, ide_shortcut_zoom_out,
+                            NULL, NULL);
+    aroma_shortcut_register('0', AROMA_KEY_MOD_CTRL, ide_shortcut_zoom_fit,
+                            NULL, NULL);
+    aroma_shortcut_register(0xFFB0, AROMA_KEY_MOD_CTRL, ide_shortcut_zoom_fit,
+                            NULL, NULL);
 }
 
 static void setup_events(void)
@@ -4648,6 +4620,12 @@ static void setup_events(void)
     subscribe_node(s_title_canvas, EVENT_TYPE_MOUSE_MOVE, title_on_move);
     subscribe_node(s_title_canvas, EVENT_TYPE_MOUSE_CLICK, title_on_click);
     subscribe_node(s_title_canvas, EVENT_TYPE_MOUSE_EXIT, title_on_exit);
+
+    /* The framework titlebar draws the window chrome.  This transparent
+     * overlay carries the IDE's menu and action controls on top of it. */
+    subscribe_node(s_title_actions_canvas, EVENT_TYPE_MOUSE_MOVE, title_on_move);
+    subscribe_node(s_title_actions_canvas, EVENT_TYPE_MOUSE_CLICK, title_on_click);
+    subscribe_node(s_title_actions_canvas, EVENT_TYPE_MOUSE_EXIT, title_on_exit);
 
     subscribe_node(s_rail_canvas, EVENT_TYPE_MOUSE_MOVE, rail_on_move);
     subscribe_node(s_rail_canvas, EVENT_TYPE_MOUSE_CLICK, rail_on_click);
@@ -4680,6 +4658,8 @@ static void setup_events(void)
                    designer_palette_on_exit);
     subscribe_node(s_designer_overlay, EVENT_TYPE_MOUSE_MOVE,
                    designer_overlay_move);
+    subscribe_node(s_designer_overlay, EVENT_TYPE_MOUSE_SCROLL,
+                   designer_canvas_on_scroll);
     subscribe_node(s_designer_overlay, EVENT_TYPE_MOUSE_CLICK,
                    designer_canvas_on_click);
     subscribe_node(s_designer_overlay, EVENT_TYPE_MOUSE_RELEASE,
@@ -4729,13 +4709,13 @@ static void setup_events(void)
     subscribe_node(s_menu_canvas, EVENT_TYPE_MOUSE_MOVE, menu_on_move);
     subscribe_node(s_menu_canvas, EVENT_TYPE_MOUSE_CLICK, menu_on_click);
 
-    subscribe_node(s_toast_canvas, EVENT_TYPE_MOUSE_CLICK, toast_on_click);
-
     subscribe_node(s_dialog_canvas, EVENT_TYPE_MOUSE_CLICK, dialog_on_click);
     subscribe_node(s_dialog_canvas, EVENT_TYPE_MOUSE_MOVE, dialog_on_move);
     subscribe_node(s_dialog_canvas, EVENT_TYPE_MOUSE_EXIT, dialog_on_exit);
     subscribe_node(s_dialog_canvas, EVENT_TYPE_MOUSE_SCROLL, props_on_scroll);
     subscribe_node(s_dialog_canvas, EVENT_TYPE_KEY_PRESS, dialog_on_key);
+
+    ide_register_shortcuts();
 }
 
 static void cache_nodes(IncenseRegistry *registry)
@@ -4752,7 +4732,21 @@ static void cache_nodes(IncenseRegistry *registry)
     s_editor_bg = find_widget(registry, "editor_bg");
     s_panel_bg = find_widget(registry, "panel_bg");
 
-                          
+    /* The markup uses a dark editor backdrop for the original dark shell.
+     * Keep it in sync with the active theme so the designer's gutters do not
+     * expose dark strips when the IDE is in light mode. */
+    if (s_editor_bg)
+        aroma_card_set_colors(s_editor_bg, C_EDITOR, C_BORDER);
+
+    /* Keep the bottom panel above the designer preview and its selection
+     * overlay.  The preview page/overlay can be larger than its viewport when
+     * zoomed to fit; without this the overflowing content covers the panel
+     * tabs and intercepts clicks on the detach button. */
+    if (s_panel_bg)
+        aroma_node_set_z_index(s_panel_bg, 110);
+    if (s_panel_canvas)
+        aroma_node_set_z_index(s_panel_canvas, 111);
+
     s_card_title_bg = find_widget(registry, "title_bg");
     s_card_rail_bg = find_widget(registry, "rail_bg");
     s_card_sidebar_bg = find_widget(registry, "sidebar_bg");
@@ -4763,18 +4757,43 @@ static void cache_nodes(IncenseRegistry *registry)
     s_card_panel_bg = find_widget(registry, "panel_bg");
     s_card_status_bg = find_widget(registry, "status_bg");
 
-                       
     s_div_title_bottom = find_widget(registry, "div_title_bottom");
     s_div_rail_right = find_widget(registry, "div_rail_right");
     s_div_outline_left = find_widget(registry, "div_outline_left");
     s_div_panel_top = find_widget(registry, "div_panel_top");
     s_div_status_top = find_widget(registry, "div_status_top");
+
+    /* A zoomed designer preview can be far larger than its viewport and the
+     * container does not clip it.  Lift all surrounding chrome above the
+     * preview (z 6..99) and its overlay (100) so overflow is hidden behind
+     * the title, tabs, sidebars and status bar instead of painting over
+     * them.  Menus (200), toasts (150) and dialogs (180) stay above. */
+    AromaNode *chrome_bg[] = {s_card_title_bg,      s_card_rail_bg,
+                              s_card_sidebar_bg,    s_card_tabs_bg,
+                              s_card_breadcrumb_bg, s_card_outline_bg,
+                              s_card_status_bg,     s_div_title_bottom,
+                              s_div_rail_right,     s_div_outline_left,
+                              s_div_panel_top,      s_div_status_top};
+    for (size_t i = 0; i < sizeof(chrome_bg) / sizeof(chrome_bg[0]); i++)
+        if (chrome_bg[i])
+            aroma_node_set_z_index(chrome_bg[i], 110);
+    AromaNode *chrome_fg[] = {s_title_canvas,  s_rail_canvas,
+                              s_sidebar_canvas, s_tabs_canvas,
+                              s_breadcrumb_canvas, s_outline_canvas,
+                              s_status_canvas};
+    for (size_t i = 0; i < sizeof(chrome_fg) / sizeof(chrome_fg[0]); i++)
+        if (chrome_fg[i])
+            aroma_node_set_z_index(chrome_fg[i], 111);
 }
 
 static void create_overlays(void)
 {
     if (!s_root)
         return;
+    s_title_actions_canvas = aroma_canvas_create(s_root, TITLE_ACTION_LEFT, 0, 1,
+                                                 TITLE_H);
+    if (s_title_actions_canvas)
+        aroma_node_set_z_index(s_title_actions_canvas, 100001);
     s_designer_toolbar = aroma_canvas_create(s_root, EDITOR_X, EDITOR_Y,
                                              editor_w, DESIGN_TOOLBAR_H);
     s_designer_palette = aroma_canvas_create(s_root, DESIGN_PALETTE_X,
@@ -4783,11 +4802,16 @@ static void create_overlays(void)
     s_designer_canvas = aroma_canvas_create(s_root, DESIGN_CANVAS_X,
                                             design_body_y, design_canvas_w,
                                             design_body_h);
-                                                                            
-                                                                    
     s_designer_preview = aroma_container_create(s_root, DESIGN_CANVAS_X,
                                                 design_body_y, design_canvas_w,
                                                 design_body_h);
+    if (s_designer_preview)
+    {
+        /* The live preview can be larger than the canvas when zoomed in.
+           Clip its children to the canvas viewport without changing the
+           preview's layout or scroll semantics. */
+        aroma_container_set_clip_children(s_designer_preview, true);
+    }
     s_designer_overlay = aroma_canvas_create(s_root, DESIGN_CANVAS_X,
                                              design_body_y, design_canvas_w,
                                              design_body_h);
@@ -4810,8 +4834,6 @@ static void create_overlays(void)
             aroma_node_set_hidden(designer_nodes[i], true);
         }
     }
-                                                                        
-                                                
     s_settings_canvas = aroma_canvas_create(s_root, EDITOR_X, EDITOR_Y,
                                             editor_w, editor_h);
     if (s_settings_canvas)
@@ -4826,12 +4848,6 @@ static void create_overlays(void)
         aroma_node_set_hidden(s_menu_canvas, true);
         aroma_node_set_layout_fill(s_menu_canvas);
     }
-    s_toast_canvas = aroma_canvas_create(s_root, win_w - 390, win_h - 116, 358, 64);
-    if (s_toast_canvas)
-    {
-        aroma_node_set_z_index(s_toast_canvas, 150);
-        aroma_node_set_hidden(s_toast_canvas, true);
-    }
     s_dialog_canvas = aroma_canvas_create(s_root, 0, 0, win_w, win_h);
     if (s_dialog_canvas)
     {
@@ -4839,82 +4855,14 @@ static void create_overlays(void)
         aroma_node_set_hidden(s_dialog_canvas, true);
         aroma_node_set_layout_fill(s_dialog_canvas);
     }
+    changelog_create_canvas(s_root);
 }
 
 static void apply_editor_palette(void)
 {
     if (!s_editor)
         return;
-    AromaCodeEditorPalette palette = aroma_code_editor_default_palette();
-    uint32_t accent = C_PRIMARY;
-    uint32_t accent_soft = (accent & 0x00FFFFFFu) | 0x55000000u;
-    uint32_t accent_faint = (accent & 0x00FFFFFFu) | 0x33000000u;
-
-    if (s_theme_is_dark)
-    {
-        palette.background = C_EDITOR;
-        palette.gutter_background = C_EDITOR;
-        palette.current_line = 0x12FFFFFFu;
-        palette.selection = accent_soft;
-        palette.text = 0xFFE5E5EAu;
-        palette.comment = 0xFF7C7C80u;
-        palette.keyword = 0xFFFF7AB2u;
-        palette.string = 0xFFFC6A5Du;
-        palette.number = 0xFFD9C97Cu;
-        palette.type = 0xFF5DD8FFu;
-        palette.function = 0xFF67B7A4u;
-        palette.property = 0xFF9CDCFEu;
-        palette.punctuation = 0xFFC7C7CCu;
-        palette.tag = 0xFFFF7AB2u;
-        palette.attribute = 0xFFFF9F0Au;
-        palette.gutter_text = 0xFF636366u;
-        palette.gutter_active = 0xFFF2F2F7u;
-        palette.cursor = accent;
-        palette.minimap = M3_SURFACE_HIGH;
-        palette.minimap_viewport = accent_faint;
-        palette.scrollbar = 0x55636366u;
-        palette.scrollbar_hover = M3_OUTLINE;
-        palette.popup_background = M3_SURFACE_HIGH;
-        palette.popup_border = M3_SURFACE_HIGHEST;
-        palette.popup_selection = accent_faint;
-        palette.error = C_RED;
-        palette.warning = C_YELLOW;
-        palette.info = C_CYAN;
-        palette.find_match = accent_soft;
-        palette.find_bar = M3_SURFACE_HIGH;
-    }
-    else
-    {
-        palette.background = C_EDITOR;
-        palette.gutter_background = 0xFFF2F2F7u;
-        palette.current_line = 0x0A000000u;
-        palette.selection = accent_faint;
-        palette.text = 0xFF1C1C1Eu;
-        palette.comment = 0xFF6C6C70u;
-        palette.keyword = 0xFF9B2393u;
-        palette.string = 0xFFC41A16u;
-        palette.number = 0xFF1C00CFu;
-        palette.type = 0xFF0B4F79u;
-        palette.function = 0xFF326D74u;
-        palette.property = 0xFF0F68A0u;
-        palette.punctuation = 0xFF3C3C43u;
-        palette.tag = 0xFF9B2393u;
-        palette.attribute = 0xFFB35C00u;
-        palette.gutter_text = 0xFF8E8E93u;
-        palette.gutter_active = 0xFF1C1C1Eu;
-        palette.cursor = accent;
-        palette.minimap = 0xFFF2F2F7u;
-        palette.minimap_viewport = accent_faint;
-        palette.scrollbar = 0x55636366u;
-        palette.scrollbar_hover = 0xFF8E8E93u;
-        palette.popup_background = 0xFFFFFFFFu;
-        palette.popup_border = 0xFFD1D1D6u;
-        palette.popup_selection = accent_faint;
-        palette.error = 0xFFFF3B30u;
-        palette.warning = 0xFFFF9500u;
-        palette.info = 0xFF32ADE6u;
-        palette.find_match = accent_soft;
-        palette.find_bar = 0xFFF2F2F7u;
-    }
+    AromaCodeEditorPalette palette;
+    theme_fill_editor_palette(&palette);
     aroma_code_editor_set_palette(s_editor, &palette);
 }

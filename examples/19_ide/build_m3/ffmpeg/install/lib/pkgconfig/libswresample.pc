@@ -1,0 +1,14 @@
+prefix=/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/ffmpeg/install
+exec_prefix=${prefix}
+libdir=/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/ffmpeg/install/lib
+includedir=/home/yassine/Projects/AromaUI/examples/19_ide/build_m3/ffmpeg/install/include
+
+Name: libswresample
+Description: FFmpeg audio resampling library
+Version: 6.1.100
+Requires: libavutil >= 60.8.100
+Requires.private: 
+Conflicts:
+Libs: -L${libdir}  -lswresample -lm -latomic
+Libs.private: 
+Cflags: -I${includedir}

@@ -35,6 +35,7 @@ add_library(aroma
     backends/aroma_abi.c
 
     widgets/aroma_window.c
+    widgets/aroma_titlebar.c
     widgets/aroma_container.c
     widgets/aroma_button.c
     widgets/aroma_slider.c

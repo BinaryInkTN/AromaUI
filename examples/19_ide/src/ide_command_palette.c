@@ -1,3 +1,7 @@
+static void designer_zoom_in(void);
+static void designer_zoom_out(void);
+static void designer_zoom_fit(void);
+
 static int cmd_match_score(const char *text, const char *filter)
 {
     if (!filter[0])
@@ -17,9 +21,9 @@ static int cmd_match_score(const char *text, const char *filter)
             if (consecutive > 1)
                 score += consecutive;
             else
-                score += 10;                                          
+                score += 10;
             if (!*f)
-                return score + 100;                       
+                return score + 100;
         }
         else
         {
@@ -43,8 +47,6 @@ static void cmd_palette_init(void)
 static void cmd_palette_filter(void)
 {
     s_cmd_filtered_count = 0;
-                                                                          
-                                                 
     typedef struct
     {
         int idx;
@@ -64,7 +66,6 @@ static void cmd_palette_filter(void)
             n++;
         }
     }
-                                            
     for (int i = 1; i < n; i++)
     {
         CmdScore key = scores[i];
@@ -83,7 +84,6 @@ static void cmd_palette_filter(void)
         s_cmd_selected = s_cmd_filtered_count > 0 ? s_cmd_filtered_count - 1 : 0;
     if (s_cmd_selected < 0)
         s_cmd_selected = 0;
-                      
     int visible = CMD_LIST_MAX;
     if (visible < 1)
         visible = 1;
@@ -105,19 +105,19 @@ static void cmd_palette_execute_selected(void)
     if (idx < 0 || idx >= CMD_COUNT)
         return;
     const CommandItem *cmd = &k_commands[idx];
-                      
+    bool already_recent = false;
     for (int i = 0; i < s_cmd_recent_count; i++)
     {
         if (s_cmd_recent[i] == idx)
         {
-                               
             for (int j = i; j > 0; j--)
                 s_cmd_recent[j] = s_cmd_recent[j - 1];
             s_cmd_recent[0] = idx;
-            return;
+            already_recent = true;
+            break;
         }
     }
-    if (s_cmd_recent_count < CMD_MAX)
+    if (!already_recent && s_cmd_recent_count < CMD_MAX)
     {
         for (int i = s_cmd_recent_count; i > 0; i--)
             s_cmd_recent[i] = s_cmd_recent[i - 1];
@@ -134,12 +134,10 @@ static void cmd_palette_execute_selected(void)
     {
         if (s_active_file >= 0)
             save_file(s_active_file);
-        toast("Saved");
     }
     else if (strcmp(label, "Save All") == 0)
     {
-        int saved = save_all_files_ex(true);
-        toast("Saved %d file%s", saved, saved == 1 ? "" : "s");
+        (void)save_all_files_ex(true);
     }
     else if (strcmp(label, "Close Editor") == 0)
     {
@@ -150,6 +148,8 @@ static void cmd_palette_execute_selected(void)
         open_dialog(IDE_DIALOG_NEW_PROJECT, "");
     else if (strcmp(label, "Open Project...") == 0)
         open_dialog(IDE_DIALOG_OPEN_PROJECT, "");
+    else if (strcmp(label, "Back to Home") == 0)
+        ide_request_home();
     else if (strcmp(label, "Build Project") == 0)
         project_build();
     else if (strcmp(label, "Run Project") == 0)
@@ -157,7 +157,6 @@ static void cmd_palette_execute_selected(void)
     else if (strcmp(label, "Clean Build") == 0)
     {
         project_build();
-        toast("Clean build started");
     }
     else if (strcmp(label, "Target: Linux") == 0)
         project_set_target(0);
@@ -259,48 +258,39 @@ static void cmd_palette_execute_selected(void)
     }
     else if (strcmp(label, "Go to File...") == 0)
         open_dialog(IDE_DIALOG_OPEN_FILE, "");
-    else if (strcmp(label, "Go to Definition") == 0)
-    {
-        if (s_active_file >= 0)
-        {
-                                                               
-            toast("Go to Definition not yet wired");
-        }
-        else
-        {
-            toast("No active file");
-        }
-    }
     else if (strcmp(label, "Search Workspace") == 0)
         open_dialog(IDE_DIALOG_SEARCH, "");
-    else if (strcmp(label, "Next Problem") == 0)
-    {
-                                             
-        toast("Next Problem not yet wired");
-    }
-    else if (strcmp(label, "Language Server") == 0)
-    {
-        toast(s_lsp_connected ? "LSP: Connected" : "LSP: Not connected");
-    }
     else if (strcmp(label, "Settings") == 0)
     {
         settings_window_open();
     }
+    else if (strcmp(label, "Setup Wizard") == 0)
+        ide_onboarding_request_from_workspace();
     else if (strcmp(label, "Command Palette") == 0)
     {
-                                               
         cmd_palette_filter();
         draw_dialog();
     }
-    else if (strcmp(label, "Recent Commands") == 0)
-    {
-                                                                
-    }
     else if (strcmp(label, "Changelog") == 0)
-        home_show_changelog();
+        changelog_show();
+    else if (strcmp(label, "Report a Bug") == 0)
+        open_dialog(IDE_DIALOG_BUG_REPORT, "");
     else if (strcmp(label, "Toggle Sidebar") == 0)
     {
-                                              
+    }
+    else if (strcmp(label, "Zoom In") == 0 ||
+             strcmp(label, "Zoom Out") == 0 ||
+             strcmp(label, "Fit Page") == 0)
+    {
+        if (!s_designer_visible || s_designer_graph)
+        {
+        }
+        else if (strcmp(label, "Zoom In") == 0)
+            designer_zoom_in();
+        else if (strcmp(label, "Zoom Out") == 0)
+            designer_zoom_out();
+        else
+            designer_zoom_fit();
     }
     else if (strcmp(label, "Focus Editor") == 0)
     {
@@ -314,7 +304,6 @@ static void open_dialog(IdeDialogMode mode, const char *initial);
 static void draw_dialog(void);
 static void close_dialog(void);
 static void draw_cmd_palette(void);
-static void open_properties_dialog(void);
 static void draw_properties_dialog(void);
 static void properties_dialog_submit(void);
 static void refresh_workspace(void);
@@ -323,6 +312,14 @@ static void reset_workspace_ui(void);
 static void open_initial_files(void);
 static void designer_sync_for_file(void);
 static void designer_set_visible(bool visible);
+static void designer_set_graph(bool graph);
+static void designer_zoom_in(void);
+static void designer_zoom_out(void);
+static void designer_zoom_fit(void);
+static void markdown_switch_mode(void);
+static void save_active_state(void);
+static void refresh_outline(void);
+static bool markdown_is_active_file(void);
 static void designer_apply_to_file(void);
 static void designer_draw_all(void);
 static int designer_history_push(void);
@@ -331,14 +328,10 @@ static bool designer_history_redo(void);
 static void designer_history_clear(void);
 static void wizard_open(void);
 static void wizard_close_widgets(void);
-static void wizard_set_step(int step);
 static bool wizard_validate_current(void);
-static void wizard_next(void);
-static void wizard_back(void);
 static void wizard_create_project(void);
 static void wizard_draw(void);
 static bool wizard_on_click(int x, int y);
-static void wizard_stepper_changed(AromaNode *node, int value, void *user_data);
 static void editor_on_definition(AromaNode *node, int line, int column,
                                  void *user_data);
 static void draw_title(void);
@@ -347,20 +340,13 @@ static void draw_sidebar(void);
 static void draw_tabs(void);
 static void draw_breadcrumb(void);
 static void draw_outline(void);
-static void draw_designer_tree(AromaNode *canvas, int x, int *y, int w, int depth);
 static void draw_panel(void);
 static void draw_status(void);
 static void draw_menu(void);
-static void draw_toast(void);
-static void draw_properties_content(AromaNode *canvas, int offset_x,
-                                    int offset_y, int canvas_w,
-                                    int canvas_h);
 static void markdown_preview_destroy(void);
 static void ide_claim_node(AromaNode *node);
 static int s_md_x = -1, s_md_y = -1, s_md_w = -1, s_md_h = -1;
 
-                                                                           
-                                                                       
 static bool markdown_preview_fit(void)
 {
     if (!s_markdown_webview)
@@ -377,7 +363,6 @@ static bool markdown_preview_fit(void)
         return false;
     aroma_webview_set_position(s_markdown_webview, wx, EDITOR_Y);
     aroma_webview_set_size(s_markdown_webview, ww, editor_h);
-                                                                         
     ide_claim_node(s_markdown_webview);
     s_md_x = wx;
     s_md_y = EDITOR_Y;
@@ -443,8 +428,6 @@ static void md_esc(MdBuf *b, const char *s, size_t n)
     }
 }
 
-                                                                            
-                                                 
 static size_t md_skip_code(const char *s, size_t n, size_t j)
 {
     size_t r = 0;
