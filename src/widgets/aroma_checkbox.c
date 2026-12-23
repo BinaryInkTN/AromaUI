@@ -1,5 +1,6 @@
 #include "widgets/aroma_checkbox.h"
 #include "core/aroma_common.h"
+#include "core/aroma_node.h"
 #include "core/aroma_event.h"
 #include "core/aroma_logger.h"
 #include "core/aroma_slab_alloc.h"
@@ -151,6 +152,12 @@ AromaNode* aroma_checkbox_create(AromaNode* parent, const char* label,
         return NULL;
     }
     aroma_node_set_draw_cb(node, aroma_checkbox_draw);
+    aroma_node_set_accessibility_role(node,
+                                      AROMA_ACCESSIBILITY_ROLE_CHECKBOX);
+    aroma_node_set_accessibility_label(node, data->label);
+    aroma_node_set_accessibility_state(node,
+                                      AROMA_ACCESSIBILITY_STATE_CHECKED,
+                                      data->checked);
 
     LOG_INFO("Checkbox created: label='%s'", data->label);
 
@@ -188,6 +195,8 @@ void aroma_checkbox_set_state(AromaNode* node, bool state)
     AromaCheckbox* data = (AromaCheckbox*)node->node_widget_ptr;
     if (data->checked != state) {
         data->checked = state;
+        aroma_node_set_accessibility_state(
+            node, AROMA_ACCESSIBILITY_STATE_CHECKED, state);
         aroma_node_invalidate(node);
         if (data->on_change) {
             data->on_change(data->checked, data->user_data);
@@ -316,7 +325,7 @@ static bool __checkbox_handle_event(AromaEvent* event, void* user_data)
         if (cur->node_type == NODE_TYPE_CONTAINER && aroma_container_is_scrollable(cur))
         {
             int scroll_x = 0, scroll_y = 0;
-            aroma_container_get_scroll(cur, &scroll_x, &scroll_y);
+            aroma_container_get_effective_scroll(cur, &scroll_x, &scroll_y);
             adjusted_x += scroll_x;
             adjusted_y += scroll_y;
         }

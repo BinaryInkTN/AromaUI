@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:label="Material You"
+        android:hasCode="true">
+        <activity android:name=".AromaActivity"
+                  android:label="Material You"
+                  android:exported="true"
+                  android:screenOrientation="portrait"
+                  android:configChanges="orientation|keyboardHidden|screenSize|density|screenLayout|smallestScreenSize">
+            <meta-data android:name="android.app.lib_name"
+                       android:value="aroma_app" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

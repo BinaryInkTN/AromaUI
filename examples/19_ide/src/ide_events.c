@@ -672,6 +672,42 @@ static const char *aroma_cli_path(void)
     return NULL;
 }
 
+#include <fcntl.h>
+
+/* Wraps `in` in single quotes for safe use in a /bin/sh command line,
+ * escaping embedded single quotes. Returns false if `out` is too small. */
+#define SHELL_QUOTE_MAX(n) ((n) * 4 + 3)
+static bool shell_quote(const char *in, char *out, size_t cap)
+{
+    size_t o = 0;
+    if (!in || cap < 3)
+        return false;
+    out[o++] = '\'';
+    for (; *in; in++)
+    {
+        if (*in == '\'')
+        {
+            if (o + 4 >= cap)
+                return false;
+            out[o++] = '\'';
+            out[o++] = '\\';
+            out[o++] = '\'';
+            out[o++] = '\'';
+        }
+        else
+        {
+            if (o + 1 >= cap)
+                return false;
+            out[o++] = *in;
+        }
+    }
+    if (o + 2 > cap)
+        return false;
+    out[o++] = '\'';
+    out[o] = '\0';
+    return true;
+}
+
 static bool command_available(const char *name)
 {
     char cmd[128];
@@ -742,10 +778,16 @@ static void android_scan_add(AndroidScan *scan, const char *serial,
 static void android_scan_list(AndroidScan *scan)
 {
     char cmd[PROJECT_CMD_MAX];
+    char q_helper[SHELL_QUOTE_MAX(PROJECT_PATH_MAX)];
+    char q_root[SHELL_QUOTE_MAX(PROJECT_PATH_MAX)];
     if (scan->helper[0])
-        snprintf(cmd, sizeof(cmd),
-                 "python3 \"%s\" adb-devices \"%s\" 2>/dev/null", scan->helper,
-                 scan->root);
+    {
+        if (!shell_quote(scan->helper, q_helper, sizeof(q_helper)) ||
+            !shell_quote(scan->root, q_root, sizeof(q_root)))
+            return;
+        snprintf(cmd, sizeof(cmd), "python3 %s adb-devices %s 2>/dev/null",
+                 q_helper, q_root);
+    }
     else
         snprintf(cmd, sizeof(cmd), "adb devices -l 2>/dev/null");
 
@@ -929,20 +971,42 @@ static bool android_dev_screenshot(const char *adb, const char *serial,
 {
     if (!android_dev_serial_safe(serial))
         return false;
-    static unsigned counter;
-    char tag[PROJECT_ANDROID_SERIAL_MAX];
-    snprintf(tag, sizeof(tag), "%s", serial);
-    for (char *p = tag; *p; p++)
-        if (!isalnum((unsigned char)*p))
-            *p = '_';
+    /* Unpredictable, exclusively-created temp file (no symlink tricks in
+     * /tmp). A random base name is reserved first, then ".png" is added. */
+    const char *tmpdir = getenv("TMPDIR");
+    if (!tmpdir || !tmpdir[0])
+        tmpdir = "/tmp";
+    char base[PROJECT_PATH_MAX];
+    snprintf(base, sizeof(base), "%s/ide_devshot_XXXXXX", tmpdir);
+    int base_fd = mkstemp(base);
+    if (base_fd < 0)
+        return false;
+    close(base_fd);
     char path[PROJECT_PATH_MAX];
-    snprintf(path, sizeof(path), "/tmp/ide_devshot_%s_%u.png", tag,
-             __atomic_add_fetch(&counter, 1, __ATOMIC_RELAXED));
+    if (snprintf(path, sizeof(path), "%s.png", base) >= (int)sizeof(path))
+    {
+        remove(base);
+        return false;
+    }
+    int png_fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+    remove(base);
+    if (png_fd < 0)
+        return false;
+    close(png_fd);
     char cmd[1024];
+    char q_adb[SHELL_QUOTE_MAX(PROJECT_PATH_MAX)];
+    char q_serial[SHELL_QUOTE_MAX(PROJECT_ANDROID_SERIAL_MAX)];
+    char q_path[SHELL_QUOTE_MAX(PROJECT_PATH_MAX)];
+    if (!shell_quote(adb, q_adb, sizeof(q_adb)) ||
+        !shell_quote(serial, q_serial, sizeof(q_serial)) ||
+        !shell_quote(path, q_path, sizeof(q_path)))
+    {
+        remove(path);
+        return false;
+    }
     snprintf(cmd, sizeof(cmd),
-             "timeout 8 \"%s\" -s \"%s\" exec-out screencap -p > \"%s\" "
-             "2>/dev/null",
-             adb, serial, path);
+             "timeout 8 %s -s %s exec-out screencap -p > %s 2>/dev/null",
+             q_adb, q_serial, q_path);
     int rc = system(cmd);
     struct stat st;
     int pw = 0, ph = 0;
@@ -1232,10 +1296,18 @@ static void project_android_select_device(int index)
     if (helper)
     {
         char cmd[PROJECT_CMD_MAX];
-        snprintf(cmd, sizeof(cmd), "python3 \"%s\" set-device \"%s\" \"%s\" "
-                                   " >/dev/null 2>&1",
-                 helper, s_project.root, s_project.android_serial);
-        (void)system(cmd);
+        char q_helper[SHELL_QUOTE_MAX(PROJECT_PATH_MAX)];
+        char q_root[SHELL_QUOTE_MAX(PROJECT_PATH_MAX)];
+        char q_serial[SHELL_QUOTE_MAX(PROJECT_ANDROID_SERIAL_MAX)];
+        if (shell_quote(helper, q_helper, sizeof(q_helper)) &&
+            shell_quote(s_project.root, q_root, sizeof(q_root)) &&
+            shell_quote(s_project.android_serial, q_serial, sizeof(q_serial)))
+        {
+            snprintf(cmd, sizeof(cmd),
+                     "python3 %s set-device %s %s >/dev/null 2>&1", q_helper,
+                     q_root, q_serial);
+            (void)system(cmd);
+        }
     }
     s_project_ui_dirty = true;
     draw_status();
@@ -2061,7 +2133,14 @@ static void *build_thread_fn(void *arg)
     char build_cmd[PROJECT_CMD_MAX];
     project_build_command(build_cmd, sizeof(build_cmd));
     char cmd[PROJECT_CMD_MAX * 2];
-    snprintf(cmd, sizeof(cmd), "cd \"%s\" && %s 2>&1 < /dev/null", s_project.root,
+    char q_root[SHELL_QUOTE_MAX(PROJECT_PATH_MAX)];
+    if (!shell_quote(s_project.root, q_root, sizeof(q_root)))
+    {
+        project_append_build_output("Project path is too long to quote\n");
+        s_project.is_building = false;
+        return NULL;
+    }
+    snprintf(cmd, sizeof(cmd), "cd %s && %s 2>&1 < /dev/null", q_root,
              build_cmd);
 
     FILE *fp = popen(cmd, "r");
@@ -2135,7 +2214,14 @@ static void *clean_thread_fn(void *arg)
     char clean_cmd[PROJECT_CMD_MAX];
     project_clean_command(clean_cmd, sizeof(clean_cmd));
     char cmd[PROJECT_CMD_MAX * 2];
-    snprintf(cmd, sizeof(cmd), "cd \"%s\" && %s 2>&1 < /dev/null", s_project.root,
+    char q_root[SHELL_QUOTE_MAX(PROJECT_PATH_MAX)];
+    if (!shell_quote(s_project.root, q_root, sizeof(q_root)))
+    {
+        project_append_build_output("Project path is too long to quote\n");
+        s_project.is_cleaning = false;
+        return NULL;
+    }
+    snprintf(cmd, sizeof(cmd), "cd %s && %s 2>&1 < /dev/null", q_root,
              clean_cmd);
 
     FILE *fp = popen(cmd, "r");
@@ -2204,7 +2290,14 @@ static void *run_thread_fn(void *arg)
     char run_cmd[PROJECT_CMD_MAX];
     project_run_command(run_cmd, sizeof(run_cmd));
     char cmd[PROJECT_CMD_MAX * 2];
-    snprintf(cmd, sizeof(cmd), "cd \"%s\" && %s 2>&1 < /dev/null", s_project.root,
+    char q_root[SHELL_QUOTE_MAX(PROJECT_PATH_MAX)];
+    if (!shell_quote(s_project.root, q_root, sizeof(q_root)))
+    {
+        project_append_build_output("Project path is too long to quote\n");
+        s_project.is_running = false;
+        return NULL;
+    }
+    snprintf(cmd, sizeof(cmd), "cd %s && %s 2>&1 < /dev/null", q_root,
              run_cmd);
 
     FILE *fp = popen(cmd, "r");
@@ -3682,6 +3775,7 @@ static void editor_on_change(AromaNode *node, const char *text_value, void *user
     free(file->text);
     file->text = copy;
     file->dirty = true;
+    ide_plugins_fire_text_change(file->path);
 
     if (s_edit_pending && s_edit_pending_file != s_active_file)
         editor_flush_pending(true);
@@ -4020,6 +4114,9 @@ static bool ide_global_key(AromaEvent *event, void *user_data)
 
     if (s_dialog_open && s_dialog_mode != IDE_DIALOG_PROPERTIES)
         return false;
+
+    if (ide_plugins_fire_key((unsigned)key, (unsigned)mods))
+        return true;
 
     if (s_dialog_open && s_dialog_mode == IDE_DIALOG_PROPERTIES &&
         aroma_ui_get_focused_node() == s_dialog_canvas)

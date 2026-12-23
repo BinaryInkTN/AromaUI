@@ -22,6 +22,9 @@ void aroma_snackbar_set_font(AromaNode* snackbar_node, AromaFont* font);
 void aroma_snackbar_set_colors(AromaNode* snackbar_node, uint32_t bg_color, uint32_t text_color);
 /* Radius in pixels; negative values restore the theme radius. */
 void aroma_snackbar_set_corner_radius(AromaNode* snackbar_node, float radius);
+/* Extra space below the snackbar (for example a bottom navigation bar).
+ * Zero restores the default margin. */
+void aroma_snackbar_set_bottom_inset(AromaNode* snackbar_node, int inset_px);
 void aroma_snackbar_show(AromaNode* snackbar_node);
 void aroma_snackbar_dismiss(AromaNode* snackbar_node);
 void aroma_snackbar_draw(AromaNode* snackbar_node, size_t window_id);

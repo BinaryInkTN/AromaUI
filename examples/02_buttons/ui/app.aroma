@@ -2,10 +2,6 @@ Window {
     width: 360
     height: 760
     title: "Buttons"
-    Theme {
-        base: material_pink
-        primary: #FF0000
-    }
     Label {
         text: "Trip to Kyoto"
         x: 16

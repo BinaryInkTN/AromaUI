@@ -121,9 +121,12 @@ int gles3_text_renderer_init(GLES3TextRenderer* renderer) {
 
         glBindVertexArray(__text_vao);
         glBindBuffer(GL_ARRAY_BUFFER, __text_vbo);
-        glBufferData(GL_ARRAY_BUFFER, MAX_BATCH_VERTICES * 4 * sizeof(float), NULL, GL_DYNAMIC_DRAW);
+        glBufferData(GL_ARRAY_BUFFER, MAX_BATCH_VERTICES * 8 * sizeof(float), NULL, GL_DYNAMIC_DRAW);
         glEnableVertexAttribArray(0);
-        glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
+        glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)0);
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 8 * sizeof(float),
+                              (void*)(4 * sizeof(float)));
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         glBindVertexArray(0);
     }
@@ -241,6 +244,12 @@ static int __pack_glyph_to_atlas(GLES3TextRenderer* renderer,
     return 1;
 }
 
+void gles3_text_renderer_set_fallback_face(GLES3TextRenderer* renderer, FT_Face face)
+{
+    if (!renderer) return;
+    renderer->fallback_face = face;
+}
+
 void gles3_text_renderer_load_font(GLES3TextRenderer* renderer, FT_Face face) {
     if (!renderer || !face) {
         LOG_ERROR("gles3_text_renderer_load_font: Invalid renderer or face");
@@ -333,6 +342,63 @@ void gles3_text_renderer_load_font(GLES3TextRenderer* renderer, FT_Face face) {
     LOG_INFO("Loaded %d glyphs into font atlas", renderer->glyph_count);
 }
 
+static unsigned char* __glyph_bitmap_to_gray(const FT_Bitmap *bm, unsigned char **owned)
+{
+    *owned = NULL;
+    if (!bm || !bm->buffer || bm->width == 0 || bm->rows == 0)
+        return NULL;
+
+    if (bm->pixel_mode == FT_PIXEL_MODE_GRAY) {
+        /* Ensure tightly packed rows. */
+        if ((int)bm->pitch == (int)bm->width)
+            return bm->buffer;
+        unsigned char *buf = (unsigned char *)malloc((size_t)bm->width * (size_t)bm->rows);
+        if (!buf) return NULL;
+        for (unsigned int row = 0; row < bm->rows; row++) {
+            const unsigned char *src = bm->buffer + (size_t)row * (size_t)bm->pitch;
+            memcpy(buf + (size_t)row * (size_t)bm->width, src, bm->width);
+        }
+        *owned = buf;
+        return buf;
+    }
+
+    if (bm->pixel_mode == FT_PIXEL_MODE_MONO) {
+        unsigned char *buf = (unsigned char *)malloc((size_t)bm->width * (size_t)bm->rows);
+        if (!buf) return NULL;
+        for (unsigned int row = 0; row < bm->rows; row++) {
+            const unsigned char *src = bm->buffer + (size_t)row * (size_t)bm->pitch;
+            for (unsigned int col = 0; col < bm->width; col++) {
+                unsigned char bit = (src[col >> 3] >> (7 - (col & 7))) & 1;
+                buf[(size_t)row * (size_t)bm->width + col] = bit ? 255 : 0;
+            }
+        }
+        *owned = buf;
+        return buf;
+    }
+
+    if (bm->pixel_mode == FT_PIXEL_MODE_BGRA) {
+        /* Convert color emoji bitmap to grayscale alpha for the GL_RED atlas. */
+        unsigned char *buf = (unsigned char *)malloc((size_t)bm->width * (size_t)bm->rows);
+        if (!buf) return NULL;
+        for (unsigned int row = 0; row < bm->rows; row++) {
+            const unsigned char *src = bm->buffer + (size_t)row * (size_t)bm->pitch;
+            for (unsigned int col = 0; col < bm->width; col++) {
+                const unsigned char *px = src + col * 4;
+                unsigned char b = px[0], g = px[1], r = px[2], a = px[3];
+                /* Luminance modulated by alpha so transparent areas stay empty. */
+                unsigned int lum = (unsigned int)(0.2126f * r + 0.7152f * g + 0.0722f * b);
+                unsigned int val = (lum * (unsigned int)a) / 255u;
+                if (val > 255u) val = 255u;
+                buf[(size_t)row * (size_t)bm->width + col] = (unsigned char)val;
+            }
+        }
+        *owned = buf;
+        return buf;
+    }
+
+    return NULL;
+}
+
 static GLES3Glyph* __get_glyph(GLES3TextRenderer* renderer, uint32_t codepoint) {
     if (!renderer) return NULL;
 
@@ -351,13 +417,40 @@ static GLES3Glyph* __get_glyph(GLES3TextRenderer* renderer, uint32_t codepoint) 
     }
 
     aroma_font_lock();
-    FT_Error error = FT_Load_Char(renderer->face, codepoint, FT_LOAD_RENDER);
+
+    FT_Face face = renderer->face;
+    FT_Int32 load_flags = FT_LOAD_RENDER;
+    FT_UInt idx = FT_Get_Char_Index(face, codepoint);
+    bool used_fallback = false;
+
+    if (idx == 0 && renderer->fallback_face) {
+        FT_UInt fb_idx = FT_Get_Char_Index(renderer->fallback_face, codepoint);
+        if (fb_idx != 0) {
+            face = renderer->fallback_face;
+            idx = fb_idx;
+            load_flags = FT_LOAD_RENDER | FT_LOAD_COLOR;
+            used_fallback = true;
+        }
+    }
+
+    FT_Error error = (idx == 0) ? 1 : FT_Load_Char(face, codepoint, load_flags);
+    if (error && !used_fallback && renderer->fallback_face) {
+        FT_UInt fb_idx = FT_Get_Char_Index(renderer->fallback_face, codepoint);
+        if (fb_idx != 0) {
+            error = FT_Load_Char(renderer->fallback_face, codepoint, FT_LOAD_RENDER | FT_LOAD_COLOR);
+            if (!error) {
+                face = renderer->fallback_face;
+                used_fallback = true;
+            }
+        }
+    }
+
     if (error) {
         aroma_font_unlock();
         return NULL;
     }
 
-    FT_GlyphSlot g = renderer->face->glyph;
+    FT_GlyphSlot g = face->glyph;
     if (!g) {
         aroma_font_unlock();
         return NULL;
@@ -373,13 +466,36 @@ static GLES3Glyph* __get_glyph(GLES3TextRenderer* renderer, uint32_t codepoint) 
         .atlas_index = 0
     };
 
+    /* Normalize fallback advance to the primary font's raster scale. */
+    if (used_fallback && face->size && face->size->metrics.x_ppem > 0 &&
+        renderer->face && renderer->face->size &&
+        renderer->face->size->metrics.x_ppem > 0 &&
+        face->size->metrics.x_ppem != renderer->face->size->metrics.x_ppem) {
+        float scale = (float)renderer->face->size->metrics.x_ppem /
+                      (float)face->size->metrics.x_ppem;
+        glyph.advance = (int)lroundf((float)glyph.advance * scale);
+        glyph.bearing_x = (int)lroundf((float)glyph.bearing_x * scale);
+        glyph.bearing_y = (int)lroundf((float)glyph.bearing_y * scale);
+        /* Don't scale bitmap pixel dimensions; the bitmap is what we have. */
+    }
+
     if (g->bitmap.width > 0 && g->bitmap.rows > 0) {
-        if (!__pack_glyph_to_atlas(renderer,
-                                   g->bitmap.buffer,
-                                   glyph.width, glyph.height,
-                                   &glyph.tex_u0, &glyph.tex_v0,
-                                   &glyph.tex_u1, &glyph.tex_v1,
-                                   &glyph.atlas_index)) {
+        unsigned char *owned = NULL;
+        unsigned char *pixels = __glyph_bitmap_to_gray(&g->bitmap, &owned);
+        if (pixels) {
+            if (!__pack_glyph_to_atlas(renderer,
+                                       pixels,
+                                       glyph.width, glyph.height,
+                                       &glyph.tex_u0, &glyph.tex_v0,
+                                       &glyph.tex_u1, &glyph.tex_v1,
+                                       &glyph.atlas_index)) {
+                glyph.width = 0;
+                glyph.height = 0;
+                glyph.tex_u0 = glyph.tex_v0 = glyph.tex_u1 = glyph.tex_v1 = 0.0f;
+            }
+            if (owned) free(owned);
+        } else {
+            /* Unsupported bitmap format; skip rendering but keep advance. */
             glyph.width = 0;
             glyph.height = 0;
             glyph.tex_u0 = glyph.tex_v0 = glyph.tex_u1 = glyph.tex_v1 = 0.0f;
@@ -458,6 +574,114 @@ static uint32_t __utf8_next(const char** p) {
     return v;
 }
 
+/* -------------------------------------------------------------------------
+ * Deferred text batch
+ *
+ * Labels used to be submitted with one draw call each.  Containers draw a
+ * background, then text, then the next item, so those draw calls interleave
+ * with the shape batch and force it to flush every few quads.  Text is now
+ * accumulated and submitted only when a later draw can overlap it (or at a
+ * clip/window boundary).  Runs of labels therefore collapse into one draw
+ * call while z-order stays intact wherever content actually overlaps.
+ * ---------------------------------------------------------------------- */
+
+static float s_text_vertices[MAX_BATCH_VERTICES * 8];
+static int s_text_vertex_count = 0;
+static GLuint s_text_vao = 0;
+static GLuint s_text_vbo = 0;
+static GLuint s_text_program = 0;
+static GLuint s_text_texture = 0;
+static GLint s_text_loc_projection = -1;
+static GLint s_text_loc_text = -1;
+static float s_text_projection[16];
+static size_t s_text_window = (size_t)-1;
+static float s_text_min_x = 0.0f;
+static float s_text_min_y = 0.0f;
+static float s_text_max_x = 0.0f;
+static float s_text_max_y = 0.0f;
+static bool s_text_bounds_valid = false;
+static GLES3TextFlushShapesCallback s_flush_shapes_cb = NULL;
+
+void gles3_text_set_flush_shapes_callback(GLES3TextFlushShapesCallback cb)
+{
+    s_flush_shapes_cb = cb;
+}
+
+static void __text_batch_reset(void)
+{
+    s_text_vertex_count = 0;
+    s_text_vao = 0;
+    s_text_vbo = 0;
+    s_text_program = 0;
+    s_text_texture = 0;
+    s_text_window = (size_t)-1;
+    s_text_bounds_valid = false;
+}
+
+static inline void __text_batch_vertex(float x, float y, float u, float v,
+                                       float r, float g, float b, float a)
+{
+    float *dst = &s_text_vertices[s_text_vertex_count * 8];
+    dst[0] = x;
+    dst[1] = y;
+    dst[2] = u;
+    dst[3] = v;
+    dst[4] = r;
+    dst[5] = g;
+    dst[6] = b;
+    dst[7] = a;
+    s_text_vertex_count++;
+}
+
+void gles3_text_flush(void)
+{
+    /* Backgrounds queued before these labels must hit the framebuffer
+     * first, otherwise the deferred text ends up behind its own card. */
+    if (s_flush_shapes_cb)
+        s_flush_shapes_cb();
+
+    if (s_text_vertex_count > 0 &&
+        s_text_vao != 0 && s_text_vbo != 0 &&
+        s_text_program != 0 && s_text_texture != 0)
+    {
+        glBindVertexArray(s_text_vao);
+        glBindBuffer(GL_ARRAY_BUFFER, s_text_vbo);
+        glBufferSubData(GL_ARRAY_BUFFER, 0,
+                        (GLsizeiptr)(s_text_vertex_count * 8 * sizeof(float)),
+                        s_text_vertices);
+        glUseProgram(s_text_program);
+        glUniformMatrix4fv(s_text_loc_projection, 1, GL_FALSE,
+                           s_text_projection);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, s_text_texture);
+        glUniform1i(s_text_loc_text, 0);
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
+                            GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glDrawArrays(GL_TRIANGLES, 0, s_text_vertex_count);
+        glBindVertexArray(0);
+    }
+
+    __text_batch_reset();
+}
+
+bool gles3_text_pending_overlaps(size_t window_id, int x, int y, int w, int h)
+{
+    if (s_text_vertex_count <= 0)
+        return false;
+    if (s_text_window != window_id)
+        return true;
+    if (!s_text_bounds_valid)
+        return false;
+
+    float fx = (float)x;
+    float fy = (float)y;
+    float fw = (float)w;
+    float fh = (float)h;
+    return !(fx >= s_text_max_x || fx + fw <= s_text_min_x ||
+             fy >= s_text_max_y || fy + fh <= s_text_min_y);
+}
+
 void gles3_text_render_text(GLES3TextRenderer* renderer, GLuint program,
                             const char* text, float x, float y, float scale,
                             uint32_t color, size_t window_id) {
@@ -482,10 +706,6 @@ void gles3_text_render_text(GLES3TextRenderer* renderer, GLuint program,
         return;
     }
 
-    if (platform->make_context_current) {
-        platform->make_context_current(window_id);
-    }
-
     int window_width, window_height;
     if (!platform->get_window_size) {
         LOG_ERROR("Platform interface missing for window size\n");
@@ -498,53 +718,15 @@ void gles3_text_render_text(GLES3TextRenderer* renderer, GLuint program,
         return;
     }
 
-    GLboolean blend_enabled = glIsEnabled(GL_BLEND);
-    GLint blend_src_rgb, blend_dst_rgb, blend_src_a, blend_dst_a;
-    glGetIntegerv(GL_BLEND_SRC_RGB, &blend_src_rgb);
-    glGetIntegerv(GL_BLEND_DST_RGB, &blend_dst_rgb);
-    glGetIntegerv(GL_BLEND_SRC_ALPHA, &blend_src_a);
-    glGetIntegerv(GL_BLEND_DST_ALPHA, &blend_dst_a);
-    GLint unpack_alignment;
-    glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpack_alignment);
-    GLint active_texture;
-    glGetIntegerv(GL_ACTIVE_TEXTURE, &active_texture);
-    GLint bound_texture;
-    glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound_texture);
-    GLint current_program;
-    glGetIntegerv(GL_CURRENT_PROGRAM, &current_program);
-    GLint array_buffer;
-    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &array_buffer);
-    GLint vertex_array;
-    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vertex_array);
-
     mat4x4 projection;
     mat4x4_ortho(projection, 0.0f, (float)window_width, (float)window_height, 0.0f, -1.0f, 1.0f);
 
     vec3 text_color;
     convert_hex_to_rgb(&text_color, color);
+    uint8_t alpha_byte = (uint8_t)((color >> 24) & 0xFFu);
+    float text_alpha = (alpha_byte == 0u) ? 1.0f : (float)alpha_byte / 255.0f;
 
-    glUseProgram(program);
-    glUniformMatrix4fv(glGetUniformLocation(program, "projection"), 1, GL_FALSE, (float*)projection);
-    glUniform3f(glGetUniformLocation(program, "textColor"),
-                text_color[0], text_color[1], text_color[2]);
-
-    glEnable(GL_BLEND);
-    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
-                        GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-
-    glBindVertexArray(renderer->vao);
-
-    float* batch_vertices = (float*)malloc(MAX_BATCH_VERTICES * 4 * sizeof(float));
-    if (!batch_vertices) {
-        LOG_ERROR("gles3_text_render_text: Failed to allocate batch buffer");
-        glBindVertexArray(0);
-        return;
-    }
-
-    int batch_count = 0;
     float current_x = x;
-    int current_atlas = -1;
     const char* p = text;
     uint32_t prev_codepoint = 0;
 
@@ -567,23 +749,29 @@ void gles3_text_render_text(GLES3TextRenderer* renderer, GLuint program,
             continue;
         }
 
-        if (g->atlas_index != current_atlas || batch_count >= MAX_BATCH_GLYPHS)
+        GLuint atlas_texture = renderer->atlases[g->atlas_index].texture_id;
+        if (s_text_vertex_count > 0 &&
+            (s_text_program != program ||
+             s_text_window != window_id ||
+             s_text_texture != atlas_texture ||
+             s_text_vao != renderer->vao ||
+             s_text_vbo != renderer->vbo ||
+             s_text_vertex_count + 6 > MAX_BATCH_VERTICES))
         {
-            if (batch_count > 0)
-            {
-                glBindBuffer(GL_ARRAY_BUFFER, renderer->vbo);
-                glBufferSubData(GL_ARRAY_BUFFER, 0, batch_count * 6 * 4 * sizeof(float), batch_vertices);
-                glDrawArrays(GL_TRIANGLES, 0, batch_count * 6);
-                batch_count = 0;
-            }
+            gles3_text_flush();
+        }
 
-            if (g->atlas_index != current_atlas)
-            {
-                current_atlas = g->atlas_index;
-                glActiveTexture(GL_TEXTURE0);
-                glBindTexture(GL_TEXTURE_2D, renderer->atlases[current_atlas].texture_id);
-                glUniform1i(glGetUniformLocation(program, "text"), 0);
-            }
+        if (s_text_vertex_count == 0)
+        {
+            s_text_program = program;
+            s_text_window = window_id;
+            s_text_texture = atlas_texture;
+            s_text_vao = renderer->vao;
+            s_text_vbo = renderer->vbo;
+            memcpy(s_text_projection, projection, sizeof(s_text_projection));
+            s_text_loc_projection = glGetUniformLocation(program, "projection");
+            s_text_loc_text = glGetUniformLocation(program, "text");
+            s_text_bounds_valid = false;
         }
 
         float x_pos = current_x + g->bearing_x * scale;
@@ -592,60 +780,44 @@ void gles3_text_render_text(GLES3TextRenderer* renderer, GLuint program,
         float w = (float)g->width * scale;
         float h = (float)g->height * scale;
 
-        int base = batch_count * 6 * 4;
+        __text_batch_vertex(x_pos,     y_pos,     g->tex_u0, g->tex_v0,
+                            text_color[0], text_color[1], text_color[2],
+                            text_alpha);
+        __text_batch_vertex(x_pos,     y_pos + h, g->tex_u0, g->tex_v1,
+                            text_color[0], text_color[1], text_color[2],
+                            text_alpha);
+        __text_batch_vertex(x_pos + w, y_pos + h, g->tex_u1, g->tex_v1,
+                            text_color[0], text_color[1], text_color[2],
+                            text_alpha);
+        __text_batch_vertex(x_pos,     y_pos,     g->tex_u0, g->tex_v0,
+                            text_color[0], text_color[1], text_color[2],
+                            text_alpha);
+        __text_batch_vertex(x_pos + w, y_pos + h, g->tex_u1, g->tex_v1,
+                            text_color[0], text_color[1], text_color[2],
+                            text_alpha);
+        __text_batch_vertex(x_pos + w, y_pos,     g->tex_u1, g->tex_v0,
+                            text_color[0], text_color[1], text_color[2],
+                            text_alpha);
 
-        batch_vertices[base + 0] = x_pos;
-        batch_vertices[base + 1] = y_pos;
-        batch_vertices[base + 2] = g->tex_u0;
-        batch_vertices[base + 3] = g->tex_v0;
+        if (!s_text_bounds_valid)
+        {
+            s_text_min_x = x_pos;
+            s_text_min_y = y_pos;
+            s_text_max_x = x_pos + w;
+            s_text_max_y = y_pos + h;
+            s_text_bounds_valid = true;
+        }
+        else
+        {
+            if (x_pos < s_text_min_x) s_text_min_x = x_pos;
+            if (y_pos < s_text_min_y) s_text_min_y = y_pos;
+            if (x_pos + w > s_text_max_x) s_text_max_x = x_pos + w;
+            if (y_pos + h > s_text_max_y) s_text_max_y = y_pos + h;
+        }
 
-        batch_vertices[base + 4] = x_pos;
-        batch_vertices[base + 5] = y_pos + h;
-        batch_vertices[base + 6] = g->tex_u0;
-        batch_vertices[base + 7] = g->tex_v1;
-
-        batch_vertices[base + 8] = x_pos + w;
-        batch_vertices[base + 9] = y_pos + h;
-        batch_vertices[base + 10] = g->tex_u1;
-        batch_vertices[base + 11] = g->tex_v1;
-
-        batch_vertices[base + 12] = x_pos;
-        batch_vertices[base + 13] = y_pos;
-        batch_vertices[base + 14] = g->tex_u0;
-        batch_vertices[base + 15] = g->tex_v0;
-
-        batch_vertices[base + 16] = x_pos + w;
-        batch_vertices[base + 17] = y_pos + h;
-        batch_vertices[base + 18] = g->tex_u1;
-        batch_vertices[base + 19] = g->tex_v1;
-
-        batch_vertices[base + 20] = x_pos + w;
-        batch_vertices[base + 21] = y_pos;
-        batch_vertices[base + 22] = g->tex_u1;
-        batch_vertices[base + 23] = g->tex_v0;
-
-        batch_count++;
         current_x += (float)g->advance * scale;
     }
 
-    if (batch_count > 0)
-    {
-        glBindBuffer(GL_ARRAY_BUFFER, renderer->vbo);
-        glBufferSubData(GL_ARRAY_BUFFER, 0, batch_count * 6 * 4 * sizeof(float), batch_vertices);
-        glDrawArrays(GL_TRIANGLES, 0, batch_count * 6);
-    }
-
-    free(batch_vertices);
-
-    if (!blend_enabled) glDisable(GL_BLEND);
-    glBlendFuncSeparate((GLenum)blend_src_rgb, (GLenum)blend_dst_rgb,
-                        (GLenum)blend_src_a, (GLenum)blend_dst_a);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, unpack_alignment);
-    glActiveTexture(active_texture);
-    glBindTexture(GL_TEXTURE_2D, bound_texture);
-    glUseProgram(current_program);
-    glBindBuffer(GL_ARRAY_BUFFER, array_buffer);
-    glBindVertexArray(vertex_array);
 }
 
 float gles3_text_measure_text(const GLES3TextRenderer* renderer, const char* text, float scale) {
@@ -697,6 +869,8 @@ void gles3_text_renderer_cleanup(GLES3TextRenderer* renderer) {
     if (!renderer) {
         return;
     }
+
+    gles3_text_flush();
 
     for (int i = 0; i < renderer->atlas_count; i++)
     {

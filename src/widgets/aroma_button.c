@@ -7,14 +7,68 @@
 #endif
 #include "backends/graphics/aroma_graphics_interface.h"
 #include "widgets/aroma_button.h"
+#include "aroma_m3_common.h"
 #include "core/aroma_style.h"
 #include "widgets/aroma_container.h"
 #include "core/aroma_slab_alloc.h"
 #include "core/aroma_logger.h"
 #include "aroma_dp.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+
+static void __button_fab_recompute(AromaButton *button, AromaNode *node)
+{
+    if (!button || !button->is_fab)
+        return;
+
+    int height;
+    switch (button->fab_size)
+    {
+    case AROMA_BUTTON_FAB_SMALL:
+        height = m3_dp(40);
+        break;
+    case AROMA_BUTTON_FAB_LARGE:
+        height = m3_dp(96);
+        break;
+    default:
+        height = m3_dp(56);
+        break;
+    }
+
+    if (button->label[0] != '\0')
+    {
+        AromaFont *font = button->font ? button->font : m3_default_font(node);
+        float text_w = m3_text_width(0, font, button->label, 1.0f);
+        int width = m3_dp(16) + m3_dp(24) + m3_dp(8) +
+                    (int)(text_w + 0.5f) + m3_dp(16);
+        if (button->icon[0] == '\0')
+            width -= m3_dp(24) + m3_dp(8);
+        if (width < m3_dp(80))
+            width = m3_dp(80);
+        button->rect.height = m3_dp(56);
+        button->rect.width = width;
+    }
+    else
+    {
+        button->rect.width = height;
+        button->rect.height = height;
+    }
+}
+
+static void __button_cleanup(AromaNode *node)
+{
+    if (!node || !node->node_widget_ptr)
+        return;
+    AromaButton *button = (AromaButton *)node->node_widget_ptr;
+    if (button->fab_ticker)
+    {
+        m3_ticker_cancel((AromaM3Ticker *)button->fab_ticker);
+        free(button->fab_ticker);
+        button->fab_ticker = NULL;
+    }
+}
 
 static void __button_request_redraw(void *user_data)
 {
@@ -99,6 +153,7 @@ AromaNode *aroma_button_create(AromaNode *parent, const char *label, int x, int 
         LOG_ERROR("Failed to allocate memory for button");
         return NULL;
     }
+    memset(button, 0, sizeof(*button));
 
     AromaNode *button_node = (AromaNode *)__add_child_node(NODE_TYPE_WIDGET, parent, button);
     if (!button_node)
@@ -108,7 +163,10 @@ AromaNode *aroma_button_create(AromaNode *parent, const char *label, int x, int 
         return NULL;
     }
 
+    button_node->destroy_cb = __button_cleanup;
     aroma_node_set_draw_cb(button_node, aroma_button_draw);
+    aroma_node_set_accessibility_role(button_node,
+                                      AROMA_ACCESSIBILITY_ROLE_BUTTON);
 
     button->rect.x = x;
     button->rect.y = y;
@@ -117,6 +175,7 @@ AromaNode *aroma_button_create(AromaNode *parent, const char *label, int x, int 
 
     strncpy(button->label, label, AROMA_BUTTON_LABEL_MAX - 1);
     button->label[AROMA_BUTTON_LABEL_MAX - 1] = '\0';
+    aroma_node_set_accessibility_label(button_node, button->label);
 
     button->state = BUTTON_STATE_IDLE;
     AromaTheme theme = aroma_theme_get_global();
@@ -153,6 +212,119 @@ AromaNode *aroma_button_create(AromaNode *parent, const char *label, int x, int 
 #endif
 
     return button_node;
+}
+
+AromaNode *aroma_button_create_fab(AromaNode *parent, int x, int y,
+                                  AromaButtonFabSize size,
+                                  AromaButtonFabVariant variant)
+{
+    if (!parent)
+        return NULL;
+
+    AromaButton *button = (AromaButton *)aroma_widget_alloc(sizeof(AromaButton));
+    if (!button)
+        return NULL;
+    memset(button, 0, sizeof(*button));
+
+    AromaNode *node = (AromaNode *)__add_child_node(NODE_TYPE_WIDGET, parent, button);
+    if (!node)
+    {
+        aroma_widget_free(button);
+        return NULL;
+    }
+
+    node->destroy_cb = __button_cleanup;
+    aroma_node_set_draw_cb(node, aroma_button_draw);
+
+    button->is_fab = true;
+    button->fab_size = size;
+    button->fab_variant = variant;
+    button->state = BUTTON_STATE_IDLE;
+    button->type = BUTTON_TYPE_FILLED;
+    button->rect.x = m3_dp(x);
+    button->rect.y = m3_dp(y);
+    button->corner_radius = m3_dp_f(16);
+    button->text_scale = 1.0f;
+    button->icon_padding = m3_dp(8);
+    button->active_pointer_id = -1;
+    button->fab_last_ms = aroma_time_now_ms();
+    aroma_node_set_accessibility_role(node, AROMA_ACCESSIBILITY_ROLE_BUTTON);
+    button->fab_ticker = calloc(1, sizeof(AromaM3Ticker));
+    __button_fab_recompute(button, node);
+    aroma_node_invalidate(node);
+    return node;
+}
+
+static AromaButton *aroma_button_from_node(AromaNode *node)
+{
+    if (!node || !node->node_widget_ptr)
+        return NULL;
+    return (AromaButton *)node->node_widget_ptr;
+}
+
+void aroma_button_set_fab_size(AromaNode *button_node, AromaButtonFabSize size)
+{
+    AromaButton *button = aroma_button_from_node(button_node);
+    if (!button)
+        return;
+    if (size != AROMA_BUTTON_FAB_SMALL && size != AROMA_BUTTON_FAB_REGULAR &&
+        size != AROMA_BUTTON_FAB_LARGE)
+        return;
+    button->fab_size = size;
+    __button_fab_recompute(button, button_node);
+    aroma_node_invalidate(button_node);
+}
+
+void aroma_button_set_fab_variant(AromaNode *button_node,
+                                  AromaButtonFabVariant variant)
+{
+    AromaButton *button = aroma_button_from_node(button_node);
+    if (!button)
+        return;
+    if (variant != AROMA_BUTTON_FAB_PRIMARY && variant != AROMA_BUTTON_FAB_TONAL &&
+        variant != AROMA_BUTTON_FAB_SURFACE)
+        return;
+    button->fab_variant = variant;
+    aroma_node_invalidate(button_node);
+}
+
+void aroma_button_set_fab_on_click(AromaNode *button_node, void (*callback)(void *),
+                                   void *user_data)
+{
+    AromaButton *button = aroma_button_from_node(button_node);
+    if (!button)
+        return;
+    button->fab_on_click = callback;
+    button->fab_user_data = user_data;
+}
+
+void aroma_button_set_disabled(AromaNode *button_node, bool disabled)
+{
+    AromaButton *button = aroma_button_from_node(button_node);
+    if (!button)
+        return;
+    button->disabled = disabled;
+    aroma_node_set_accessibility_state(button_node,
+                                       AROMA_ACCESSIBILITY_STATE_DISABLED,
+                                       disabled);
+    if (disabled)
+    {
+        button->state = BUTTON_STATE_IDLE;
+        button->active_pointer_id = -1;
+    }
+    aroma_node_invalidate(button_node);
+}
+
+void aroma_button_set_fab_colors(AromaNode *button_node, uint32_t background,
+                                 uint32_t foreground)
+{
+    AromaButton *button = aroma_button_from_node(button_node);
+    if (!button)
+        return;
+    button->fab_custom_colors = true;
+    button->fab_background = background;
+    button->fab_foreground = foreground;
+    aroma_node_invalidate(button_node);
 }
 
 void aroma_button_set_on_click(AromaNode *button_node, bool (*on_click)(AromaNode *, void *), void *user_data)
@@ -218,6 +390,12 @@ void aroma_button_set_colors(AromaNode *button_node, uint32_t idle_color, uint32
     button->pressed_color = pressed_color;
     button->text_color = text_color;
     button->use_theme_colors = false;
+    if (button->is_fab)
+    {
+        button->fab_custom_colors = true;
+        button->fab_background = idle_color;
+        button->fab_foreground = text_color;
+    }
     LOG_INFO("Button colors updated");
     aroma_node_invalidate(button_node);
 }
@@ -269,8 +447,15 @@ void aroma_button_set_font(AromaNode *button_node, AromaFont *font)
         return;
 
     button->font = font;
-    __aroma_button_autosize(button);
-    aroma_button_update_text_position(button);
+    if (button->is_fab)
+    {
+        __button_fab_recompute(button, button_node);
+    }
+    else
+    {
+        __aroma_button_autosize(button);
+        aroma_button_update_text_position(button);
+    }
     aroma_node_invalidate(button_node);
 }
 
@@ -306,8 +491,7 @@ void aroma_button_set_icon(AromaNode *button_node, const char *icon, AromaFont *
 
     if (icon)
     {
-        strncpy(button->icon, icon, 7);
-        button->icon[7] = '\0';
+        snprintf(button->icon, sizeof(button->icon), "%s", icon);
     }
     else
     {
@@ -315,7 +499,14 @@ void aroma_button_set_icon(AromaNode *button_node, const char *icon, AromaFont *
     }
 
     button->icon_font = icon_font;
-    __aroma_button_autosize(button);
+    if (button->is_fab)
+    {
+        __button_fab_recompute(button, button_node);
+    }
+    else
+    {
+        __aroma_button_autosize(button);
+    }
     aroma_node_invalidate(button_node);
 }
 
@@ -352,7 +543,7 @@ bool aroma_button_handle_mouse_event(AromaNode *button_node, int mouse_x, int mo
     if (!button_node)
         return false;
     AromaButton *button = (AromaButton *)button_node->node_widget_ptr;
-    if (!button)
+    if (!button || button->disabled)
         return false;
 
     int adjusted_x = mouse_x;
@@ -364,7 +555,7 @@ bool aroma_button_handle_mouse_event(AromaNode *button_node, int mouse_x, int mo
         if (cur->node_type == NODE_TYPE_CONTAINER && aroma_container_is_scrollable(cur))
         {
             int scroll_x = 0, scroll_y = 0;
-            aroma_container_get_scroll(cur, &scroll_x, &scroll_y);
+            aroma_container_get_effective_scroll(cur, &scroll_x, &scroll_y);
             adjusted_x += scroll_x;
             adjusted_y += scroll_y;
         }
@@ -389,10 +580,12 @@ bool aroma_button_handle_mouse_event(AromaNode *button_node, int mouse_x, int mo
                 LOG_INFO("Button clicked: %s", button->label);
                 button->on_click(button_node, button->user_data);
             }
+            if (button->is_fab && button->fab_on_click)
+                button->fab_on_click(button->fab_user_data);
         }
         else
         {
-            button->state = BUTTON_STATE_IDLE;
+            button->state = button->is_fab ? BUTTON_STATE_HOVER : BUTTON_STATE_IDLE;
             if (prev_state != BUTTON_STATE_HOVER && button->on_hover)
             {
                 LOG_INFO("Button hovered: %s", button->label);
@@ -412,16 +605,28 @@ bool aroma_button_handle_mouse_event(AromaNode *button_node, int mouse_x, int mo
 }
 void aroma_button_update_label(AromaNode *button_node, const char *label)
 {
-    if (!button_node || !label)
+    if (!button_node)
         return;
     AromaButton *button = (AromaButton *)button_node->node_widget_ptr;
     if (!button)
         return;
 
-    strncpy(button->label, label, AROMA_BUTTON_LABEL_MAX - 1);
-    button->label[AROMA_BUTTON_LABEL_MAX - 1] = '\0';
-    aroma_button_update_text_position(button);
+    snprintf(button->label, sizeof(button->label), "%s", label ? label : "");
+    aroma_node_set_accessibility_label(button_node, button->label);
+    if (button->is_fab)
+    {
+        __button_fab_recompute(button, button_node);
+    }
+    else
+    {
+        aroma_button_update_text_position(button);
+    }
     aroma_node_invalidate(button_node);
+}
+
+void aroma_button_set_label(AromaNode *button_node, const char *label)
+{
+    aroma_button_update_label(button_node, label);
 }
 
 static void aroma_button_apply_type_theme(AromaButton *button)
@@ -464,6 +669,140 @@ static void aroma_button_apply_type_theme(AromaButton *button)
     }
 }
 
+static void aroma_button_draw_fab(AromaButton *button, AromaNode *node,
+                                  size_t window_id)
+{
+    if (!button || !node || aroma_node_is_hidden(node) ||
+        !m3_node_is_visible(node))
+        return;
+    AromaGraphicsInterface *gfx = aroma_backend_abi.get_graphics_interface();
+    if (!gfx || !gfx->fill_rectangle)
+        return;
+
+    uint64_t now = aroma_time_now_ms();
+    float dt = button->fab_last_ms ? (float)(now - button->fab_last_ms) / 1000.0f : 0.016f;
+    button->fab_last_ms = now;
+    if (dt > 0.05f)
+        dt = 0.05f;
+    float factor = 1.0f - expf(-16.0f * dt);
+    bool hovered = button->state == BUTTON_STATE_HOVER ||
+                   button->state == BUTTON_STATE_PRESSED;
+    bool pressed = button->state == BUTTON_STATE_PRESSED;
+    float hover_target = hovered && !button->disabled ? 1.0f : 0.0f;
+    float press_target = pressed && !button->disabled ? 1.0f : 0.0f;
+    button->fab_hover_mix += (hover_target - button->fab_hover_mix) * factor;
+    button->fab_press_mix += (press_target - button->fab_press_mix) * factor;
+    bool animating = fabsf(button->fab_hover_mix - hover_target) > 0.003f ||
+                     fabsf(button->fab_press_mix - press_target) > 0.003f;
+    if (button->fab_ticker)
+        m3_ticker_set((AromaM3Ticker *)button->fab_ticker, node, animating);
+
+    AromaTheme theme = m3_theme();
+    uint32_t bg, fg;
+    if (button->fab_custom_colors)
+    {
+        bg = button->fab_background;
+        fg = button->fab_foreground;
+    }
+    else
+    {
+        switch (button->fab_variant)
+        {
+        case AROMA_BUTTON_FAB_TONAL:
+            bg = m3_secondary_container();
+            fg = m3_on_secondary_container();
+            break;
+        case AROMA_BUTTON_FAB_SURFACE:
+            bg = m3_surface_container_high();
+            fg = theme.colors.primary;
+            break;
+        case AROMA_BUTTON_FAB_PRIMARY:
+        default:
+            bg = m3_primary_container();
+            fg = m3_on_primary_container();
+            break;
+        }
+    }
+
+    if (button->disabled)
+    {
+        bg = aroma_color_blend(theme.colors.surface, fg, 0.12f);
+        fg = aroma_color_blend(fg, theme.colors.surface, 0.38f);
+    }
+    else
+    {
+        bg = m3_state_color(bg, fg, 0.08f * button->fab_hover_mix +
+                                    0.12f * button->fab_press_mix);
+    }
+
+    float radius;
+    if (button->label[0] != '\0')
+        radius = m3_dp_f(16);
+    else if (button->fab_size == AROMA_BUTTON_FAB_SMALL)
+        radius = m3_dp_f(12);
+    else if (button->fab_size == AROMA_BUTTON_FAB_LARGE)
+        radius = m3_dp_f(28);
+    else
+        radius = m3_dp_f(16);
+
+    float elevation = 2.0f + button->fab_hover_mix * 1.5f -
+                      button->fab_press_mix * 0.8f;
+    if (button->disabled)
+        elevation = 0.0f;
+    m3_draw_shadow(window_id, button->rect.x, button->rect.y, button->rect.width,
+                   button->rect.height, radius, elevation);
+
+    gfx->fill_rectangle(window_id, button->rect.x, button->rect.y,
+                        button->rect.width, button->rect.height, bg, true, radius);
+
+    AromaFont *font = button->font ? button->font : m3_default_font(node);
+    AromaFont *icon_font = button->icon_font ? button->icon_font : font;
+    int icon_size;
+    if (button->label[0] != '\0' || button->fab_size != AROMA_BUTTON_FAB_LARGE)
+        icon_size = m3_dp(24);
+    else
+        icon_size = m3_dp(36);
+
+    float text_scale = 1.0f;
+    if (font)
+    {
+        int natural = aroma_font_get_px_size(font);
+        if (natural > 0)
+            text_scale = (float)m3_dp(14) / (float)natural;
+        if (text_scale > 1.15f)
+            text_scale = 1.15f;
+        if (text_scale < 0.6f)
+            text_scale = 0.6f;
+    }
+
+    if (button->label[0] != '\0' && font)
+    {
+        float text_w = m3_text_width(window_id, font, button->label, text_scale);
+        int content_w = (button->icon[0] ? icon_size + m3_dp(8) : 0) +
+                        (int)(text_w + 0.5f);
+        int start_x = button->rect.x + (button->rect.width - content_w) / 2;
+        int cy = button->rect.y + button->rect.height / 2;
+        if (button->icon[0] && icon_font)
+        {
+            m3_draw_icon(window_id, icon_font, button->icon,
+                         start_x + icon_size / 2, cy, icon_size, fg);
+            start_x += icon_size + m3_dp(8);
+        }
+        int line_h = (int)(aroma_font_get_line_height(font) * text_scale + 0.5f);
+        int text_x = start_x;
+        int max_w = button->rect.x + button->rect.width - m3_dp(16) - text_x;
+        m3_draw_text(window_id, font, button->label, text_x,
+                     cy - line_h / 2, max_w, fg, text_scale);
+    }
+    else
+    {
+        int cy = button->rect.y + button->rect.height / 2;
+        int cx = button->rect.x + button->rect.width / 2;
+        if (button->icon[0] && icon_font)
+            m3_draw_icon(window_id, icon_font, button->icon, cx, cy, icon_size, fg);
+    }
+}
+
 void aroma_button_draw(AromaNode *button_node, size_t window_id)
 {
     if (!button_node)
@@ -483,6 +822,12 @@ void aroma_button_draw(AromaNode *button_node, size_t window_id)
     if (!gfx)
     {
         LOG_ERROR("Graphics interface not available");
+        return;
+    }
+
+    if (button->is_fab)
+    {
+        aroma_button_draw_fab(button, button_node, window_id);
         return;
     }
 
@@ -547,7 +892,9 @@ void aroma_button_draw(AromaNode *button_node, size_t window_id)
             button->rect.y,
             button->rect.width,
             button->rect.height,
-            button->idle_color,
+            button->use_theme_colors
+                ? aroma_theme_get_global().colors.border
+                : button->idle_color,
             (int)AROMA_DP(1) < 1 ? 1 : (int)AROMA_DP(1),
             true,
             button->corner_radius);
@@ -656,13 +1003,6 @@ void aroma_button_destroy(AromaNode *button_node)
 {
     if (!button_node)
         return;
-    AromaButton *button = (AromaButton *)button_node->node_widget_ptr;
-    if (button)
-    {
-        aroma_widget_free(button);
-
-        button_node->node_widget_ptr = NULL;
-    }
     __destroy_node(button_node);
     LOG_INFO("Button destroyed");
 }
@@ -672,7 +1012,7 @@ static bool __button_default_mouse_handler(AromaEvent *event, void *user_data)
     if (!event || !event->target_node)
         return false;
     AromaButton *btn = (AromaButton *)event->target_node->node_widget_ptr;
-    if (!btn)
+    if (!btn || btn->disabled)
         return false;
 
     AromaButtonState prev_state = btn->state;

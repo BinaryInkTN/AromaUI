@@ -25,10 +25,15 @@
 #include "aroma_animation.h"
 #include "aroma_node.h"
 #include "aroma_slab_alloc.h"
-
+#include <math.h>
 #include <stdio.h>
+#include <stdatomic.h>
 #ifndef _WIN32
 #include <unistd.h>
+#if !defined(__EMSCRIPTEN__) && !defined(ESP32)
+#include <pthread.h>
+#define TEST_HAS_PTHREADS 1
+#endif
 #else
 #include <windows.h>
 #endif
@@ -587,6 +592,301 @@ static void test_animation_explicit_tick(void)
     aroma_timer_shutdown();
 }
 
+#ifdef TEST_HAS_PTHREADS
+static atomic_int s_mt_custom_steps = 0;
+static atomic_int s_mt_complete_count = 0;
+static pthread_t  s_mt_cb_thread;
+static atomic_int s_mt_cb_recorded = 0;
+
+static void on_mt_custom_step(AromaNode *target, float current_val, void *user_data)
+{
+    (void)target;
+    (void)current_val;
+    (void)user_data;
+    atomic_fetch_add(&s_mt_custom_steps, 1);
+    if (atomic_exchange(&s_mt_cb_recorded, 1) == 0)
+        s_mt_cb_thread = pthread_self();
+}
+
+static void on_mt_complete(AromaNode *target, void *user_data)
+{
+    (void)target;
+    (void)user_data;
+    atomic_fetch_add(&s_mt_complete_count, 1);
+}
+
+static void test_animation_parallel_worker_pool(void)
+{
+    __node_system_init();
+    aroma_timer_init();
+    aroma_animation_manager_init();
+
+    CHECK(aroma_animation_get_worker_count() >= 2,
+          "worker pool creates at least 2 worker threads");
+
+    void *w_root = aroma_widget_alloc(32);
+    AromaNode *root = __create_node(NODE_TYPE_ROOT, NULL, w_root);
+
+    enum { N = 128 };
+    AromaNode *nodes[N];
+    AromaRect *rects[N];
+    for (int i = 0; i < N; i++) {
+        void *w = aroma_widget_alloc(32);
+        nodes[i] = __add_child_node(NODE_TYPE_WIDGET, root, w);
+        rects[i] = (AromaRect *)w;
+        rects[i]->width = 10;
+        rects[i]->height = 10;
+    }
+
+    atomic_store(&s_mt_custom_steps, 0);
+    atomic_store(&s_mt_complete_count, 0);
+
+    uint64_t t0 = aroma_time_now_ms();
+    for (int i = 0; i < N; i++) {
+        AromaAnimation *a = NULL;
+        if (i % 4 == 0) {
+            a = aroma_animation_start(nodes[i], AROMA_ANIM_SLIDE_X, 0.0f, 100.0f, 100);
+        } else if (i % 4 == 1) {
+            a = aroma_animation_start(nodes[i], AROMA_ANIM_FADE, 0.0f, 0.5f, 100);
+        } else if (i % 4 == 2) {
+            a = aroma_animation_start(nodes[i], AROMA_ANIM_SCALE_X, 10.0f, 200.0f, 100);
+        } else {
+            a = aroma_animation_start_custom(nodes[i], 0.0f, 50.0f, 100,
+                                             on_mt_custom_step, NULL);
+        }
+        if (a) {
+            a->start_time = t0;
+            aroma_animation_set_easing(a, (AromaEasingType)(i % 7));
+            aroma_animation_set_on_complete(a, on_mt_complete);
+        }
+    }
+
+    aroma_animation_tick(t0 + 25);
+    aroma_animation_tick(t0 + 50);
+    aroma_animation_tick(t0 + 75);
+    aroma_animation_tick(t0 + 150);
+
+    int slide_ok = 1, fade_ok = 1, scale_ok = 1, stopped_ok = 1;
+    for (int i = 0; i < N; i++) {
+        if (i % 4 == 0 && rects[i]->x != 100) slide_ok = 0;
+        if (i % 4 == 1 && fabsf(nodes[i]->opacity - 0.5f) > 0.01f) fade_ok = 0;
+        if (i % 4 == 2 && rects[i]->width != 200) scale_ok = 0;
+        if (aroma_animation_is_running_on(nodes[i])) stopped_ok = 0;
+    }
+
+    CHECK(slide_ok, "parallel batch slide_x settles");
+    CHECK(fade_ok, "parallel batch fade settles");
+    CHECK(scale_ok, "parallel batch scale_x settles");
+    CHECK(stopped_ok, "parallel batch all animations completed");
+    CHECK(atomic_load(&s_mt_custom_steps) == (N / 4) * 4,
+          "parallel batch custom callbacks all ran");
+    CHECK(atomic_load(&s_mt_complete_count) == N,
+          "parallel batch completion callbacks all ran");
+
+    aroma_animation_cleanup_all();
+    __destroy_node(root);
+    __node_system_destroy();
+    aroma_animation_manager_shutdown();
+    aroma_timer_shutdown();
+}
+
+static void test_animation_background_thread_async(void)
+{
+    __node_system_init();
+    aroma_timer_init();
+    aroma_animation_manager_init();
+    aroma_animation_set_multithreaded(true);
+    CHECK(aroma_animation_is_multithreaded(), "multithreaded background mode enabled");
+
+    void *w_root = aroma_widget_alloc(32);
+    AromaNode *root = __create_node(NODE_TYPE_ROOT, NULL, w_root);
+    void *w1 = aroma_widget_alloc(32);
+    AromaNode *n1 = __add_child_node(NODE_TYPE_WIDGET, root, w1);
+    void *w2 = aroma_widget_alloc(32);
+    AromaNode *n2 = __add_child_node(NODE_TYPE_WIDGET, root, w2);
+    void *w3 = aroma_widget_alloc(32);
+    AromaNode *n3 = __add_child_node(NODE_TYPE_WIDGET, root, w3);
+
+    atomic_store(&s_mt_custom_steps, 0);
+    atomic_store(&s_mt_complete_count, 0);
+
+    AromaAnimation *a1 = aroma_animation_start(n1, AROMA_ANIM_SLIDE_X, 0.0f, 200.0f, 80);
+    AromaAnimation *a2 = aroma_animation_start(n2, AROMA_ANIM_FADE, 0.0f, 1.0f, 80);
+    AromaAnimation *a3 = aroma_animation_start_custom(n3, 0.0f, 100.0f, 80,
+                                                      on_mt_custom_step, NULL);
+    aroma_animation_set_easing(a1, AROMA_EASE_LINEAR);
+    aroma_animation_set_easing(a2, AROMA_EASE_LINEAR);
+    aroma_animation_set_easing(a3, AROMA_EASE_LINEAR);
+    aroma_animation_set_on_complete(a3, on_mt_complete);
+
+    /* Wait without calling aroma_timer_tick() or aroma_animation_tick() */
+    for (int i = 0; i < 40 && atomic_load(&s_mt_complete_count) == 0; i++)
+        usleep(15000);
+    usleep(30000);
+
+    CHECK(((AromaRect *)w1)->x == 200, "background thread completes slide_x");
+    CHECK(fabsf(n2->opacity - 1.0f) < 0.01f, "background thread completes fade");
+    CHECK(atomic_load(&s_mt_custom_steps) >= 2, "background thread ticks custom cb");
+    CHECK(atomic_load(&s_mt_complete_count) == 1, "background thread fires on_complete");
+    CHECK(!aroma_animation_is_running_on(n1), "background animation n1 finished");
+
+    /* Pause/resume in background thread mode */
+    atomic_store(&s_mt_complete_count, 0);
+    AromaAnimation *ap = aroma_animation_start_custom(n1, 0.0f, 100.0f, 200,
+                                                      on_mt_custom_step, NULL);
+    aroma_animation_set_easing(ap, AROMA_EASE_LINEAR);
+    aroma_animation_set_on_complete(ap, on_mt_complete);
+    usleep(60000);
+    aroma_animation_pause_all();
+    usleep(25000);
+    int steps_paused = atomic_load(&s_mt_custom_steps);
+    usleep(120000);
+    CHECK(atomic_load(&s_mt_custom_steps) == steps_paused,
+          "background thread respects pause_all");
+    CHECK(atomic_load(&s_mt_complete_count) == 0,
+          "paused background animation does not complete");
+
+    aroma_animation_resume_all();
+    for (int i = 0; i < 40 && atomic_load(&s_mt_complete_count) == 0; i++)
+        usleep(15000);
+    CHECK(atomic_load(&s_mt_complete_count) == 1,
+          "resumed background animation completes");
+
+    aroma_animation_set_multithreaded(false);
+    CHECK(!aroma_animation_is_multithreaded(), "multithreaded background mode disabled");
+
+    aroma_animation_cleanup_all();
+    __destroy_node(root);
+    __node_system_destroy();
+    aroma_animation_manager_shutdown();
+    aroma_timer_shutdown();
+}
+
+static void test_animation_ui_staged_commit(void)
+{
+    extern bool g_ui_initialized;
+    bool prev_ui = g_ui_initialized;
+
+    __node_system_init();
+    aroma_timer_init();
+    aroma_animation_manager_init();
+    g_ui_initialized = true;
+    aroma_animation_set_multithreaded(true);
+
+    void *w_root = aroma_widget_alloc(32);
+    AromaNode *root = __create_node(NODE_TYPE_ROOT, NULL, w_root);
+    void *w1 = aroma_widget_alloc(32);
+    AromaNode *n1 = __add_child_node(NODE_TYPE_WIDGET, root, w1);
+
+    atomic_store(&s_mt_custom_steps, 0);
+    atomic_store(&s_mt_complete_count, 0);
+    atomic_store(&s_mt_cb_recorded, 0);
+
+    AromaAnimation *a = aroma_animation_start_custom(n1, 0.0f, 100.0f, 50,
+                                                     on_mt_custom_step, NULL);
+    aroma_animation_set_on_complete(a, on_mt_complete);
+
+    for (int i = 0; i < 30 && !aroma_animation_has_pending_commits(); i++)
+        usleep(15000);
+    usleep(90000);
+
+    CHECK(aroma_animation_has_pending_commits(),
+          "UI mode stages background updates for main thread");
+    CHECK(atomic_load(&s_mt_complete_count) == 0,
+          "UI mode defers on_complete until main-thread commit");
+
+    pthread_t main_tid = pthread_self();
+    aroma_animation_commit_pending();
+
+    CHECK(!aroma_animation_has_pending_commits(),
+          "commit_pending clears pending flag");
+    CHECK(atomic_load(&s_mt_custom_steps) >= 1,
+          "commit_pending invokes staged custom_cb");
+    CHECK(atomic_load(&s_mt_complete_count) == 1,
+          "commit_pending invokes staged on_complete");
+    CHECK(pthread_equal(s_mt_cb_thread, main_tid),
+          "UI mode callbacks execute on main thread");
+
+    g_ui_initialized = prev_ui;
+    aroma_animation_cleanup_all();
+    __destroy_node(root);
+    __node_system_destroy();
+    aroma_animation_manager_shutdown();
+    aroma_timer_shutdown();
+}
+
+typedef struct {
+    AromaNode **nodes;
+    int         count;
+    int         tid_idx;
+} AnimStressArg;
+
+static void *anim_stress_worker(void *arg)
+{
+    AnimStressArg *s = (AnimStressArg *)arg;
+    for (int iter = 0; iter < 150; iter++) {
+        AromaNode *n = s->nodes[(iter + s->tid_idx) % s->count];
+        AromaAnimation *a = aroma_animation_start(
+            n, (AromaAnimationType)(1 + (iter % 5)), 0.0f, 100.0f, 40);
+        if (a) {
+            aroma_animation_set_easing(a, (AromaEasingType)(iter % 7));
+            aroma_animation_set_loop(a, (iter % 3) == 0);
+        }
+        (void)aroma_animation_is_running_on(n);
+        if ((iter % 5) == 0)
+            aroma_animation_stop(n);
+        if ((iter % 11) == 0)
+            aroma_animation_cleanup_node(n);
+        if ((iter % 25) == 0)
+            usleep(1000);
+    }
+    return NULL;
+}
+
+static void test_animation_concurrent_api_stress(void)
+{
+    __node_system_init();
+    aroma_timer_init();
+    aroma_animation_manager_init();
+    aroma_animation_set_multithreaded(true);
+
+    void *w_root = aroma_widget_alloc(32);
+    AromaNode *root = __create_node(NODE_TYPE_ROOT, NULL, w_root);
+
+    enum { N = 16, T = 4 };
+    AromaNode *nodes[N];
+    for (int i = 0; i < N; i++) {
+        void *w = aroma_widget_alloc(32);
+        nodes[i] = __add_child_node(NODE_TYPE_WIDGET, root, w);
+    }
+
+    pthread_t threads[T];
+    AnimStressArg args[T];
+    for (int t = 0; t < T; t++) {
+        args[t] = (AnimStressArg){ .nodes = nodes, .count = N, .tid_idx = t * 3 };
+        pthread_create(&threads[t], NULL, anim_stress_worker, &args[t]);
+    }
+
+    for (int i = 0; i < 20; i++) {
+        aroma_animation_tick(aroma_time_now_ms());
+        if (i == 5) aroma_animation_pause_all();
+        if (i == 10) aroma_animation_resume_all();
+        usleep(2000);
+    }
+
+    for (int t = 0; t < T; t++)
+        pthread_join(threads[t], NULL);
+
+    CHECK(1, "concurrent multi-thread API stress completed without deadlock or crash");
+
+    aroma_animation_cleanup_all();
+    __destroy_node(root);
+    __node_system_destroy();
+    aroma_animation_manager_shutdown();
+    aroma_timer_shutdown();
+}
+#endif
+
 void run_timing_tests(int *passed, int *failed)
 {
     s_passed = 0;
@@ -600,6 +900,12 @@ void run_timing_tests(int *passed, int *failed)
     test_animation_stall_clamp();
     test_animation_destroy_in_callback();
     test_animation_explicit_tick();
+#ifdef TEST_HAS_PTHREADS
+    test_animation_parallel_worker_pool();
+    test_animation_background_thread_async();
+    test_animation_ui_staged_commit();
+    test_animation_concurrent_api_stress();
+#endif
     printf("Aroma Timing: %d passed, %d failed\n", s_passed, s_failed);
     *passed = s_passed;
     *failed = s_failed;

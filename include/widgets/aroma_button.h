@@ -7,6 +7,8 @@
 #include "aroma_logger.h"
 #include "aroma_style.h"
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 #ifdef __cplusplus
 extern "C" {
@@ -29,6 +31,20 @@ typedef enum AromaButtonType {
     BUTTON_TYPE_TEXT,
     BUTTON_TYPE_ELEVATED
 } AromaButtonType;
+
+/* FABs are a compact mode of the regular button widget. */
+typedef enum AromaButtonFabSize {
+    AROMA_BUTTON_FAB_SMALL = 0,
+    AROMA_BUTTON_FAB_REGULAR,
+    AROMA_BUTTON_FAB_LARGE
+} AromaButtonFabSize;
+
+typedef enum AromaButtonFabVariant {
+    AROMA_BUTTON_FAB_PRIMARY = 0,
+    AROMA_BUTTON_FAB_TONAL,
+    AROMA_BUTTON_FAB_SURFACE
+} AromaButtonFabVariant;
+
 typedef struct  AromaButton {
     AromaRect rect;
     AromaFont* font;
@@ -55,7 +71,7 @@ typedef struct  AromaButton {
     void* user_data;
 
 
-    char icon[8];
+    char icon[24];
     AromaFont* icon_font;
     int icon_padding;
 
@@ -64,10 +80,36 @@ typedef struct  AromaButton {
 
 
     int active_pointer_id;
+
+    /* FAB mode state. */
+    bool is_fab;
+    AromaButtonFabSize fab_size;
+    AromaButtonFabVariant fab_variant;
+    bool disabled;
+    bool fab_custom_colors;
+    uint32_t fab_background;
+    uint32_t fab_foreground;
+    void (*fab_on_click)(void*);
+    void* fab_user_data;
+    void* fab_ticker;
+    float fab_hover_mix;
+    float fab_press_mix;
+    uint64_t fab_last_ms;
 } AromaButton;
 
 AromaNode* aroma_button_create(AromaNode* parent, const char* label, int x, int y, int width, int height);
 
+/* Create a floating action button backed by the same implementation. */
+AromaNode* aroma_button_create_fab(AromaNode* parent, int x, int y,
+                                   AromaButtonFabSize size,
+                                   AromaButtonFabVariant variant);
+void aroma_button_set_fab_size(AromaNode* button_node, AromaButtonFabSize size);
+void aroma_button_set_fab_variant(AromaNode* button_node, AromaButtonFabVariant variant);
+void aroma_button_set_fab_on_click(AromaNode* button_node, void (*callback)(void*), void* user_data);
+void aroma_button_set_disabled(AromaNode* button_node, bool disabled);
+void aroma_button_set_fab_colors(AromaNode* button_node, uint32_t background, uint32_t foreground);
+
+void aroma_button_set_label(AromaNode* button_node, const char* label);
 void aroma_button_set_icon(AromaNode* button_node, const char* icon, AromaFont* icon_font);
 
 void aroma_button_set_on_click(AromaNode* button_node, bool (*on_click)(AromaNode*, void*), void* user_data);

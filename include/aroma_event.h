@@ -20,6 +20,10 @@ typedef struct  AromaEvent AromaEvent;
 
 #define AROMA_KEY_MOD_ALT 0x0008u
 
+/* EVENT_TYPE_CUSTOM payload: UTF-8 text committed by a platform IME.
+   Custom text controls can subscribe to this on their focused node. */
+#define AROMA_TEXT_INPUT_EVENT 0x54455854u
+
 
 typedef enum AromaEventType {
     EVENT_TYPE_MOUSE_MOVE,
@@ -196,6 +200,9 @@ void aroma_event_resync_hover(void);
 
 bool aroma_event_subscribe(uint64_t node_id, AromaEventType event_type,
                           AromaEventHandler handler, void* user_data, uint32_t priority);
+
+bool aroma_event_node_has_listener(uint64_t node_id, AromaEventType event_type);
+bool aroma_event_activate_node(AromaNode* node);
 
 bool aroma_event_unsubscribe(uint64_t node_id, AromaEventType event_type,
                             AromaEventHandler handler);

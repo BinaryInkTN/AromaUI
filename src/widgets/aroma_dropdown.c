@@ -95,6 +95,19 @@ static void __dropdown_unregister_overlay(AromaNode* node) {
 static void __dropdown_fling_stop(AromaDropdown *dd);
 static void __dropdown_ensure_visible(AromaDropdown* dd, int index);
 
+static void dropdown_update_accessibility(AromaNode *node, AromaDropdown *dd)
+{
+    aroma_node_set_accessibility_state(
+        node, AROMA_ACCESSIBILITY_STATE_EXPANDED, dd->is_expanded);
+    if (dd->selected_index >= 0 &&
+        dd->selected_index < dd->option_count &&
+        dd->options[dd->selected_index])
+        aroma_node_set_accessibility_value(
+            node, dd->options[dd->selected_index]);
+    else
+        aroma_node_set_accessibility_value(node, "");
+}
+
 static void __dropdown_release_node(AromaNode *node)
 {
     if (!node)
@@ -132,7 +145,7 @@ static bool __dropdown_screen_rect(AromaNode *node, AromaDropdown *dd,
         {
             int sx = 0;
             int sy = 0;
-            aroma_container_get_scroll(cur, &sx, &sy);
+            aroma_container_get_effective_scroll(cur, &sx, &sy);
             out->x -= sx;
             out->y -= sy;
 
@@ -220,6 +233,9 @@ height = aroma_android_dp_to_px(height);
     }
     aroma_node_set_draw_cb(node, aroma_dropdown_draw);
     node->destroy_cb = __dropdown_release_node;
+    aroma_node_set_accessibility_role(node,
+                                      AROMA_ACCESSIBILITY_ROLE_COMBO_BOX);
+    dropdown_update_accessibility(node, dd);
     #ifdef ESP32
     aroma_node_invalidate(node);
     #endif
@@ -237,6 +253,7 @@ void aroma_dropdown_add_option(AromaNode* dropdown_node, const char* option) {
     dd->options[dd->option_count][AROMA_DROPDOWN_OPTION_MAX - 1] = '\0';
     if (dd->option_count == 0) dd->selected_index = 0;
     dd->option_count++;
+    dropdown_update_accessibility(dropdown_node, dd);
 }
 
 void aroma_dropdown_set_selected(AromaNode* dropdown_node, int index) {
@@ -250,6 +267,7 @@ void aroma_dropdown_set_selected(AromaNode* dropdown_node, int index) {
     dd->selected_index = index;
     dd->scroll_offset = 0;
     __dropdown_ensure_visible(dd, index);
+    dropdown_update_accessibility(dropdown_node, dd);
     aroma_node_invalidate(dropdown_node);
 }
 
@@ -411,7 +429,7 @@ static bool __dropdown_default_mouse_handler(AromaEvent* event, void* user_data)
         if (cur->node_type == NODE_TYPE_CONTAINER && aroma_container_is_scrollable(cur))
         {
             int scroll_x = 0, scroll_y = 0;
-            aroma_container_get_scroll(cur, &scroll_x, &scroll_y);
+            aroma_container_get_effective_scroll(cur, &scroll_x, &scroll_y);
             adjusted_x += scroll_x;
             adjusted_y += scroll_y;
         }
@@ -478,6 +496,7 @@ static bool __dropdown_default_mouse_handler(AromaEvent* event, void* user_data)
         }
         if (in_main) {
             dd->is_expanded = !dd->is_expanded;
+            dropdown_update_accessibility(event->target_node, dd);
             if (dd->is_expanded) {
                 __dropdown_ensure_visible(dd, dd->selected_index);
             } else {
@@ -492,6 +511,7 @@ static bool __dropdown_default_mouse_handler(AromaEvent* event, void* user_data)
                 dd->selected_index = clicked_index;
                 dd->is_expanded = false;
                 dd->hover_index = -1;
+                dropdown_update_accessibility(event->target_node, dd);
                 consumed = true;
                 if (dd->on_selection_changed) {
                     dd->on_selection_changed(clicked_index, dd->options[clicked_index], dd->user_data);
@@ -546,7 +566,7 @@ static bool __dropdown_touch_handler(AromaEvent* event, void* user_data) {
         if (cur->node_type == NODE_TYPE_CONTAINER && aroma_container_is_scrollable(cur))
         {
             int scroll_x = 0, scroll_y = 0;
-            aroma_container_get_scroll(cur, &scroll_x, &scroll_y);
+            aroma_container_get_effective_scroll(cur, &scroll_x, &scroll_y);
             tx += scroll_x;
             ty += scroll_y;
         }
@@ -565,6 +585,7 @@ static bool __dropdown_touch_handler(AromaEvent* event, void* user_data) {
     if (event->event_type == EVENT_TYPE_TOUCH_DOWN) {
         if (in_main) {
             dd->is_expanded = !dd->is_expanded;
+            dropdown_update_accessibility(event->target_node, dd);
             if (dd->is_expanded) {
                 __dropdown_ensure_visible(dd, dd->selected_index);
             } else {
@@ -626,6 +647,7 @@ static bool __dropdown_touch_handler(AromaEvent* event, void* user_data) {
             if (dd->is_expanded) {
                 dd->is_expanded = false;
                 dd->hover_index = -1;
+                dropdown_update_accessibility(event->target_node, dd);
                 dd->touch_id = -1;
                 __dropdown_unregister_overlay(event->target_node);
                 aroma_node_invalidate(event->target_node);
@@ -661,6 +683,7 @@ static bool __dropdown_touch_handler(AromaEvent* event, void* user_data) {
                 dd->selected_index = index;
                 dd->is_expanded = false;
                 dd->hover_index = -1;
+                dropdown_update_accessibility(event->target_node, dd);
                 if (dd->on_selection_changed) {
                     dd->on_selection_changed(index, dd->options[index], dd->user_data);
                 }
@@ -786,6 +809,7 @@ void aroma_dropdown_render_overlays(size_t window_id) {
         if (!__dropdown_screen_rect(node, dd, &screen_rect))
         {
             dd->is_expanded = false;
+            dropdown_update_accessibility(node, dd);
             __dropdown_unregister_overlay(node);
             aroma_node_invalidate(node);
             continue;
@@ -933,6 +957,7 @@ void aroma_dropdown_handle_outside_touch(int x, int y)
                 dd->hover_index = -1;
                 dd->touch_id = -1;
                 __dropdown_fling_stop(dd);
+                dropdown_update_accessibility(node, dd);
                 aroma_node_invalidate(node);
             }
             __dropdown_unregister_overlay(node);

@@ -231,7 +231,7 @@ static void list_screen_origin(const AromaNode *node, const AromaListViewInterna
         {
             int scroll_x = 0;
             int scroll_y = 0;
-            aroma_container_get_scroll((AromaNode *)cur, &scroll_x, &scroll_y);
+            aroma_container_get_effective_scroll((AromaNode *)cur, &scroll_x, &scroll_y);
             *x -= scroll_x;
             *y -= scroll_y;
         }
@@ -254,7 +254,7 @@ static void node_screen_origin(const AromaNode *node, const AromaRect *rect,
         {
             int sx = 0;
             int sy = 0;
-            aroma_container_get_scroll((AromaNode *)cur, &sx, &sy);
+            aroma_container_get_effective_scroll((AromaNode *)cur, &sx, &sy);
             *x -= sx;
             *y -= sy;
         }

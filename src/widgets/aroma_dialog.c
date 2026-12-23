@@ -74,6 +74,7 @@ typedef struct AromaDialog
     AromaFont *font;
 
     AromaNode *content_node;
+    AromaNode *dialog_node;
     int content_y_offset;
 } AromaDialog;
 
@@ -235,7 +236,7 @@ static bool __dialog_handle_event(AromaEvent *event, void *user_data)
         {
             int scroll_x = 0;
             int scroll_y = 0;
-            aroma_container_get_scroll(cur, &scroll_x, &scroll_y);
+            aroma_container_get_effective_scroll(cur, &scroll_x, &scroll_y);
             mx += scroll_x;
             my += scroll_y;
         }
@@ -255,7 +256,10 @@ static bool __dialog_handle_event(AromaEvent *event, void *user_data)
         {
             if (dlg->actions[i].callback)
                 dlg->actions[i].callback(dlg->actions[i].user_data);
-            dlg->visible = false;
+            if (dlg->dialog_node)
+                aroma_dialog_hide(dlg->dialog_node);
+            else
+                dlg->visible = false;
             aroma_node_invalidate(event->target_node);
             aroma_ui_request_redraw(NULL);
             return true;
@@ -301,7 +305,9 @@ AromaNode *aroma_dialog_create(AromaNode *parent, const char *title, const char 
         aroma_widget_free(dlg);
         return NULL;
     }
+    dlg->dialog_node = node;
     aroma_node_set_draw_cb(node, aroma_dialog_draw);
+    aroma_node_set_z_index(node, 9000);
     aroma_event_subscribe(node->node_id, EVENT_TYPE_MOUSE_RELEASE, __dialog_handle_event, dlg, 100);
     aroma_event_subscribe(node->node_id, EVENT_TYPE_MOUSE_CLICK, __dialog_handle_event, dlg, 100);
     aroma_event_subscribe(node->node_id, EVENT_TYPE_TOUCH_DOWN, __dialog_handle_event, dlg, 100);
@@ -320,6 +326,8 @@ AromaNode *aroma_dialog_create(AromaNode *parent, const char *title, const char 
         dlg->rect.width - padding * 2,
         content_h);
     dlg->content_node = content;
+    if (content)
+        aroma_layout_note_placed(content);
 
 #ifdef ESP32
     aroma_node_invalidate(node);
@@ -405,6 +413,9 @@ void aroma_dialog_set_message(AromaNode *dialog_node, const char *message)
     aroma_ui_request_redraw(NULL);
 }
 
+static float dialog_measure(AromaGraphicsInterface *gfx, size_t window_id,
+                            AromaFont *font, const char *text, size_t len);
+
 void aroma_dialog_show(AromaNode *dialog_node)
 {
     if (!dialog_node || !dialog_node->node_widget_ptr)
@@ -417,8 +428,47 @@ void aroma_dialog_show(AromaNode *dialog_node)
     AromaGraphicsInterface *gfx = aroma_backend_abi.get_graphics_interface();
     __dialog_recompute_action_layout(dlg, gfx, 0);
 
+    int content_y = dialog_dp(AROMA_DIALOG_CONTENT_Y_DP);
+    if (gfx && gfx->measure_text && dlg->font && dlg->message[0])
+    {
+        int line_h = aroma_font_get_line_height(dlg->font);
+        if (line_h <= 0)
+            line_h = dialog_dp(AROMA_DIALOG_FONT_H_DP);
+        int title_h = (line_h * 5) / 4;
+        int msg_top = dialog_dp(AROMA_DIALOG_TITLE_Y_DP) + title_h +
+                      dialog_dp(AROMA_DIALOG_GAP_MED_DP);
+        int max_w = dlg->rect.width -
+                    dialog_dp(AROMA_DIALOG_MESSAGE_W_DP);
+        if (max_w < 1)
+            max_w = 1;
+        float text_w = dialog_measure(gfx, 0, dlg->font, dlg->message,
+                                      strlen(dlg->message));
+        int lines = 1;
+        if (text_w > (float)max_w)
+            lines = (int)(text_w / (float)max_w) + 1;
+        for (const char *p = dlg->message; *p; ++p)
+            if (*p == '\n')
+                ++lines;
+        int needed = msg_top + lines * line_h +
+                     dialog_dp(AROMA_DIALOG_GAP_SMALL_DP);
+        if (needed > content_y)
+            content_y = needed;
+    }
+    dlg->content_y_offset = content_y;
+
+    aroma_node_set_hidden(dialog_node, false);
     if (dlg->content_node)
+    {
         aroma_node_set_hidden(dlg->content_node, false);
+        const int padding = dialog_dp(AROMA_DIALOG_PADDING_DP);
+        aroma_container_set_rect(
+            dlg->content_node,
+            dlg->rect.x + padding,
+            dlg->rect.y + dlg->content_y_offset,
+            dlg->rect.width - padding * 2,
+            dlg->action_button_y - (dlg->rect.y + dlg->content_y_offset) -
+                dialog_dp(AROMA_DIALOG_SPACING_DP));
+    }
 
     aroma_node_invalidate(dialog_node);
     aroma_ui_request_redraw(NULL);

@@ -1,6 +1,9 @@
 
 Visual and informational widgets: labels, images, cards, charts, progress indicators, snackbars, and dialogs.
 
+Material 3 variants for cards, progress, snackbars, and badges are covered in
+[Material You Widgets](Material-You-Widgets.md).
+
 ## Labels and Icons
 
 ```c
@@ -380,7 +383,7 @@ aroma_snackbar_set_action(bar, "UNDO", on_undo_callback, NULL);
 aroma_snackbar_show(bar);
 ```
 
-Snackbars appear at the bottom with an optional action button. They auto-dismiss after the duration (ms).
+Snackbars appear at the bottom with an optional action button. They auto-dismiss after the duration (ms). Use `aroma_snackbar_set_bottom_inset` to keep the bar above a bottom navigation bar or other fixed footer.
 
 ## Dialog
 

@@ -2737,26 +2737,38 @@ static void validate_properties(IncenseNode *node, const PropBag *bag)
         return;
   /* bsearch below relies on this staying in strcmp order. */
   static const char *const valid[] = {
-    "action", "animation", "animation_duration", "animation_easing", "animation_end_val",
-    "animation_loop", "animation_start_val", "attribution", "auto_rotate", "autoplay",
-    "bar_gap", "blur_radius", "border_color", "cam_far", "cam_far_plane", "cam_fov", "cam_near", "cam_near_plane", "cam_phi",
-    "cam_radius", "cam_target_x", "cam_target_y", "cam_target_z", "cam_theta", "checked",
-    "click_to_toggle", "color", "colors", "cols", "columns", "condition", "content_height", "content_width",
-    "controls", "corner_radius", "data", "day", "direction", "duration", "end_angle", "far",
-    "far_plane", "fill_color", "fill_thickness", "font", "fov", "frame", "frame_color", "gap", "grid",
-    "grid_color", "group", "header", "height", "hidden", "hour", "hover_lift", "hub", "hub_color", "hub_radius",
-    "hub_thickness", "icon", "icon_color", "icon_size", "id", "indicator_color", "interactive", "label", "lat", "layout", "length",
-    "light_x", "light_y", "light_z", "line", "line_color", "line_thickness", "lines", "lon", "loop", "major_length",
-    "major_ticks", "max", "max_visible", "message", "min", "minor_length", "minor_ticks", "minute",
-    "mode", "model", "month", "muted", "near", "near_plane", "needle", "needle_color",
-    "needle_thickness", "on_change", "on_click", "on_select", "on_submit", "on_swipe_left",
-    "on_swipe_right", "orientation", "pack", "pad_bottom", "pad_left", "pad_right", "pad_top", "parent",
-    "phi", "placeholder", "point_type", "points", "popup", "position", "press_lift", "progress", "radius", "ring_inset", "route_width", "rows", "scale", "secondary",
-    "selected", "series", "series_colors", "series_lines", "series_points", "series_thickness", "show", "size", "src", "start_angle", "step", "style", "target_x", "target_y",
-    "target_z", "text", "text_color", "theta", "thickness", "thicknesses", "tick_color", "tick_thickness",
-    "ticks", "tint", "title", "titlebar", "track_color", "track_thickness", "type", "value", "variant", "visible",
-    "width", "wrap", "x", "x_data", "x_labels", "x_max", "x_min", "x_series", "y", "y_labels", "y_max",
-    "y_min", "year", "z_index", "zoom", NULL};
+    "action", "anchor_height", "anchor_width", "anchor_x", "anchor_y", "animation",
+    "animation_duration", "animation_easing", "animation_end_val", "animation_loop",
+    "animation_start_val", "attribution", "auto_rotate", "autoplay", "badge", "bar_gap",
+    "blur_radius", "border_color", "cam_far", "cam_far_plane", "cam_fov", "cam_near",
+    "cam_near_plane", "cam_phi", "cam_radius", "cam_target_x", "cam_target_y",
+    "cam_target_z", "cam_theta", "checked", "click_to_toggle", "color", "colors", "cols",
+    "columns", "condition", "content_height", "content_width", "controls", "corner_radius",
+    "count", "data", "day", "direction", "disabled", "dismiss_on_outside",
+    "dismiss_on_scrim", "dot", "draggable", "duration", "end_angle", "error", "error_text",
+    "expanded", "fab_icon", "fab_visible", "far", "far_plane", "fill_color",
+    "fill_thickness", "font", "fov", "frame", "frame_color", "gap", "grid", "grid_color",
+    "group", "header", "height", "hidden", "hour", "hover_lift", "hub", "hub_color",
+    "hub_radius", "hub_thickness", "icon", "icon_color", "icon_size", "id",
+    "indicator_color", "interactive", "label", "lat", "layout", "length", "light_x",
+    "light_y", "light_z", "line", "line_color", "line_thickness", "lines", "lon", "loop",
+    "major_length", "major_ticks", "max", "max_count", "max_length", "max_visible",
+    "menu_icon", "message", "min", "minor_length", "minor_ticks", "minute", "mode", "model",
+    "month", "multi_select", "muted", "near", "near_plane", "needle", "needle_color",
+    "needle_thickness", "on_back", "on_change", "on_click", "on_dismiss", "on_refresh",
+    "on_select", "on_submit", "on_swipe_left", "on_swipe_right", "open", "orientation",
+    "pack", "pad_bottom", "pad_left", "pad_right", "pad_top", "parent", "password", "phi",
+    "placeholder", "point_type", "points", "popup", "position", "prefix", "press_lift",
+    "progress", "radius", "refreshing", "ring_inset", "route_width", "rows", "scale",
+    "secondary", "selected", "series", "series_colors", "series_lines", "series_points",
+    "series_thickness", "show", "show_back", "show_close", "size", "src", "start",
+    "start_angle", "step", "style", "subtitle", "suffix", "supporting_text", "target_x",
+    "target_y", "target_z", "text", "text_color", "theta", "thickness", "thicknesses",
+    "threshold", "tick_color", "tick_thickness", "ticks", "tint", "title", "titlebar",
+    "track_color", "track_thickness", "trailing_icon", "type", "value", "variant", "visible",
+    "width", "wrap", "x", "x_data", "x_labels", "x_max", "x_min", "x_series", "y",
+    "y_labels", "y_max", "y_min", "year", "z_index", "zoom",
+    NULL};
 
 
     size_t valid_count = sizeof(valid) / sizeof(valid[0]);
@@ -3118,6 +3130,23 @@ static void bridge_node_int(AromaNode *node, int index, void *ud)
     CallbackEntry *e = ud;
     if (e && e->fn && e->type == INCENSE_CALLBACK_NODE_INT_PTR)
         ((void (*)(AromaNode *, int, void *))e->fn)(node, index, e->userdata);
+}
+
+static void bridge_search_select(AromaNode *node, int index, const char *text,
+                                 void *ud)
+{
+    CallbackEntry *e = ud;
+    if (!e || !e->fn)
+        return;
+    if (e->type == INCENSE_CALLBACK_NODE_INT_STRING_PTR)
+        ((void (*)(AromaNode *, int, const char *, void *))e->fn)(
+            node, index, text, e->userdata);
+    else if (e->type == INCENSE_CALLBACK_NODE_INT_PTR)
+        ((void (*)(AromaNode *, int, void *))e->fn)(node, index, e->userdata);
+    else if (e->type == INCENSE_CALLBACK_INT_STRING_PTR)
+        ((void (*)(int, const char *, void *))e->fn)(index, text, e->userdata);
+    else if (e->type == INCENSE_CALLBACK_VOID_PTR)
+        ((void (*)(void *))e->fn)(e->userdata);
 }
 
 static void bridge_date_change(AromaNode *node, int year, int month, int day,
@@ -5358,8 +5387,977 @@ static AromaNode *build_chart(IncenseNode *node, AromaNode *sp, BuildCtx *ctx)
     }
     WIDGET_POSTAMBLE(built, bag, node, ctx);
 }
+
+static int m3_collect_item_labels(IncenseNode *node, const char *item_name,
+                                  int max_items, char **bufs,
+                                  const char **labels)
+{
+    IncenseNode *items[MAX_ITEM_NODES];
+    int n = collect_item_nodes(node, item_name, items,
+                               max_items < MAX_ITEM_NODES ? max_items
+                                                          : MAX_ITEM_NODES);
+    for (int i = 0; i < n; ++i)
+    {
+        PropBag ib;
+        props_collect(items[i], &ib);
+        bufs[i] = props_str_dup(&ib, "text", "");
+        if (!bufs[i])
+            bufs[i] = strdup("");
+        labels[i] = bufs[i] ? bufs[i] : "";
+        props_free(&ib);
+    }
+    return n;
+}
+
+static void m3_free_item_labels(char **bufs, int n)
+{
+    for (int i = 0; i < n; ++i)
+        free(bufs[i]);
+}
+
+static int m3_collect_optional_nodes(IncenseNode *node, const char *item_name,
+                                     IncenseNode *out[], int max_out)
+{
+    int count = 0;
+    if (!node || !item_name || !out || max_out <= 0)
+        return 0;
+    for (IncenseNode *cur = node->first_child; cur && count < max_out;
+         cur = cur->next_sibling)
+    {
+        if (cur && cur->type == INCENSE_OBJECT && cur->name &&
+            strcmp(cur->name, item_name) == 0)
+            out[count++] = cur;
+    }
+    return count;
+}
+
+static AromaNode *build_fab(IncenseNode *node, AromaNode *sp, BuildCtx *ctx)
+{
+    if (!ctx)
+        return NULL;
+    WIDGET_PREAMBLE(node, sp, ctx);
+    static const char *const size_names[] = {"small", "regular", "large"};
+    static const int size_values[] = {AROMA_FAB_SMALL, AROMA_FAB_REGULAR,
+                                      AROMA_FAB_LARGE};
+    AromaFabSize fab_size = (AromaFabSize)match_enum(
+        node, &bag, "size", AROMA_FAB_REGULAR, size_names, size_values, 3,
+        "FAB size", "small, regular, large");
+    static const char *const variant_names[] = {"primary", "tonal", "surface"};
+    static const int variant_values[] = {AROMA_FAB_PRIMARY, AROMA_FAB_TONAL,
+                                         AROMA_FAB_SURFACE};
+    AromaFabVariant variant = (AromaFabVariant)match_enum(
+        node, &bag, "variant", AROMA_FAB_PRIMARY, variant_names, variant_values,
+        3, "FAB variant", "primary, tonal, surface");
+    char *label = props_str_dup(&bag, "label", "");
+    AromaNode *built = aroma_fab_create(parent, props_int(&bag, "x", 0),
+                                        props_int(&bag, "y", 0), fab_size,
+                                        variant);
+    if (built)
+    {
+        if (label && label[0])
+            aroma_fab_set_label(built, label);
+        const char *icon = props_get(&bag, "icon");
+        if (icon && icon[0])
+        {
+            const char *resolved = resolve_icon(icon);
+            aroma_fab_set_icon(built, resolved ? resolved : icon,
+                               ctx->icon_font ? ctx->icon_font : _widget_font);
+        }
+        aroma_fab_set_font(built, _widget_font);
+        CallbackEntry *on_click = resolve_callback(node, &bag, "on_click");
+        if (on_click)
+            aroma_fab_set_on_click(built, bridge_void_ptr, on_click);
+        if (props_bool(&bag, "disabled", false))
+            aroma_fab_set_disabled(built, true);
+        if (props_get(&bag, "color") || props_get(&bag, "text_color"))
+            aroma_fab_set_colors(built, props_color(&bag, "color", 0xFF6750A4),
+                                 props_color(&bag, "text_color", 0xFFFFFFFF));
+        aroma_fab_setup_events(built, NULL, NULL);
+    }
+    free(label);
+    WIDGET_POSTAMBLE(built, bag, node, ctx);
+}
+
+static AromaNode *build_badge(IncenseNode *node, AromaNode *sp, BuildCtx *ctx)
+{
+    if (!ctx)
+        return NULL;
+    WIDGET_PREAMBLE(node, sp, ctx);
+    int count = props_int(&bag, "count", props_int(&bag, "value", 0));
+    AromaNode *built = aroma_badge_create(parent, props_int(&bag, "x", 0),
+                                          props_int(&bag, "y", 0), count);
+    if (built)
+    {
+        aroma_badge_set_max(built, props_int(&bag, "max_count", 99));
+        if (props_get(&bag, "dot"))
+            aroma_badge_set_dot(built, props_bool(&bag, "dot", false));
+        aroma_badge_set_font(built, _widget_font);
+        if (props_get(&bag, "color") || props_get(&bag, "text_color"))
+            aroma_badge_set_colors(built, props_color(&bag, "color", 0xFFB3261E),
+                                   props_color(&bag, "text_color", 0xFFFFFFFF));
+    }
+    WIDGET_POSTAMBLE(built, bag, node, ctx);
+}
+
+static AromaNode *build_top_app_bar(IncenseNode *node, AromaNode *sp,
+                                    BuildCtx *ctx)
+{
+    if (!ctx)
+        return NULL;
+    WIDGET_PREAMBLE(node, sp, ctx);
+    static const char *const variant_names[] = {"small", "center", "medium",
+                                                "large"};
+    static const int variant_values[] = {AROMA_TOP_APP_BAR_SMALL,
+                                         AROMA_TOP_APP_BAR_CENTER,
+                                         AROMA_TOP_APP_BAR_MEDIUM,
+                                         AROMA_TOP_APP_BAR_LARGE};
+    AromaTopAppBarVariant variant = (AromaTopAppBarVariant)match_enum(
+        node, &bag, "variant", AROMA_TOP_APP_BAR_SMALL, variant_names,
+        variant_values, 4, "top app bar variant",
+        "small, center, medium, large");
+    int def_height = variant == AROMA_TOP_APP_BAR_LARGE
+                         ? 152
+                         : variant == AROMA_TOP_APP_BAR_MEDIUM ? 112 : 64;
+    char *title = props_str_dup(&bag, "title", "");
+    char *subtitle = props_str_dup(&bag, "subtitle", "");
+    AromaNode *built = aroma_top_app_bar_create(
+        parent, props_int(&bag, "x", 0), props_int(&bag, "y", 0),
+        props_int(&bag, "width", 360),
+        props_int(&bag, "height", def_height), title ? title : "", variant);
+    if (built)
+    {
+        aroma_top_app_bar_set_font(built, _widget_font);
+        if (subtitle && subtitle[0])
+            aroma_top_app_bar_set_subtitle(built, subtitle);
+        const char *icon = props_get(&bag, "icon");
+        if (icon && icon[0])
+        {
+            const char *resolved = resolve_icon(icon);
+            aroma_top_app_bar_set_leading_icon(
+                built, resolved ? resolved : icon,
+                ctx->icon_font ? ctx->icon_font : _widget_font);
+        }
+        CallbackEntry *on_click = resolve_callback(node, &bag, "on_click");
+        if (on_click)
+            aroma_top_app_bar_set_on_leading_click(built, bridge_void_ptr,
+                                                   on_click);
+        if (props_get(&bag, "color") || props_get(&bag, "text_color"))
+            aroma_top_app_bar_set_colors(
+                built, props_color(&bag, "color", 0),
+                props_color(&bag, "text_color", 0));
+        aroma_top_app_bar_setup_events(built, NULL, NULL);
+    }
+    free(title);
+    free(subtitle);
+    WIDGET_POSTAMBLE(built, bag, node, ctx);
+}
+
+static AromaNode *build_navigation_bar(IncenseNode *node, AromaNode *sp,
+                                       BuildCtx *ctx)
+{
+    if (!ctx)
+        return NULL;
+    WIDGET_PREAMBLE(node, sp, ctx);
+    char *bufs[AROMA_NAVIGATION_BAR_MAX] = {0};
+    const char *labels[AROMA_NAVIGATION_BAR_MAX] = {0};
+    int n = m3_collect_item_labels(node, "Item", AROMA_NAVIGATION_BAR_MAX,
+                                   bufs, labels);
+    AromaNode *built = NULL;
+    if (n > 0)
+        built = aroma_navigation_bar_create(
+            parent, props_int(&bag, "x", 0), props_int(&bag, "y", 0),
+            props_int(&bag, "width", 360), props_int(&bag, "height", 80),
+            labels, n);
+    if (built)
+    {
+        IncenseNode *items[MAX_ITEM_NODES];
+        int item_count = collect_item_nodes(node, "Item", items,
+                                            AROMA_NAVIGATION_BAR_MAX);
+        for (int i = 0; i < item_count; ++i)
+        {
+            PropBag ib;
+            props_collect(items[i], &ib);
+            const char *icon = props_get(&ib, "icon");
+            if (icon && icon[0])
+            {
+                const char *resolved = resolve_icon(icon);
+                aroma_navigation_bar_set_icon(
+                    built, i, resolved ? resolved : icon,
+                    ctx->icon_font ? ctx->icon_font : _widget_font);
+            }
+            if (props_get(&ib, "badge"))
+                aroma_navigation_bar_set_badge(built, i,
+                                               props_int(&ib, "badge", 0));
+            props_free(&ib);
+        }
+        aroma_navigation_bar_set_font(built, _widget_font);
+        aroma_navigation_bar_set_icon_font(
+            built, ctx->icon_font ? ctx->icon_font : _widget_font);
+        int sel = props_int(&bag, "selected", 0);
+        if (sel > 0)
+            aroma_navigation_bar_set_selected(built, sel);
+        CallbackEntry *on_select = resolve_callback(node, &bag, "on_select");
+        if (on_select)
+            aroma_navigation_bar_set_on_select(built, bridge_node_int,
+                                               on_select);
+        aroma_navigation_bar_setup_events(built, NULL, NULL);
+    }
+    m3_free_item_labels(bufs, n);
+    WIDGET_POSTAMBLE(built, bag, node, ctx);
+}
+
+static AromaNode *build_navigation_rail(IncenseNode *node, AromaNode *sp,
+                                        BuildCtx *ctx)
+{
+    if (!ctx)
+        return NULL;
+    WIDGET_PREAMBLE(node, sp, ctx);
+    char *bufs[AROMA_NAVIGATION_RAIL_MAX] = {0};
+    const char *labels[AROMA_NAVIGATION_RAIL_MAX] = {0};
+    int n = m3_collect_item_labels(node, "Item", AROMA_NAVIGATION_RAIL_MAX,
+                                   bufs, labels);
+    AromaNode *built = NULL;
+    if (n > 0)
+        built = aroma_navigation_rail_create(
+            parent, props_int(&bag, "x", 0), props_int(&bag, "y", 0),
+            props_int(&bag, "width", 80), props_int(&bag, "height", 640),
+            labels, n);
+    if (built)
+    {
+        IncenseNode *items[MAX_ITEM_NODES];
+        int item_count = collect_item_nodes(node, "Item", items,
+                                            AROMA_NAVIGATION_RAIL_MAX);
+        for (int i = 0; i < item_count; ++i)
+        {
+            PropBag ib;
+            props_collect(items[i], &ib);
+            const char *icon = props_get(&ib, "icon");
+            if (icon && icon[0])
+            {
+                const char *resolved = resolve_icon(icon);
+                aroma_navigation_rail_set_icon(
+                    built, i, resolved ? resolved : icon,
+                    ctx->icon_font ? ctx->icon_font : _widget_font);
+            }
+            if (props_get(&ib, "badge"))
+                aroma_navigation_rail_set_badge(built, i,
+                                                props_int(&ib, "badge", 0));
+            props_free(&ib);
+        }
+        aroma_navigation_rail_set_font(built, _widget_font);
+        aroma_navigation_rail_set_icon_font(
+            built, ctx->icon_font ? ctx->icon_font : _widget_font);
+        const char *menu_icon = props_get(&bag, "menu_icon");
+        if (menu_icon && menu_icon[0])
+        {
+            const char *resolved = resolve_icon(menu_icon);
+            aroma_navigation_rail_set_menu_icon(
+                built, resolved ? resolved : menu_icon,
+                ctx->icon_font ? ctx->icon_font : _widget_font);
+        }
+        if (props_bool(&bag, "expanded", false))
+            aroma_navigation_rail_set_expanded(built, true);
+        int sel = props_int(&bag, "selected", 0);
+        if (sel > 0)
+            aroma_navigation_rail_set_selected(built, sel);
+        CallbackEntry *on_select = resolve_callback(node, &bag, "on_select");
+        if (on_select)
+            aroma_navigation_rail_set_on_select(built, bridge_node_int,
+                                                on_select);
+        CallbackEntry *on_click = resolve_callback(node, &bag, "on_click");
+        if (on_click)
+            aroma_navigation_rail_set_on_menu_click(built, bridge_void_ptr,
+                                                    on_click);
+        aroma_navigation_rail_setup_events(built, NULL, NULL);
+    }
+    m3_free_item_labels(bufs, n);
+    WIDGET_POSTAMBLE(built, bag, node, ctx);
+}
+
+static AromaNode *build_navigation_drawer(IncenseNode *node, AromaNode *sp,
+                                          BuildCtx *ctx)
+{
+    if (!ctx)
+        return NULL;
+    WIDGET_PREAMBLE(node, sp, ctx);
+    static const char *const variant_names[] = {"standard", "modal"};
+    static const int variant_values[] = {AROMA_NAVIGATION_DRAWER_STANDARD,
+                                         AROMA_NAVIGATION_DRAWER_MODAL};
+    AromaNavigationDrawerVariant variant =
+        (AromaNavigationDrawerVariant)match_enum(
+            node, &bag, "variant", AROMA_NAVIGATION_DRAWER_STANDARD,
+            variant_names, variant_values, 2, "navigation drawer variant",
+            "standard, modal");
+    char *bufs[AROMA_NAVIGATION_DRAWER_MAX] = {0};
+    const char *labels[AROMA_NAVIGATION_DRAWER_MAX] = {0};
+    int n = m3_collect_item_labels(node, "Item", AROMA_NAVIGATION_DRAWER_MAX,
+                                   bufs, labels);
+    AromaNode *built = NULL;
+    if (n > 0)
+        built = aroma_navigation_drawer_create(
+            parent, props_int(&bag, "x", 0), props_int(&bag, "y", 0),
+            props_int(&bag, "width", 360), props_int(&bag, "height", 640),
+            variant, labels, n);
+    if (built)
+    {
+        IncenseNode *items[MAX_ITEM_NODES];
+        int item_count = collect_item_nodes(node, "Item", items,
+                                            AROMA_NAVIGATION_DRAWER_MAX);
+        for (int i = 0; i < item_count; ++i)
+        {
+            PropBag ib;
+            props_collect(items[i], &ib);
+            const char *icon = props_get(&ib, "icon");
+            if (icon && icon[0])
+            {
+                const char *resolved = resolve_icon(icon);
+                aroma_navigation_drawer_set_icon(
+                    built, i, resolved ? resolved : icon,
+                    ctx->icon_font ? ctx->icon_font : _widget_font);
+            }
+            props_free(&ib);
+        }
+        char *title = props_str_dup(&bag, "title", props_get(&bag, "header"));
+        char *subtitle = props_str_dup(&bag, "subtitle", "");
+        if (title || subtitle)
+            aroma_navigation_drawer_set_header(built, title ? title : "",
+                                               subtitle ? subtitle : "");
+        free(title);
+        free(subtitle);
+        aroma_navigation_drawer_set_font(built, _widget_font);
+        aroma_navigation_drawer_set_icon_font(
+            built, ctx->icon_font ? ctx->icon_font : _widget_font);
+        int sel = props_int(&bag, "selected", 0);
+        if (sel > 0)
+            aroma_navigation_drawer_set_selected(built, sel);
+        CallbackEntry *on_select = resolve_callback(node, &bag, "on_select");
+        if (on_select)
+            aroma_navigation_drawer_set_on_select(built, bridge_node_int,
+                                                  on_select);
+        CallbackEntry *on_dismiss = resolve_callback(node, &bag, "on_dismiss");
+        if (on_dismiss)
+            aroma_navigation_drawer_set_on_dismiss(built, bridge_void_ptr,
+                                                   on_dismiss);
+        aroma_navigation_drawer_setup_events(built, NULL, NULL);
+        if (variant == AROMA_NAVIGATION_DRAWER_MODAL &&
+            props_bool(&bag, "open", false))
+            aroma_navigation_drawer_show(built);
+    }
+    m3_free_item_labels(bufs, n);
+    WIDGET_POSTAMBLE(built, bag, node, ctx);
+}
+
+static AromaNode *build_bottom_sheet(IncenseNode *node, AromaNode *sp,
+                                     BuildCtx *ctx)
+{
+    if (!ctx)
+        return NULL;
+    WIDGET_PREAMBLE(node, sp, ctx);
+    static const char *const variant_names[] = {"standard", "modal"};
+    static const int variant_values[] = {AROMA_BOTTOM_SHEET_STANDARD,
+                                         AROMA_BOTTOM_SHEET_MODAL};
+    AromaBottomSheetVariant variant = (AromaBottomSheetVariant)match_enum(
+        node, &bag, "variant", AROMA_BOTTOM_SHEET_MODAL, variant_names,
+        variant_values, 2, "bottom sheet variant", "standard, modal");
+    AromaNode *built = aroma_bottom_sheet_create(
+        parent, props_int(&bag, "height", 320), variant);
+    if (built)
+    {
+        char *title = props_str_dup(&bag, "title", "");
+        char *message = props_str_dup(&bag, "message", "");
+        if (title && title[0])
+            aroma_bottom_sheet_set_title(built, title);
+        if (message && message[0])
+            aroma_bottom_sheet_set_message(built, message);
+        free(title);
+        free(message);
+        aroma_bottom_sheet_set_font(built, _widget_font);
+        aroma_bottom_sheet_set_draggable(built,
+                                         props_bool(&bag, "draggable", true));
+        aroma_bottom_sheet_set_dismiss_on_scrim(
+            built, props_bool(&bag, "dismiss_on_scrim", true));
+        CallbackEntry *on_dismiss = resolve_callback(node, &bag, "on_dismiss");
+        if (on_dismiss)
+            aroma_bottom_sheet_set_on_dismiss(built, bridge_void_ptr,
+                                              on_dismiss);
+        IncenseNode *items[MAX_ITEM_NODES];
+        int item_count = collect_item_nodes(node, "Action", items,
+                                            MAX_ITEM_NODES);
+        for (int i = 0; i < item_count; ++i)
+        {
+            PropBag ab;
+            props_collect(items[i], &ab);
+            char *text = props_str_dup(&ab, "text", props_get(&ab, "label"));
+            CallbackEntry *cb = resolve_callback(items[i], &ab, "on_click");
+            if (text && text[0])
+                aroma_bottom_sheet_add_action(built, text,
+                                              cb ? bridge_void_ptr : NULL, cb);
+            free(text);
+            props_free(&ab);
+        }
+        AromaNode *content = aroma_bottom_sheet_get_content_area(built);
+        build_children(node, content ? content : built, ctx);
+        aroma_bottom_sheet_setup_events(built, NULL, NULL);
+        if (props_bool(&bag, "open", false))
+            aroma_bottom_sheet_show(built);
+        if (node)
+            node->id = built->node_id;
+        int zi = props_int(&bag, "z_index", 0);
+        if (zi)
+            aroma_node_set_z_index(built, zi);
+        int vis = props_int(&bag, "visible", -1);
+        if (vis >= 0)
+            aroma_node_set_hidden(built, vis == 0);
+    }
+    apply_widget_animations(built, &bag, node);
+    maybe_register(&bag, built, ctx);
+    props_free(&bag);
+    return built;
+}
+
+static AromaNode *build_segmented_button(IncenseNode *node, AromaNode *sp,
+                                         BuildCtx *ctx)
+{
+    if (!ctx)
+        return NULL;
+    WIDGET_PREAMBLE(node, sp, ctx);
+    char *bufs[AROMA_SEGMENTED_BUTTON_MAX] = {0};
+    const char *labels[AROMA_SEGMENTED_BUTTON_MAX] = {0};
+    int n = m3_collect_item_labels(node, "Segment", AROMA_SEGMENTED_BUTTON_MAX,
+                                   bufs, labels);
+    AromaNode *built = NULL;
+    if (n > 0)
+        built = aroma_segmented_button_create(
+            parent, props_int(&bag, "x", 0), props_int(&bag, "y", 0),
+            props_int(&bag, "width", 360), props_int(&bag, "height", 40),
+            labels, n, props_bool(&bag, "multi_select", false));
+    if (built)
+    {
+        aroma_segmented_button_set_font(built, _widget_font);
+        IncenseNode *items[MAX_ITEM_NODES];
+        int item_count = collect_item_nodes(node, "Segment", items,
+                                            AROMA_SEGMENTED_BUTTON_MAX);
+        for (int i = 0; i < item_count; ++i)
+        {
+            PropBag ib;
+            props_collect(items[i], &ib);
+            const char *icon = props_get(&ib, "icon");
+            if (icon && icon[0])
+            {
+                const char *resolved = resolve_icon(icon);
+                aroma_segmented_button_set_icon(
+                    built, i, resolved ? resolved : icon,
+                    ctx->icon_font ? ctx->icon_font : _widget_font);
+            }
+            props_free(&ib);
+        }
+        int sel = props_int(&bag, "selected", 0);
+        if (sel > 0)
+            aroma_segmented_button_set_selected(built, sel, true);
+        CallbackEntry *on_change = resolve_callback(node, &bag, "on_change");
+        if (on_change)
+            aroma_segmented_button_set_on_change(built, bridge_node_int,
+                                                 on_change);
+        aroma_segmented_button_setup_events(built, NULL, NULL);
+    }
+    m3_free_item_labels(bufs, n);
+    WIDGET_POSTAMBLE(built, bag, node, ctx);
+}
+
+static void bridge_range_change(AromaNode *node, float start_value,
+                                float end_value, void *ud)
+{
+    CallbackEntry *e = ud;
+    if (e && e->fn && e->type == INCENSE_CALLBACK_NODE_FLOAT_FLOAT_PTR)
+        ((void (*)(AromaNode *, float, float, void *))e->fn)(
+            node, start_value, end_value, e->userdata);
+}
+
+static AromaNode *build_range_slider(IncenseNode *node, AromaNode *sp,
+                                     BuildCtx *ctx)
+{
+    if (!ctx)
+        return NULL;
+    WIDGET_PREAMBLE(node, sp, ctx);
+    float mn = props_float(&bag, "min", 0.0f);
+    float mx = props_float(&bag, "max", 100.0f);
+    if (mn >= mx)
+    {
+        ERR_SYNTAX_N(node, "RangeSlider min (%g) >= max (%g)", mn, mx);
+        mn = 0.0f;
+        mx = 100.0f;
+    }
+    float start = props_float(&bag, "start", mn);
+    float end = props_float(&bag, "value", mx);
+    AromaNode *built = aroma_range_slider_create(
+        parent, props_int(&bag, "x", 0), props_int(&bag, "y", 0),
+        props_int(&bag, "width", 240), props_int(&bag, "height", 48), mn, mx,
+        start, end);
+    if (built)
+    {
+        if (props_get(&bag, "step"))
+            aroma_range_slider_set_step(built, props_float(&bag, "step", 0.0f));
+        aroma_range_slider_set_ticks(built, props_int(&bag, "ticks", 0));
+        CallbackEntry *on_change = resolve_callback(node, &bag, "on_change");
+        if (on_change)
+            aroma_range_slider_set_on_change(built, bridge_range_change,
+                                             on_change);
+        aroma_range_slider_setup_events(built, NULL, NULL);
+    }
+    WIDGET_POSTAMBLE(built, bag, node, ctx);
+}
+
+static AromaNode *build_circular_progress(IncenseNode *node, AromaNode *sp,
+                                          BuildCtx *ctx)
+{
+    if (!ctx)
+        return NULL;
+    WIDGET_PREAMBLE(node, sp, ctx);
+    AromaNode *built = aroma_circular_progress_create(
+        parent, props_int(&bag, "x", 0), props_int(&bag, "y", 0),
+        props_int(&bag, "size", 48), props_int(&bag, "thickness", 4));
+    if (built)
+    {
+        static const char *const type_names[] = {"determinate",
+                                                 "indeterminate"};
+        static const int type_values[] = {0, 1};
+        int type = match_enum(node, &bag, "type", 0, type_names, type_values,
+                              2, "circular progress type",
+                              "determinate, indeterminate");
+        if (type == 1)
+            aroma_circular_progress_set_indeterminate(built, true);
+        else
+            aroma_circular_progress_set_progress(
+                built, props_float(&bag, "value", 0.0f));
+        if (props_get(&bag, "track_color") ||
+            props_get(&bag, "indicator_color"))
+            aroma_circular_progress_set_colors(
+                built, props_color(&bag, "track_color", 0xFFE7E0EC),
+                props_color(&bag, "indicator_color", 0xFF6750A4));
+    }
+    WIDGET_POSTAMBLE(built, bag, node, ctx);
+}
+
+static AromaNode *build_search_bar(IncenseNode *node, AromaNode *sp,
+                                   BuildCtx *ctx)
+{
+    if (!ctx)
+        return NULL;
+    WIDGET_PREAMBLE(node, sp, ctx);
+    char *placeholder = props_str_dup(&bag, "placeholder", "Search");
+    AromaNode *built = aroma_search_bar_create(
+        parent, props_int(&bag, "x", 0), props_int(&bag, "y", 0),
+        props_int(&bag, "width", 320), props_int(&bag, "height", 56),
+        placeholder ? placeholder : "Search");
+    free(placeholder);
+    if (built)
+    {
+        char *text = props_str_dup(&bag, "text", "");
+        if (text)
+            aroma_search_bar_set_text(built, text);
+        free(text);
+        aroma_search_bar_set_font(built, _widget_font);
+        CallbackEntry *on_change = resolve_callback(node, &bag, "on_change");
+        if (on_change)
+            aroma_search_bar_set_on_change(built, bridge_textbox_change,
+                                           on_change);
+        CallbackEntry *on_submit = resolve_callback(node, &bag, "on_submit");
+        if (on_submit)
+            aroma_search_bar_set_on_submit(built, bridge_textbox_change,
+                                           on_submit);
+        CallbackEntry *on_click = resolve_callback(node, &bag, "on_click");
+        if (on_click)
+            aroma_search_bar_set_on_trailing_click(built, bridge_void_ptr,
+                                                   on_click);
+        aroma_search_bar_setup_events(built, NULL, NULL);
+    }
+    WIDGET_POSTAMBLE(built, bag, node, ctx);
+}
+
+static AromaNode *build_bottom_app_bar(IncenseNode *node, AromaNode *sp,
+                                         BuildCtx *ctx)
+{
+    if (!ctx)
+        return NULL;
+    WIDGET_PREAMBLE(node, sp, ctx);
+    AromaNode *built = aroma_bottom_app_bar_create(
+        parent, props_int(&bag, "x", 0), props_int(&bag, "y", 0),
+        props_int(&bag, "width", 360), props_int(&bag, "height", 80));
+    if (built)
+    {
+        IncenseNode *items[AROMA_BOTTOM_APP_BAR_ACTION_MAX];
+        int item_count = m3_collect_optional_nodes(
+            node, "Action", items, AROMA_BOTTOM_APP_BAR_ACTION_MAX);
+        AromaFont *ifont = ctx->icon_font ? ctx->icon_font : _widget_font;
+        for (int i = 0; i < item_count; ++i)
+        {
+            PropBag ab;
+            props_collect(items[i], &ab);
+            const char *icon = props_get(&ab, "icon");
+            const char *resolved = icon && icon[0] ? resolve_icon(icon) : NULL;
+            CallbackEntry *cb = resolve_callback(items[i], &ab, "on_click");
+            if (icon && icon[0])
+                aroma_bottom_app_bar_add_action(
+                    built, resolved ? resolved : icon, ifont,
+                    cb ? bridge_void_ptr : NULL, cb);
+            props_free(&ab);
+        }
+        const char *fab_icon = props_get(&bag, "fab_icon");
+        CallbackEntry *fab_cb = resolve_callback(node, &bag, "on_click");
+        if (fab_icon && fab_icon[0])
+        {
+            const char *resolved = resolve_icon(fab_icon);
+            aroma_bottom_app_bar_set_fab(
+                built, resolved ? resolved : fab_icon, ifont,
+                fab_cb ? bridge_void_ptr : NULL, fab_cb);
+        }
+        else if (fab_cb)
+        {
+            aroma_bottom_app_bar_set_fab(built, "+", _widget_font,
+                                         bridge_void_ptr, fab_cb);
+        }
+        if (props_get(&bag, "fab_visible"))
+            aroma_bottom_app_bar_set_fab_visible(
+                built, props_bool(&bag, "fab_visible", true));
+        if (props_get(&bag, "color") || props_get(&bag, "text_color"))
+            aroma_bottom_app_bar_set_colors(
+                built, props_color(&bag, "color", 0),
+                props_color(&bag, "text_color", 0));
+        aroma_bottom_app_bar_setup_events(built, NULL, NULL);
+    }
+    WIDGET_POSTAMBLE(built, bag, node, ctx);
+}
+
+static AromaNode *build_side_sheet(IncenseNode *node, AromaNode *sp,
+                                   BuildCtx *ctx)
+{
+    if (!ctx)
+        return NULL;
+    WIDGET_PREAMBLE(node, sp, ctx);
+    static const char *const variant_names[] = {"standard", "modal"};
+    static const int variant_values[] = {AROMA_SIDE_SHEET_STANDARD,
+                                         AROMA_SIDE_SHEET_MODAL};
+    AromaSideSheetVariant variant = (AromaSideSheetVariant)match_enum(
+        node, &bag, "variant", AROMA_SIDE_SHEET_MODAL, variant_names,
+        variant_values, 2, "side sheet variant", "standard, modal");
+    AromaNode *built = aroma_side_sheet_create(
+        parent, props_int(&bag, "width", 320), variant);
+    if (built)
+    {
+        char *title = props_str_dup(&bag, "title", "");
+        if (title && title[0])
+            aroma_side_sheet_set_title(built, title);
+        free(title);
+        aroma_side_sheet_set_font(built, _widget_font);
+        aroma_side_sheet_set_icon_font(
+            built, ctx->icon_font ? ctx->icon_font : _widget_font);
+        if (props_get(&bag, "show_back"))
+            aroma_side_sheet_set_show_back(built,
+                                           props_bool(&bag, "show_back", false));
+        if (props_get(&bag, "show_close"))
+            aroma_side_sheet_set_show_close(
+                built, props_bool(&bag, "show_close", true));
+        CallbackEntry *on_back = resolve_callback(node, &bag, "on_back");
+        if (on_back)
+            aroma_side_sheet_set_on_back(built, bridge_void_ptr, on_back);
+        aroma_side_sheet_set_dismiss_on_scrim(
+            built, props_bool(&bag, "dismiss_on_scrim", true));
+        CallbackEntry *on_dismiss = resolve_callback(node, &bag, "on_dismiss");
+        if (on_dismiss)
+            aroma_side_sheet_set_on_dismiss(built, bridge_void_ptr, on_dismiss);
+
+        IncenseNode *items[MAX_ITEM_NODES];
+        int item_count = m3_collect_optional_nodes(node, "Action", items,
+                                                   MAX_ITEM_NODES);
+        for (int i = 0; i < item_count; ++i)
+        {
+            PropBag ab;
+            props_collect(items[i], &ab);
+            char *text = props_str_dup(&ab, "text", props_get(&ab, "label"));
+            CallbackEntry *cb = resolve_callback(items[i], &ab, "on_click");
+            if (text && text[0])
+                aroma_side_sheet_add_action(built, text,
+                                            cb ? bridge_void_ptr : NULL, cb);
+            free(text);
+            props_free(&ab);
+        }
+        AromaNode *content = aroma_side_sheet_get_content_area(built);
+        build_children(node, content ? content : built, ctx);
+        aroma_side_sheet_setup_events(built, NULL, NULL);
+        if (variant == AROMA_SIDE_SHEET_MODAL &&
+            props_bool(&bag, "open", false))
+            aroma_side_sheet_show(built);
+        if (node)
+            node->id = built->node_id;
+        int zi = props_int(&bag, "z_index", 0);
+        if (zi)
+            aroma_node_set_z_index(built, zi);
+        int vis = props_int(&bag, "visible", -1);
+        if (vis >= 0)
+            aroma_node_set_hidden(built, vis == 0);
+    }
+    apply_widget_animations(built, &bag, node);
+    maybe_register(&bag, built, ctx);
+    props_free(&bag);
+    return built;
+}
+
+static AromaNode *build_text_field(IncenseNode *node, AromaNode *sp,
+                                   BuildCtx *ctx)
+{
+    if (!ctx)
+        return NULL;
+    WIDGET_PREAMBLE(node, sp, ctx);
+    static const char *const variant_names[] = {"filled", "outlined"};
+    static const int variant_values[] = {AROMA_TEXT_FIELD_FILLED,
+                                         AROMA_TEXT_FIELD_OUTLINED};
+    AromaTextFieldVariant variant = (AromaTextFieldVariant)match_enum(
+        node, &bag, "variant", AROMA_TEXT_FIELD_FILLED, variant_names,
+        variant_values, 2, "text field variant", "filled, outlined");
+    char *label = props_str_dup(&bag, "label", "");
+    AromaNode *built = aroma_text_field_create(
+        parent, props_int(&bag, "x", 0), props_int(&bag, "y", 0),
+        props_int(&bag, "width", 280), props_int(&bag, "height", 56),
+        label ? label : "", variant);
+    free(label);
+    if (built)
+    {
+        char *text = props_str_dup(&bag, "text", "");
+        if (text && text[0])
+            aroma_text_field_set_text(built, text);
+        free(text);
+        char *placeholder = props_str_dup(&bag, "placeholder", "");
+        if (placeholder && placeholder[0])
+            aroma_text_field_set_placeholder(built, placeholder);
+        free(placeholder);
+        char *sup = props_str_dup(&bag, "supporting_text", "");
+        if (sup && sup[0])
+            aroma_text_field_set_supporting_text(built, sup);
+        free(sup);
+        char *prefix = props_str_dup(&bag, "prefix", "");
+        if (prefix && prefix[0])
+            aroma_text_field_set_prefix(built, prefix);
+        free(prefix);
+        char *suffix = props_str_dup(&bag, "suffix", "");
+        if (suffix && suffix[0])
+            aroma_text_field_set_suffix(built, suffix);
+        free(suffix);
+        if (props_get(&bag, "max_length"))
+            aroma_text_field_set_max_length(built,
+                                            props_int(&bag, "max_length", 0));
+        if (props_bool(&bag, "password", false))
+            aroma_text_field_set_password(built, true);
+        if (props_bool(&bag, "disabled", false))
+            aroma_text_field_set_disabled(built, true);
+        if (props_get(&bag, "error") || props_get(&bag, "error_text"))
+        {
+            char *err_text = props_str_dup(&bag, "error_text", "");
+            aroma_text_field_set_error(
+                built, props_bool(&bag, "error", err_text && err_text[0] != '\0'),
+                err_text ? err_text : "");
+            free(err_text);
+        }
+        aroma_text_field_set_font(built, _widget_font);
+        AromaFont *ifont = ctx->icon_font ? ctx->icon_font : _widget_font;
+        const char *licon = props_get(&bag, "icon");
+        if (licon && licon[0])
+        {
+            const char *resolved = resolve_icon(licon);
+            aroma_text_field_set_leading_icon(built, resolved ? resolved : licon,
+                                              ifont);
+        }
+        const char *ticon = props_get(&bag, "trailing_icon");
+        if (ticon && ticon[0])
+        {
+            const char *resolved = resolve_icon(ticon);
+            aroma_text_field_set_trailing_icon(built, resolved ? resolved : ticon,
+                                               ifont);
+        }
+        CallbackEntry *on_change = resolve_callback(node, &bag, "on_change");
+        if (on_change)
+            aroma_text_field_set_on_change(built, bridge_textbox_change,
+                                           on_change);
+        CallbackEntry *on_submit = resolve_callback(node, &bag, "on_submit");
+        if (on_submit)
+            aroma_text_field_set_on_submit(built, bridge_textbox_change,
+                                           on_submit);
+        CallbackEntry *on_click = resolve_callback(node, &bag, "on_click");
+        if (on_click)
+            aroma_text_field_set_on_trailing_click(built, bridge_void_ptr,
+                                                   on_click);
+        aroma_text_field_setup_events(built, NULL, NULL);
+    }
+    WIDGET_POSTAMBLE(built, bag, node, ctx);
+}
+
+static AromaNode *build_rich_tooltip(IncenseNode *node, AromaNode *sp,
+                                     BuildCtx *ctx)
+{
+    if (!ctx)
+        return NULL;
+    WIDGET_PREAMBLE(node, sp, ctx);
+    char *title = props_str_dup(&bag, "title", "");
+    char *text = props_str_dup(&bag, "text", "");
+    AromaNode *built = aroma_rich_tooltip_create(
+        parent, props_int(&bag, "x", 0), props_int(&bag, "y", 0),
+        props_int(&bag, "width", 280), title ? title : "", text ? text : "");
+    free(title);
+    free(text);
+    if (built)
+    {
+        aroma_rich_tooltip_set_font(built, _widget_font);
+        if (props_get(&bag, "anchor_x") || props_get(&bag, "anchor_y") ||
+            props_get(&bag, "anchor_width") || props_get(&bag, "anchor_height"))
+        {
+            static const char *const pos_names[] = {"top", "bottom", "left",
+                                                    "right"};
+            static const int pos_values[] = {
+                AROMA_TOOLTIP_TOP, AROMA_TOOLTIP_BOTTOM, AROMA_TOOLTIP_LEFT,
+                AROMA_TOOLTIP_RIGHT};
+            AromaTooltipPlacement placement =
+                (AromaTooltipPlacement)match_enum(
+                    node, &bag, "position", AROMA_TOOLTIP_BOTTOM, pos_names,
+                    pos_values, 4, "rich tooltip position",
+                    "top, bottom, left, right");
+            aroma_rich_tooltip_set_anchor(
+                built, props_int(&bag, "anchor_x", 0),
+                props_int(&bag, "anchor_y", 0),
+                props_int(&bag, "anchor_width", 48),
+                props_int(&bag, "anchor_height", 48), placement);
+        }
+        aroma_rich_tooltip_set_dismiss_on_outside(
+            built, props_bool(&bag, "dismiss_on_outside", true));
+        CallbackEntry *on_dismiss = resolve_callback(node, &bag, "on_dismiss");
+        if (on_dismiss)
+            aroma_rich_tooltip_set_on_dismiss(built, bridge_void_ptr,
+                                              on_dismiss);
+        IncenseNode *items[MAX_ITEM_NODES];
+        int item_count = m3_collect_optional_nodes(node, "Action", items,
+                                                   MAX_ITEM_NODES);
+        for (int i = 0; i < item_count; ++i)
+        {
+            PropBag ab;
+            props_collect(items[i], &ab);
+            char *label = props_str_dup(&ab, "text", props_get(&ab, "label"));
+            CallbackEntry *cb = resolve_callback(items[i], &ab, "on_click");
+            if (label && label[0])
+                aroma_rich_tooltip_add_action(built, label,
+                                              cb ? bridge_void_ptr : NULL, cb);
+            free(label);
+            props_free(&ab);
+        }
+        aroma_rich_tooltip_setup_events(built, NULL, NULL);
+        if (props_bool(&bag, "open", false))
+            aroma_rich_tooltip_show(built);
+    }
+    WIDGET_POSTAMBLE(built, bag, node, ctx);
+}
+
+static AromaNode *build_pull_to_refresh(IncenseNode *node, AromaNode *sp,
+                                        BuildCtx *ctx)
+{
+    if (!ctx)
+        return NULL;
+    WIDGET_PREAMBLE(node, sp, ctx);
+    AromaNode *built = aroma_pull_to_refresh_create(
+        parent, props_int(&bag, "x", 0), props_int(&bag, "y", 0),
+        props_int(&bag, "width", 360), props_int(&bag, "height", 480));
+    if (built)
+    {
+        if (props_get(&bag, "threshold"))
+            aroma_pull_to_refresh_set_threshold(
+                built, props_int(&bag, "threshold", 80));
+        CallbackEntry *on_refresh = resolve_callback(node, &bag, "on_refresh");
+        if (on_refresh)
+            aroma_pull_to_refresh_set_on_refresh(built, bridge_void_ptr,
+                                                 on_refresh);
+        if (props_bool(&bag, "refreshing", false))
+            aroma_pull_to_refresh_set_refreshing(built, true);
+        AromaNode *content = aroma_pull_to_refresh_get_content_area(built);
+        build_children(node, content ? content : built, ctx);
+        aroma_pull_to_refresh_setup_events(built, NULL, NULL);
+        if (node)
+            node->id = built->node_id;
+        int zi = props_int(&bag, "z_index", 0);
+        if (zi)
+            aroma_node_set_z_index(built, zi);
+        int vis = props_int(&bag, "visible", -1);
+        if (vis >= 0)
+            aroma_node_set_hidden(built, vis == 0);
+    }
+    apply_widget_animations(built, &bag, node);
+    maybe_register(&bag, built, ctx);
+    props_free(&bag);
+    return built;
+}
+
+static AromaNode *build_search_view(IncenseNode *node, AromaNode *sp,
+                                    BuildCtx *ctx)
+{
+    if (!ctx)
+        return NULL;
+    WIDGET_PREAMBLE(node, sp, ctx);
+    char *placeholder = props_str_dup(&bag, "placeholder", "Search");
+    AromaNode *built = aroma_search_view_create(
+        parent, placeholder ? placeholder : "Search");
+    free(placeholder);
+    if (built)
+    {
+        char *text = props_str_dup(&bag, "text", "");
+        if (text && text[0])
+            aroma_search_view_set_query(built, text);
+        free(text);
+        aroma_search_view_set_font(built, _widget_font);
+        AromaFont *ifont = ctx->icon_font ? ctx->icon_font : _widget_font;
+        aroma_search_view_set_icon_font(built, ifont);
+        IncenseNode *items[AROMA_SEARCH_VIEW_MAX_ITEMS];
+        int item_count = m3_collect_optional_nodes(
+            node, "Item", items, AROMA_SEARCH_VIEW_MAX_ITEMS);
+        for (int i = 0; i < item_count; ++i)
+        {
+            PropBag ib;
+            props_collect(items[i], &ib);
+            char *it_text = props_str_dup(&ib, "text", "");
+            char *it_sub = props_str_dup(&ib, "subtitle", "");
+            const char *icon = props_get(&ib, "icon");
+            const char *resolved = icon && icon[0] ? resolve_icon(icon) : NULL;
+            if (it_text && it_text[0])
+                aroma_search_view_add_suggestion(
+                    built, it_text, it_sub ? it_sub : "",
+                    icon && icon[0] ? (resolved ? resolved : icon) : NULL,
+                    ifont);
+            free(it_text);
+            free(it_sub);
+            props_free(&ib);
+        }
+        CallbackEntry *on_change = resolve_callback(node, &bag, "on_change");
+        if (on_change)
+            aroma_search_view_set_on_change(built, bridge_textbox_change,
+                                            on_change);
+        CallbackEntry *on_submit = resolve_callback(node, &bag, "on_submit");
+        if (on_submit)
+            aroma_search_view_set_on_submit(built, bridge_textbox_change,
+                                            on_submit);
+        CallbackEntry *on_select = resolve_callback(node, &bag, "on_select");
+        if (on_select)
+            aroma_search_view_set_on_select(built, bridge_search_select,
+                                            on_select);
+        CallbackEntry *on_dismiss = resolve_callback(node, &bag, "on_dismiss");
+        if (on_dismiss)
+            aroma_search_view_set_on_dismiss(built, bridge_void_ptr,
+                                             on_dismiss);
+        aroma_search_view_setup_events(built, NULL, NULL);
+        if (props_bool(&bag, "open", false))
+            aroma_search_view_show(built);
+    }
+    WIDGET_POSTAMBLE(built, bag, node, ctx);
+}
+
 static const WidgetEntry WIDGET_TABLE[] = {
     {"Action", NULL},
+    {"Badge", build_badge},
+    {"BottomAppBar", build_bottom_app_bar},
+    {"BottomSheet", build_bottom_sheet},
     {"Button", build_button},
     {"Calendar", build_calendar},
     {"Canvas", build_canvas},
@@ -5368,6 +6366,7 @@ static const WidgetEntry WIDGET_TABLE[] = {
     {"Chart", build_chart},
     {"Checkbox", build_checkbox},
     {"Chip", build_chip},
+    {"CircularProgress", build_circular_progress},
     {"Column", NULL},
     {"Container", build_container},
     {"DatePicker", build_datepicker},
@@ -5376,6 +6375,7 @@ static const WidgetEntry WIDGET_TABLE[] = {
     {"DialogAction", NULL},
     {"Divider", build_divider},
     {"Dropdown", build_dropdown},
+    {"FAB", build_fab},
     {"GIF", build_gif},
     {"Gauge", build_gauge},
     {"Header", NULL},
@@ -5392,15 +6392,25 @@ static const WidgetEntry WIDGET_TABLE[] = {
     {"Marker", NULL},
     {"Menu", build_menu},
     {"MenuItem", NULL},
+    {"NavigationBar", build_navigation_bar},
+    {"NavigationDrawer", build_navigation_drawer},
+    {"NavigationRail", build_navigation_rail},
     {"Option", NULL},
     {"Page", NULL},
     {"ProgressBar", build_progressbar},
+    {"PullToRefresh", build_pull_to_refresh},
     {"RadioButton", build_radiobutton},
+    {"RangeSlider", build_range_slider},
+    {"RichTooltip", build_rich_tooltip},
     {"Row", NULL},
     {"ScrollView", build_scrollview},
+    {"SearchBar", build_search_bar},
+    {"SearchView", build_search_view},
     {"Segment", NULL},
+    {"SegmentedButton", build_segmented_button},
     {"SegmentedControl", build_segmented},
     {"Separator", NULL},
+    {"SideSheet", build_side_sheet},
     {"Sidebar", build_sidebar},
     {"Slider", build_slider},
     {"Snackbar", build_snackbar},
@@ -5410,10 +6420,12 @@ static const WidgetEntry WIDGET_TABLE[] = {
     {"Tab", NULL},
     {"Table", build_table},
     {"Tabs", build_tabs},
+    {"TextField", build_text_field},
     {"Textbox", build_textbox},
     {"ThreeDViewer", build_3d_viewer},
     {"TimePicker", build_timepicker},
     {"Tooltip", build_tooltip},
+    {"TopAppBar", build_top_app_bar},
     {"Video", build_video},
     {"WebView", build_webview},
     {NULL, NULL}};

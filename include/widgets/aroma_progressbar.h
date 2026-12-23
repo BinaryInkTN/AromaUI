@@ -17,6 +17,13 @@ typedef struct  AromaProgressBar AromaProgressBar;
 
 AromaNode* aroma_progressbar_create(AromaNode* parent, int x, int y, int width, int height, AromaProgressType type);
 
+/* Circular form of the same progress widget. */
+AromaNode *aroma_progressbar_create_circular(AromaNode *parent, int x, int y,
+                                            int size, int thickness);
+void aroma_progressbar_set_indeterminate(AromaNode *progress_node,
+                                         bool indeterminate);
+bool aroma_progressbar_is_indeterminate(AromaNode *progress_node);
+
 
 void aroma_progressbar_set_progress(AromaNode* progress_node, float progress);
 

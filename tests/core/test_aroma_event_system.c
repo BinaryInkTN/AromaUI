@@ -24,6 +24,7 @@
 #include "aroma_slab_alloc.h"
 #include "aroma_node.h"
 #include "aroma_logger.h"
+#include "aroma_ui.h"
 #include <stdio.h>
 #include <assert.h>
 #include <string.h>
@@ -34,12 +35,37 @@ static int tests_failed = 0;
 static int handler_call_count = 0;
 static int last_event_type = -1;
 static uint64_t last_node_id = 0;
+static AromaNode *last_handler_target = NULL;
+static int accessibility_action_count = 0;
+static char accessibility_announcement[64];
+static AromaAccessibilityLiveRegion accessibility_announcement_politeness;
+
+static bool accessibility_action_handler(AromaNode *node,
+                                         AromaAccessibilityAction action,
+                                         const char *value,
+                                         void *user_data) {
+    (void)node;
+    (void)value;
+    int *count = (int *)user_data;
+    (*count)++;
+    return action == AROMA_ACCESSIBILITY_ACTION_INCREMENT;
+}
+
+static void accessibility_announcement_handler(
+    const char *text, AromaAccessibilityLiveRegion politeness,
+    void *user_data) {
+    (void)user_data;
+    snprintf(accessibility_announcement,
+             sizeof(accessibility_announcement), "%s", text);
+    accessibility_announcement_politeness = politeness;
+}
 
 static bool test_event_handler(AromaEvent* ev, void* user_data) {
     (void)user_data;
     handler_call_count++;
     last_event_type = ev->event_type;
     last_node_id = ev->target_node_id;
+    last_handler_target = ev->target_node;
     return false;
 }
 
@@ -152,6 +178,7 @@ static void test_event_bubbling(void) {
 
     assert(handler_call_count == 1);
     assert(last_node_id == button->node_id);
+    assert(last_handler_target == root);
 
     __destroy_node(root);
     cleanup_test_environment();
@@ -494,6 +521,188 @@ static void test_keyboard_shortcuts(void) {
     tests_passed++;
 }
 
+static int keyboard_mouse_activations = 0;
+static int keyboard_touch_activations = 0;
+static int keyboard_focus_gained = 0;
+static int keyboard_focus_lost = 0;
+
+static bool keyboard_mouse_action(AromaEvent *event, void *user_data) {
+    (void)user_data;
+    if (event->event_type == EVENT_TYPE_MOUSE_CLICK)
+        keyboard_mouse_activations++;
+    return true;
+}
+
+static bool keyboard_touch_action(AromaEvent *event, void *user_data) {
+    (void)user_data;
+    if (event->event_type == EVENT_TYPE_TOUCH_UP)
+        keyboard_touch_activations++;
+    return true;
+}
+
+static bool keyboard_focus_observer(AromaEvent *event, void *user_data) {
+    (void)user_data;
+    if (event->event_type == EVENT_TYPE_FOCUS_GAINED)
+        keyboard_focus_gained++;
+    else if (event->event_type == EVENT_TYPE_FOCUS_LOST)
+        keyboard_focus_lost++;
+    return false;
+}
+
+static void test_accessibility_keyboard_focus_and_activation(void) {
+    init_test_environment();
+    aroma_ui_set_focused_node(NULL);
+
+    AromaNode *root = __create_node(
+        NODE_TYPE_ROOT, NULL, aroma_widget_alloc(sizeof(AromaRect)));
+    assert(root != NULL);
+    AromaNode *button = __add_child_node(
+        NODE_TYPE_WIDGET, root, aroma_widget_alloc(sizeof(AromaRect)));
+    AromaNode *touch_control = __add_child_node(
+        NODE_TYPE_WIDGET, root, aroma_widget_alloc(sizeof(AromaRect)));
+    assert(button != NULL && touch_control != NULL);
+
+    AromaRect *button_rect = aroma_node_get_rect(button);
+    button_rect->width = 80;
+    button_rect->height = 40;
+    AromaRect *touch_rect = aroma_node_get_rect(touch_control);
+    touch_rect->x = 100;
+    touch_rect->width = 80;
+    touch_rect->height = 40;
+
+    aroma_event_set_root(root);
+    assert(aroma_event_subscribe(button->node_id, EVENT_TYPE_MOUSE_CLICK,
+                                 keyboard_mouse_action, NULL, 0));
+    assert(aroma_event_subscribe(touch_control->node_id, EVENT_TYPE_TOUCH_UP,
+                                 keyboard_touch_action, NULL, 0));
+    assert(aroma_event_subscribe(button->node_id, EVENT_TYPE_FOCUS_GAINED,
+                                 keyboard_focus_observer, NULL, 0));
+    assert(aroma_event_subscribe(button->node_id, EVENT_TYPE_FOCUS_LOST,
+                                 keyboard_focus_observer, NULL, 0));
+    assert(aroma_event_subscribe(touch_control->node_id,
+                                 EVENT_TYPE_FOCUS_GAINED,
+                                 keyboard_focus_observer, NULL, 0));
+    assert(aroma_event_subscribe(touch_control->node_id,
+                                 EVENT_TYPE_FOCUS_LOST,
+                                 keyboard_focus_observer, NULL, 0));
+
+    keyboard_mouse_activations = 0;
+    keyboard_touch_activations = 0;
+    keyboard_focus_gained = 0;
+    keyboard_focus_lost = 0;
+
+    aroma_node_set_accessibility_role(button, AROMA_ACCESSIBILITY_ROLE_BUTTON);
+    aroma_node_set_accessibility_label(button, "Pay now");
+    aroma_node_set_accessibility_hint(button, "Confirms the payment");
+    aroma_node_set_accessibility_value(button, "10.00 USD");
+    aroma_node_set_accessibility_description(button, "Payment action");
+    aroma_node_set_accessibility_placeholder(button, "Optional");
+    aroma_node_set_accessibility_state(button,
+                                       AROMA_ACCESSIBILITY_STATE_SELECTED,
+                                       true);
+    aroma_node_set_accessibility_flags(
+        button, AROMA_ACCESSIBILITY_FLAG_REQUIRED, true);
+    aroma_node_set_accessibility_orientation(
+        button, AROMA_ACCESSIBILITY_ORIENTATION_VERTICAL);
+    aroma_node_set_accessibility_tab_index(button, 2);
+    aroma_node_set_accessibility_tab_index(touch_control, 1);
+    aroma_node_set_accessibility_relations(
+        button, touch_control->node_id, touch_control->node_id,
+        touch_control->node_id, touch_control->node_id);
+    assert(aroma_node_set_accessibility_range(button, 0, 100, 50, 5));
+    assert(!aroma_node_set_accessibility_range(button, 0, 100, 101, 5));
+    accessibility_action_count = 0;
+    aroma_node_set_accessibility_action_handler(
+        button, accessibility_action_handler, &accessibility_action_count);
+    AromaAccessibilityInfo info;
+    assert(aroma_node_get_accessibility_info(button, &info));
+    assert(info.role == AROMA_ACCESSIBILITY_ROLE_BUTTON);
+    assert(strcmp(info.label, "Pay now") == 0);
+    assert(strcmp(info.description, "Payment action") == 0);
+    assert(strcmp(info.hint, "Confirms the payment") == 0);
+    assert(strcmp(info.value, "10.00 USD") == 0);
+    assert(strcmp(info.placeholder, "Optional") == 0);
+    assert(info.state & AROMA_ACCESSIBILITY_STATE_SELECTED);
+    assert(info.flags & AROMA_ACCESSIBILITY_FLAG_REQUIRED);
+    assert(info.orientation == AROMA_ACCESSIBILITY_ORIENTATION_VERTICAL);
+    assert(info.tab_index == 2);
+    assert(info.value_range_valid && info.range_min == 0 &&
+           info.range_max == 100 && info.range_value == 50 &&
+           info.range_step == 5);
+    assert(info.labelled_by == touch_control->node_id &&
+           info.described_by == touch_control->node_id &&
+           info.controls == touch_control->node_id &&
+           info.owns == touch_control->node_id);
+    assert(aroma_node_perform_accessibility_action(
+        button, AROMA_ACCESSIBILITY_ACTION_INCREMENT, NULL));
+    assert(accessibility_action_count == 1);
+    aroma_accessibility_set_announcement_handler(
+        accessibility_announcement_handler, NULL);
+    assert(aroma_accessibility_announce(
+        "Payment completed", AROMA_ACCESSIBILITY_LIVE_POLITE));
+    assert(strcmp(accessibility_announcement, "Payment completed") == 0);
+    assert(accessibility_announcement_politeness ==
+           AROMA_ACCESSIBILITY_LIVE_POLITE);
+    aroma_accessibility_set_announcement_handler(NULL, NULL);
+    assert(aroma_node_is_accessibility_focusable(button));
+    assert(aroma_node_is_accessibility_focusable(touch_control));
+
+    char utf8_label[AROMA_ACCESSIBILITY_LABEL_MAX + 2];
+    memset(utf8_label, 'x', sizeof(utf8_label));
+    utf8_label[AROMA_ACCESSIBILITY_LABEL_MAX - 2] = (char)0xE2;
+    utf8_label[AROMA_ACCESSIBILITY_LABEL_MAX - 1] = (char)0x82;
+    utf8_label[AROMA_ACCESSIBILITY_LABEL_MAX] = (char)0xAC;
+    utf8_label[AROMA_ACCESSIBILITY_LABEL_MAX + 1] = '\0';
+    aroma_node_set_accessibility_label(button, utf8_label);
+    assert(aroma_node_get_accessibility_info(button, &info));
+    assert(strlen(info.label) == AROMA_ACCESSIBILITY_LABEL_MAX - 2);
+
+    AromaEvent *event = aroma_event_create_key(EVENT_TYPE_KEY_PRESS,
+                                                root->node_id, 9, 0);
+    assert(event != NULL && aroma_event_queue(event));
+    aroma_event_process_queue();
+    assert(aroma_ui_get_focused_node() == touch_control);
+    assert(keyboard_focus_gained == 1);
+
+    event = aroma_event_create_key(EVENT_TYPE_KEY_PRESS, root->node_id, 10, 0);
+    assert(event != NULL && aroma_event_queue(event));
+    aroma_event_process_queue();
+    assert(keyboard_touch_activations == 1);
+
+    event = aroma_event_create_key(EVENT_TYPE_KEY_PRESS, root->node_id, 9, 0);
+    assert(event != NULL && aroma_event_queue(event));
+    aroma_event_process_queue();
+    assert(aroma_ui_get_focused_node() == button);
+    assert(keyboard_focus_lost == 1 && keyboard_focus_gained == 2);
+    assert(aroma_node_get_accessibility_info(button, &info));
+    assert(info.state & AROMA_ACCESSIBILITY_STATE_FOCUSED);
+
+    event = aroma_event_create_key(EVENT_TYPE_KEY_PRESS, root->node_id, 10, 0);
+    assert(event != NULL && aroma_event_queue(event));
+    aroma_event_process_queue();
+    assert(keyboard_mouse_activations == 1);
+
+    event = aroma_event_create_key(EVENT_TYPE_KEY_PRESS, root->node_id, 9,
+                                   AROMA_KEY_MOD_SHIFT);
+    assert(event != NULL && aroma_event_queue(event));
+    aroma_event_process_queue();
+    assert(aroma_ui_get_focused_node() == touch_control);
+    assert(keyboard_focus_lost == 2 && keyboard_focus_gained == 3);
+
+    aroma_node_set_accessibility_state(
+        touch_control, AROMA_ACCESSIBILITY_STATE_DISABLED, true);
+    assert(aroma_ui_get_focused_node() == NULL);
+    event = aroma_event_create_key(EVENT_TYPE_KEY_PRESS, root->node_id, 9, 0);
+    assert(event != NULL && aroma_event_queue(event));
+    aroma_event_process_queue();
+    assert(aroma_ui_get_focused_node() == button);
+
+    __destroy_node(root);
+    assert(aroma_ui_get_focused_node() == NULL);
+    cleanup_test_environment();
+    tests_passed++;
+}
+
 void run_event_tests(int* passed, int* failed) {
     set_minimum_log_level(DEBUG_LEVEL_CRITICAL);
     tests_passed = 0;
@@ -552,6 +761,10 @@ void run_event_tests(int* passed, int* failed) {
     LOG_PERFORMANCE(NULL);
     test_keyboard_shortcuts();
     LOG_PERFORMANCE("test_keyboard_shortcuts");
+
+    LOG_PERFORMANCE(NULL);
+    test_accessibility_keyboard_focus_and_activation();
+    LOG_PERFORMANCE("test_accessibility_keyboard_focus_and_activation");
 
     printf("\nAroma Event System: %d passed, %d failed\n\n",
            tests_passed, tests_failed);

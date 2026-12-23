@@ -211,6 +211,8 @@ def find_emscripten_sdk() -> Optional[str]:
     for path in candidates:
         if os.path.isdir(path) and os.path.isfile(os.path.join(path, "emsdk")):
             return path
+    if shutil.which("emcmake") and shutil.which("emmake"):
+        return "system"
     return None
 
 def find_aroma_root() -> str:

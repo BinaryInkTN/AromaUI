@@ -68,6 +68,7 @@ typedef struct AromaSnackbar
 
     float corner_radius; /* < 0 = follow the theme */
     float text_scale;
+    int bottom_inset;
 
     bool visible;        /* on screen (including show/hide animation) */
     bool hiding;         /* exit animation in flight */
@@ -309,7 +310,7 @@ static void __snackbar_compute_layout(AromaSnackbar *bar, size_t window_id)
 
     int x = (win_w - width) / 2;
     if (x < 0) x = 0;
-    int target_y = win_h - height - margin;
+    int target_y = win_h - height - margin - bar->bottom_inset;
     if (target_y < 0) target_y = 0;
 
     /* Slide in from below the bottom edge using the eased animation value. */
@@ -627,6 +628,16 @@ void aroma_snackbar_set_corner_radius(AromaNode *snackbar_node, float radius)
     if (!bar) return;
 
     bar->corner_radius = radius >= 0.0f ? radius : -1.0f;
+    aroma_node_invalidate(snackbar_node);
+}
+
+void aroma_snackbar_set_bottom_inset(AromaNode *snackbar_node, int inset_px)
+{
+    if (!snackbar_node) return;
+    AromaSnackbar *bar = (AromaSnackbar *)snackbar_node->node_widget_ptr;
+    if (!bar) return;
+
+    bar->bottom_inset = inset_px > 0 ? inset_px : 0;
     aroma_node_invalidate(snackbar_node);
 }
 

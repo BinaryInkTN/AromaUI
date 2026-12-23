@@ -3,6 +3,7 @@
 import json
 import os
 import platform
+import shutil
 import stat
 import subprocess
 import sys
@@ -127,9 +128,10 @@ def cmd_build(args):
         sdk_ver = ndk_ver = bt_ver = cmake_ver = None
         emsdk_dir = find_emscripten_sdk()
         if not emsdk_dir:
-            print(f"{Colors.FAIL}ERROR: Emscripten SDK not found. Install it under vendors/emscripten or ~/.aroma/vendors/emscripten.{Colors.ENDC}")
+            print(f"{Colors.FAIL}ERROR: Emscripten SDK not found. Install it under vendors/emscripten or ~/.aroma/vendors/emscripten (or install system emscripten).{Colors.ENDC}")
             sys.exit(1)
-        print(f"{Colors.OKCYAN}Using Emscripten SDK: {emsdk_dir}{Colors.ENDC}")
+        sdk_label = "system PATH" if emsdk_dir == "system" else emsdk_dir
+        print(f"{Colors.OKCYAN}Using Emscripten SDK: {sdk_label}{Colors.ENDC}")
     
     _do_build(args.platform, detector.sdk_root, sdk_ver, bt_ver, ndk_ver, cmake_ver, args.release, args.aab)
 
@@ -417,21 +419,24 @@ def _do_build(build_platform: str, sdk_root: str, sdk_ver: str, bt_ver: str, ndk
     
     elif build_platform == "web":
         if not emsdk_dir:
-            print(f"{Colors.FAIL}ERROR: Emscripten SDK not found. Install it under vendors/emscripten or ~/.aroma/vendors/emscripten.{Colors.ENDC}")
+            print(f"{Colors.FAIL}ERROR: Emscripten SDK not found. Install it under vendors/emscripten or ~/.aroma/vendors/emscripten (or install system emscripten).{Colors.ENDC}")
             sys.exit(1)
         
         build_dir = os.path.join(cwd, "build_web")
         os.makedirs(build_dir, exist_ok=True)
         
-        emscripten_root = os.path.join(emsdk_dir, "upstream", "emscripten")
-        emcmake = os.path.join(emscripten_root, "emcmake")
-        emmake = os.path.join(emscripten_root, "emmake")
-        if platform.system() == "Windows":
-            emcmake += ".bat"
-            emmake += ".bat"
-        
         env = os.environ.copy()
-        env["EMSDK"] = emsdk_dir
+        if emsdk_dir == "system":
+            emcmake = shutil.which("emcmake")
+            emmake = shutil.which("emmake")
+        else:
+            emscripten_root = os.path.join(emsdk_dir, "upstream", "emscripten")
+            emcmake = os.path.join(emscripten_root, "emcmake")
+            emmake = os.path.join(emscripten_root, "emmake")
+            if platform.system() == "Windows":
+                emcmake += ".bat"
+                emmake += ".bat"
+            env["EMSDK"] = emsdk_dir
         
         print(f"{Colors.OKBLUE}==>{Colors.ENDC} Configuring (Emscripten)...")
         result = run_command([emcmake, "cmake", "..", "-DCMAKE_BUILD_TYPE=Release"], cwd=build_dir, env=env)

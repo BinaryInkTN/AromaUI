@@ -78,7 +78,14 @@ typedef struct _AromaAnimation {
 } AromaAnimation;
 
 void aroma_animation_manager_init(void);
-bool aroma_animation_is_running_on(AromaNode *target);void aroma_animation_manager_shutdown(void);
+bool aroma_animation_is_running_on(AromaNode *target);
+void aroma_animation_manager_shutdown(void);
+
+void aroma_animation_set_multithreaded(bool enabled);
+bool aroma_animation_is_multithreaded(void);
+void aroma_animation_commit_pending(void);
+bool aroma_animation_has_pending_commits(void);
+size_t aroma_animation_get_worker_count(void);
 
 
 void aroma_animation_tick(uint64_t now_ms);

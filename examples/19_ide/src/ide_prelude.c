@@ -264,6 +264,10 @@ static void open_android_device_manager(void);
 static void home_recent_file(char *out, size_t out_size);
 static void project_run(void);
 static void close_dialog(void);
+static void plugin_dialog_geometry(void);
+static void ide_plugins_load(void);
+static void ide_plugins_unload(void);
+static void plugin_open_folder(void);
 static void destroy_prop_widgets(void);
 static void cmd_palette_init(void);
 static void cmd_palette_filter(void);
@@ -662,6 +666,7 @@ typedef enum IdeDialogMode
     IDE_DIALOG_PROPERTIES,
     IDE_DIALOG_ANDROID_DEVICES,
     IDE_DIALOG_BUG_REPORT,
+    IDE_DIALOG_PLUGINS,
 } IdeDialogMode;
 
 typedef struct CommandItem
@@ -687,6 +692,9 @@ static const CommandItem k_commands[] = {
     {"Build Project", "Build the current project", "Ctrl+Shift+B", AROMA_ICON_BUILD},
     {"Run Project", "Run the current project", "F5", AROMA_ICON_PLAY_ARROW},
     {"Clean Build", "Clean and rebuild the project", "", AROMA_ICON_REFRESH},
+    {"Manage Plugins", "Enable, disable and reload plugins", "", AROMA_ICON_SETTINGS},
+    {"Reload Plugins", "Rescan and reload all enabled plugins", "", AROMA_ICON_REFRESH},
+    {"Open Plugins Folder", "Open the user plugins folder", "", AROMA_ICON_FOLDER_OPEN},
     {"Exit", "Quit AromaUI Studio", "Alt+F4", AROMA_ICON_CLOSE},
     {"Undo", "Undo the last change", "Ctrl+Z", AROMA_ICON_UNDO},
     {"Redo", "Redo the last change", "Ctrl+Y", AROMA_ICON_REDO},
@@ -1768,6 +1776,8 @@ static void ide_layout_recalc(void)
 
     if (s_dialog_open && s_dialog_mode == IDE_DIALOG_ANDROID_DEVICES)
         android_dev_dialog_geometry();
+    else if (s_dialog_open && s_dialog_mode == IDE_DIALOG_PLUGINS)
+        plugin_dialog_geometry();
     else
     {
         s_dialog_w = 592;

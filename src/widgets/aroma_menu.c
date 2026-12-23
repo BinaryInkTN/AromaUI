@@ -164,7 +164,7 @@ static bool __menu_handle_event(AromaEvent* event, void* user_data)
         if (cur->node_type == NODE_TYPE_CONTAINER && aroma_container_is_scrollable(cur))
         {
             int scroll_x = 0, scroll_y = 0;
-            aroma_container_get_scroll(cur, &scroll_x, &scroll_y);
+            aroma_container_get_effective_scroll(cur, &scroll_x, &scroll_y);
             adjusted_y += scroll_y;
         }
         cur = cur->parent_node;
@@ -200,7 +200,7 @@ static int __menu_adjust_touch(AromaEvent* event, int *out_x, int *out_y)
         if (cur->node_type == NODE_TYPE_CONTAINER && aroma_container_is_scrollable(cur))
         {
             int scroll_x = 0, scroll_y = 0;
-            aroma_container_get_scroll(cur, &scroll_x, &scroll_y);
+            aroma_container_get_effective_scroll(cur, &scroll_x, &scroll_y);
             y += scroll_y;
             x += scroll_x;
         }

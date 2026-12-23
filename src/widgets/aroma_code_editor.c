@@ -2640,16 +2640,6 @@ void aroma_code_editor_focus(AromaNode *node)
     CeEditor *editor = AROMA_NODE_AS(node, CeEditor);
     if (!editor)
         return;
-    AromaNode *focused = aroma_ui_get_focused_node();
-    if (focused && focused != node)
-    {
-        AromaEvent *lost = aroma_event_create(EVENT_TYPE_FOCUS_LOST, focused->node_id);
-        if (lost)
-        {
-            aroma_event_dispatch(lost);
-            aroma_event_destroy(lost);
-        }
-    }
     editor->focused = true;
     editor->show_cursor = true;
     editor->cursor_blink_ms = ce_now_ms();

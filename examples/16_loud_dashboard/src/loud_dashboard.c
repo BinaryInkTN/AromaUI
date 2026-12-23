@@ -1870,17 +1870,6 @@ static void db_style_textboxes(void)
         AromaNode *n = db_node(ids[i]);
         if (!n || !n->node_widget_ptr)
             continue;
-        AromaTextbox *tb = (AromaTextbox *)n->node_widget_ptr;
-        tb->use_theme_colors = false;
-        tb->bg_color = 0xFF101012u;
-        tb->hover_bg_color = 0xFF17171Au;
-        tb->focused_bg_color = 0xFF101012u;
-        tb->text_color = COL_TEXT;
-        tb->border_color = 0xFF343437u;
-        tb->hover_border_color = 0xFF4A4A50u;
-        tb->focused_border_color = 0xFF7B4BEAu;
-        tb->cursor_color = COL_TEXT;
-        tb->placeholder_color = 0xFF77777Du;
         if (font)
             aroma_textbox_set_font(n, font);
     }

@@ -386,8 +386,17 @@ bool ide_workspace_reload(void)
             {
                 size_t length = strlen(ide_files[i].text);
                 entry->text = (char *)malloc(length + 1);
-                if (entry->text)
-                    memcpy(entry->text, ide_files[i].text, length + 1);
+                if (!entry->text)
+                {
+                    /* Abort before touching the file list so unsaved edits
+                     * are never dropped. */
+                    for (int j = 0; j < preserved_count; j++)
+                        free(preserved[j].text);
+                    free(preserved);
+                    set_error("Out of memory while reloading workspace");
+                    return false;
+                }
+                memcpy(entry->text, ide_files[i].text, length + 1);
             }
         }
     }
@@ -502,6 +511,8 @@ bool ide_workspace_save(int index)
     size_t written = fwrite(text, 1, length, handle);
     bool ok = written == length;
     if (fflush(handle) != 0)
+        ok = false;
+    if (ok && fsync(fileno(handle)) != 0)
         ok = false;
     if (fclose(handle) != 0)
         ok = false;

@@ -47,6 +47,23 @@
 #include "widgets/aroma_timepicker.h"
 #include "widgets/aroma_stepper.h"
 #include "widgets/aroma_carousel.h"
+#include "widgets/aroma_fab.h"
+#include "widgets/aroma_badge.h"
+#include "widgets/aroma_top_app_bar.h"
+#include "widgets/aroma_navigation_bar.h"
+#include "widgets/aroma_navigation_rail.h"
+#include "widgets/aroma_navigation_drawer.h"
+#include "widgets/aroma_bottom_sheet.h"
+#include "widgets/aroma_segmented_button.h"
+#include "widgets/aroma_range_slider.h"
+#include "widgets/aroma_circular_progress.h"
+#include "widgets/aroma_search_bar.h"
+#include "widgets/aroma_bottom_app_bar.h"
+#include "widgets/aroma_side_sheet.h"
+#include "widgets/aroma_text_field.h"
+#include "widgets/aroma_rich_tooltip.h"
+#include "widgets/aroma_pull_to_refresh.h"
+#include "widgets/aroma_search_view.h"
 
 #endif
 

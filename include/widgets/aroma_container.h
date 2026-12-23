@@ -50,6 +50,9 @@ AromaScrollDirection aroma_container_get_scroll_direction(AromaNode* node);
 int aroma_container_touch_slop_px(void);
 
 void aroma_container_get_scroll(AromaNode* node, int* scroll_x, int* scroll_y);
+/* Scroll position as drawn, including bounce/overscroll. Use this when
+ * converting a child's rect to screen space during an active gesture. */
+void aroma_container_get_effective_scroll(AromaNode* node, int* scroll_x, int* scroll_y);
 
 void aroma_container_set_scroll(AromaNode* node, int scroll_x, int scroll_y);
 

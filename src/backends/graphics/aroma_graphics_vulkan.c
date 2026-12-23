@@ -141,6 +141,7 @@ static VulkanTextRenderer *get_or_load_font(size_t window_id, AromaFont *font)
     }
 
     vulkan_text_renderer_load_font(&cache->renderer, face);
+    vulkan_text_renderer_set_fallback_face(&cache->renderer, (FT_Face)aroma_font_get_fallback_face(font));
     cache->font = font;
     cache->lastUsedFrame = vk_current_frame_number;
     cache->fontId = (uint32_t)(uintptr_t)font;

@@ -1,3 +1,883 @@
+/* ======================================================================
+ * Plugin host + manager (part of the ide.c unity build; it uses the IDE's
+ * static state directly). Native plugins load with dlopen on desktop; on
+ * Emscripten/Android this compiles to a no-op loader.
+ * ====================================================================== */
+
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+#define IDE_PLUGINS_ENABLED 1
+#include <dlfcn.h>
+#endif
+
+#define PLUGIN_MAX 32
+#define PLUGIN_CMD_MAX 32
+#define PLUGIN_DISABLED_MAX 64
+#define PLUGIN_LABEL_MAX 48
+#define PLUGIN_DESC_MAX 96
+#define PLUGIN_SHORTCUT_MAX 24
+#define PLUGIN_ROW_H 56
+#define PLUGIN_ROW_GAP 6
+#define PLUGIN_FOOTER_H 60
+
+static void editor_on_change(AromaNode *node, const char *text_value,
+                             void *user_data);
+static void cmd_run_index(int idx);
+
+struct IdePluginHandle
+{
+    IdePluginHooks hooks;
+    void *hooks_user;
+};
+
+typedef struct PluginEntry
+{
+    char path[IDE_PATH_MAX];
+    char name[IDE_NAME_MAX];
+    char key[IDE_NAME_MAX + 16]; /* persisted id: [project:]file name */
+    bool project;
+    bool enabled;
+    bool loaded;
+    char error[160];
+    int commands;
+    void *lib;
+    IdePluginShutdownFn shutdown;
+    IdePluginHandle handle;
+} PluginEntry;
+
+typedef struct PluginCommand
+{
+    char label[PLUGIN_LABEL_MAX];
+    char desc[PLUGIN_DESC_MAX];
+    char shortcut[PLUGIN_SHORTCUT_MAX];
+    CommandItem item; /* points into the buffers above */
+    IdePluginCommandFn fn;
+    void *user;
+} PluginCommand;
+
+static PluginEntry s_plugins[PLUGIN_MAX];
+static int s_plugin_count;
+static PluginCommand s_plugin_cmds[PLUGIN_CMD_MAX];
+static int s_plugin_cmd_count;
+
+static char s_plugin_disabled[PLUGIN_DISABLED_MAX][IDE_NAME_MAX + 16];
+static int s_plugin_disabled_count;
+static bool s_plugin_allow_project;
+
+static int s_plugin_sel;
+static int s_plugin_scroll;
+
+_Static_assert(((int)(sizeof(k_commands) / sizeof(k_commands[0]))) +
+                       PLUGIN_CMD_MAX <=
+                   CMD_MAX,
+               "CMD_MAX too small for built-in + plugin commands");
+
+/* ---- command table access used by the palette -------------------------- */
+
+static int plugin_command_count(void) { return s_plugin_cmd_count; }
+
+static const CommandItem *cmd_item(int idx)
+{
+    if (idx >= 0 && idx < CMD_COUNT)
+        return &k_commands[idx];
+    int p = idx - CMD_COUNT;
+    if (p >= 0 && p < s_plugin_cmd_count)
+        return &s_plugin_cmds[p].item;
+    return NULL;
+}
+
+static void plugin_command_run(int plugin_index)
+{
+    if (plugin_index < 0 || plugin_index >= s_plugin_cmd_count)
+        return;
+    PluginCommand *c = &s_plugin_cmds[plugin_index];
+    if (c->fn)
+        c->fn(c->user);
+}
+
+/* ---- config / paths ----------------------------------------------------- */
+
+static bool plugin_user_dir(char *out, size_t size)
+{
+    const char *home = getenv("HOME");
+    if (!home || !home[0])
+        return false;
+    snprintf(out, size, "%s/.config/aromaui/plugins", home);
+    return true;
+}
+
+static bool plugin_conf_path(char *out, size_t size)
+{
+    const char *home = getenv("HOME");
+    if (!home || !home[0])
+        return false;
+    snprintf(out, size, "%s/.config/aromaui/plugins.conf", home);
+    return true;
+}
+
+static bool plugin_is_disabled(const char *key)
+{
+    for (int i = 0; i < s_plugin_disabled_count; i++)
+        if (strcmp(s_plugin_disabled[i], key) == 0)
+            return true;
+    return false;
+}
+
+static void plugin_set_disabled(const char *key, bool disabled)
+{
+    for (int i = 0; i < s_plugin_disabled_count; i++)
+        if (strcmp(s_plugin_disabled[i], key) == 0)
+        {
+            if (!disabled)
+            {
+                memmove(&s_plugin_disabled[i], &s_plugin_disabled[i + 1],
+                        (size_t)(s_plugin_disabled_count - i - 1) *
+                            sizeof(s_plugin_disabled[0]));
+                s_plugin_disabled_count--;
+            }
+            return;
+        }
+    if (disabled && s_plugin_disabled_count < PLUGIN_DISABLED_MAX)
+        snprintf(s_plugin_disabled[s_plugin_disabled_count++],
+                 sizeof(s_plugin_disabled[0]), "%s", key);
+}
+
+static void plugin_load_conf(void)
+{
+    s_plugin_disabled_count = 0;
+    s_plugin_allow_project = false;
+    char path[IDE_PATH_MAX];
+    if (!plugin_conf_path(path, sizeof(path)))
+        return;
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return;
+    char line[IDE_NAME_MAX + 64];
+    while (fgets(line, sizeof(line), f))
+    {
+        line[strcspn(line, "\r\n")] = '\0';
+        if (strncmp(line, "disabled=", 9) == 0)
+            plugin_set_disabled(line + 9, true);
+        else if (strcmp(line, "allow_project=1") == 0)
+            s_plugin_allow_project = true;
+    }
+    fclose(f);
+}
+
+static void plugin_save_conf(void)
+{
+    char path[IDE_PATH_MAX];
+    if (!plugin_conf_path(path, sizeof(path)))
+        return;
+    const char *home = getenv("HOME");
+    char dir[IDE_PATH_MAX];
+    snprintf(dir, sizeof(dir), "%s/.config", home);
+    mkdir(dir, 0755);
+    snprintf(dir, sizeof(dir), "%s/.config/aromaui", home);
+    mkdir(dir, 0755);
+    FILE *f = fopen(path, "w");
+    if (!f)
+        return;
+    if (s_plugin_allow_project)
+        fputs("allow_project=1\n", f);
+    for (int i = 0; i < s_plugin_disabled_count; i++)
+        fprintf(f, "disabled=%s\n", s_plugin_disabled[i]);
+    fclose(f);
+}
+
+/* ---- host API ----------------------------------------------------------- */
+
+static void host_log(IdePluginHandle *self, const char *message)
+{
+    (void)self;
+    if (message)
+        log_add("plugin", "%s", message);
+}
+
+static void host_toast(IdePluginHandle *self, const char *message)
+{
+    (void)self;
+    if (message)
+        toast("%s", message);
+}
+
+static bool host_register_command(IdePluginHandle *self, const char *label,
+                                  const char *desc, const char *shortcut,
+                                  IdePluginCommandFn fn, void *user)
+{
+    if (!self || !label || !label[0] || !fn)
+        return false;
+    if (s_plugin_cmd_count >= PLUGIN_CMD_MAX)
+        return false;
+    PluginCommand *c = &s_plugin_cmds[s_plugin_cmd_count++];
+    memset(c, 0, sizeof(*c));
+    snprintf(c->label, sizeof(c->label), "%s", label);
+    snprintf(c->desc, sizeof(c->desc), "%s", desc ? desc : "");
+    snprintf(c->shortcut, sizeof(c->shortcut), "%s", shortcut ? shortcut : "");
+    c->item.label = c->label;
+    c->item.desc = c->desc;
+    c->item.shortcut = c->shortcut;
+    c->item.icon = AROMA_ICON_BUILD;
+    c->fn = fn;
+    c->user = user;
+    return true;
+}
+
+static void host_set_hooks(IdePluginHandle *self, const IdePluginHooks *hooks,
+                           void *user)
+{
+    if (!self)
+        return;
+    if (hooks)
+        self->hooks = *hooks;
+    else
+        memset(&self->hooks, 0, sizeof(self->hooks));
+    self->hooks_user = user;
+}
+
+static const char *host_workspace_root(IdePluginHandle *self)
+{
+    (void)self;
+    return ide_workspace_root_path();
+}
+
+static const char *host_project_name(IdePluginHandle *self)
+{
+    (void)self;
+    return ide_workspace_project_name();
+}
+
+static int host_file_count(IdePluginHandle *self)
+{
+    (void)self;
+    return ide_file_count;
+}
+
+static const char *host_file_path(IdePluginHandle *self, int index)
+{
+    (void)self;
+    if (index < 0 || index >= ide_file_count)
+        return NULL;
+    return ide_files[index].path;
+}
+
+static const char *host_file_text(IdePluginHandle *self, int index)
+{
+    (void)self;
+    if (index < 0 || index >= ide_file_count)
+        return NULL;
+    if (index == s_active_file)
+        editor_flush_pending(true);
+    return ide_files[index].text;
+}
+
+static int host_find_file(IdePluginHandle *self, const char *path)
+{
+    (void)self;
+    return path ? ide_workspace_file_by_path(path) : -1;
+}
+
+static int host_active_file(IdePluginHandle *self)
+{
+    (void)self;
+    return (s_active_file >= 0 && s_active_file < ide_file_count)
+               ? s_active_file
+               : -1;
+}
+
+static bool host_open_file(IdePluginHandle *self, const char *path)
+{
+    (void)self;
+    if (!path || !path[0])
+        return false;
+    int index = ide_workspace_file_by_path(path);
+    if (index < 0)
+        return false;
+    ide_open_file(index, false);
+    return true;
+}
+
+static int host_create_file(IdePluginHandle *self, const char *relative_path)
+{
+    (void)self;
+    if (!relative_path || !relative_path[0])
+        return -1;
+    int index = ide_workspace_create_file(relative_path);
+    if (index >= 0)
+    {
+        draw_sidebar();
+        ide_open_file(index, false);
+    }
+    return index;
+}
+
+static bool host_delete_file(IdePluginHandle *self, int index)
+{
+    (void)self;
+    if (index < 0 || index >= ide_file_count)
+        return false;
+    if (!ide_workspace_delete_file(index))
+        return false;
+    refresh_workspace(); /* re-syncs tab indices */
+    return true;
+}
+
+static bool host_save_file(IdePluginHandle *self, int index)
+{
+    (void)self;
+    if (index < 0 || index >= ide_file_count)
+        return false;
+    save_file(index);
+    return !ide_files[index].dirty;
+}
+
+static int host_save_all(IdePluginHandle *self)
+{
+    (void)self;
+    return save_all_files_ex(true);
+}
+
+static bool host_reload_workspace(IdePluginHandle *self)
+{
+    (void)self;
+    refresh_workspace();
+    return true;
+}
+
+static const char *host_active_file_path(IdePluginHandle *self)
+{
+    return host_file_path(self, host_active_file(self));
+}
+
+static const char *host_active_file_text(IdePluginHandle *self)
+{
+    return host_file_text(self, host_active_file(self));
+}
+
+static size_t host_editor_cursor(IdePluginHandle *self)
+{
+    (void)self;
+    return s_editor ? aroma_code_editor_get_cursor(s_editor) : 0;
+}
+
+static bool host_editor_set_cursor(IdePluginHandle *self, size_t offset)
+{
+    (void)self;
+    if (!s_editor)
+        return false;
+    aroma_code_editor_set_cursor(s_editor, offset);
+    return true;
+}
+
+static bool host_editor_selection(IdePluginHandle *self, size_t *start,
+                                  size_t *end)
+{
+    (void)self;
+    size_t s = 0, e = 0;
+    if (!s_editor || !aroma_code_editor_get_selection(s_editor, &s, &e) ||
+        s == e)
+        return false;
+    if (start)
+        *start = s;
+    if (end)
+        *end = e;
+    return true;
+}
+
+static bool host_editor_select(IdePluginHandle *self, size_t start, size_t end)
+{
+    (void)self;
+    if (!s_editor)
+        return false;
+    aroma_code_editor_select(s_editor, start, end);
+    return true;
+}
+
+static bool host_editor_goto(IdePluginHandle *self, int line, int column)
+{
+    (void)self;
+    if (!s_editor)
+        return false;
+    aroma_code_editor_goto_line_col(s_editor, line, column > 0 ? column : 1);
+    return true;
+}
+
+static bool host_editor_replace(IdePluginHandle *self, size_t start,
+                                size_t end, const char *insert)
+{
+    (void)self;
+    if (!s_editor || !insert)
+        return false;
+    const char *cur = aroma_code_editor_get_text(s_editor);
+    if (!cur)
+        cur = "";
+    size_t len = strlen(cur);
+    if (end > len)
+        end = len;
+    if (start > end)
+        start = end;
+    size_t ins = strlen(insert);
+    char *buf = (char *)malloc(len - (end - start) + ins + 1);
+    if (!buf)
+        return false;
+    memcpy(buf, cur, start);
+    memcpy(buf + start, insert, ins);
+    memcpy(buf + start + ins, cur + end, len - end + 1);
+    aroma_code_editor_set_text(s_editor, buf);
+    aroma_code_editor_set_cursor(s_editor, start + ins);
+    editor_on_change(s_editor, buf, NULL); /* sync IdeFile + diagnostics */
+    free(buf);
+    return true;
+}
+
+static bool host_editor_insert(IdePluginHandle *self, const char *text_value)
+{
+    size_t s = 0, e = 0;
+    if (!host_editor_selection(self, &s, &e))
+        s = e = host_editor_cursor(self);
+    return host_editor_replace(self, s, e, text_value);
+}
+
+static bool host_editor_set_text(IdePluginHandle *self, const char *text_value)
+{
+    if (!s_editor || !text_value)
+        return false;
+    const char *cur = aroma_code_editor_get_text(s_editor);
+    return host_editor_replace(self, 0, cur ? strlen(cur) : 0, text_value);
+}
+
+static bool host_run_command(IdePluginHandle *self, const char *label)
+{
+    (void)self;
+    if (!label)
+        return false;
+    int total = CMD_COUNT + s_plugin_cmd_count;
+    for (int i = 0; i < total; i++)
+    {
+        const CommandItem *item = cmd_item(i);
+        if (item && strcmp(item->label, label) == 0)
+        {
+            cmd_run_index(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+static void host_show_panel(IdePluginHandle *self, bool visible)
+{
+    (void)self;
+    set_panel_visible(visible);
+}
+
+static void host_redraw(IdePluginHandle *self)
+{
+    (void)self;
+    draw_all();
+}
+
+static void *host_internal(IdePluginHandle *self, const char *name)
+{
+    (void)self;
+    if (!name)
+        return NULL;
+    if (!strcmp(name, "editor"))
+        return s_editor;
+    if (!strcmp(name, "root"))
+        return s_root;
+    if (!strcmp(name, "title_canvas"))
+        return s_title_canvas;
+    if (!strcmp(name, "tabs_canvas"))
+        return s_tabs_canvas;
+    if (!strcmp(name, "sidebar_canvas"))
+        return s_sidebar_canvas;
+    if (!strcmp(name, "outline_canvas"))
+        return s_outline_canvas;
+    if (!strcmp(name, "panel_canvas"))
+        return s_panel_canvas;
+    if (!strcmp(name, "status_canvas"))
+        return s_status_canvas;
+    if (!strcmp(name, "dialog_canvas"))
+        return s_dialog_canvas;
+    if (!strcmp(name, "ide_files"))
+        return ide_files;
+    if (!strcmp(name, "ide_file_count"))
+        return &ide_file_count;
+    if (!strcmp(name, "active_file"))
+        return &s_active_file;
+    if (!strcmp(name, "panel_visible"))
+        return &s_panel_visible;
+    if (!strcmp(name, "designer_visible"))
+        return &s_designer_visible;
+    if (!strcmp(name, "design_doc"))
+        return &s_design_doc;
+    if (!strcmp(name, "assets"))
+        return s_assets;
+    return NULL;
+}
+
+static const IdePluginHost k_plugin_host = {
+    IDE_PLUGIN_ABI_VERSION,
+    sizeof(IdePluginHost),
+    host_log,
+    host_toast,
+    host_register_command,
+    host_set_hooks,
+    host_workspace_root,
+    host_project_name,
+    host_file_count,
+    host_file_path,
+    host_file_text,
+    host_find_file,
+    host_active_file,
+    host_open_file,
+    host_create_file,
+    host_delete_file,
+    host_save_file,
+    host_save_all,
+    host_reload_workspace,
+    host_active_file_path,
+    host_active_file_text,
+    host_editor_cursor,
+    host_editor_set_cursor,
+    host_editor_selection,
+    host_editor_select,
+    host_editor_goto,
+    host_editor_replace,
+    host_editor_insert,
+    host_editor_set_text,
+    host_run_command,
+    host_show_panel,
+    host_redraw,
+    host_internal,
+};
+
+/* ---- hook dispatch ------------------------------------------------------ */
+
+#define PLUGIN_FOR_EACH_HOOK(member, call)                                   \
+    for (int _i = 0; _i < s_plugin_count; _i++)                              \
+    {                                                                        \
+        PluginEntry *_p = &s_plugins[_i];                                    \
+        if (_p->loaded && _p->handle.hooks.member)                           \
+        {                                                                    \
+            void *_u = _p->handle.hooks_user;                                \
+            (void)_u;                                                        \
+            call;                                                            \
+        }                                                                    \
+    }
+
+static void ide_plugins_fire_workspace_open(void)
+{
+    PLUGIN_FOR_EACH_HOOK(on_workspace_open, _p->handle.hooks.on_workspace_open(_u));
+}
+
+static void ide_plugins_fire_file_open(const char *path)
+{
+    PLUGIN_FOR_EACH_HOOK(on_file_open, _p->handle.hooks.on_file_open(_u, path));
+}
+
+static void ide_plugins_fire_file_save(const char *path)
+{
+    PLUGIN_FOR_EACH_HOOK(on_file_save, _p->handle.hooks.on_file_save(_u, path));
+}
+
+static void ide_plugins_fire_text_change(const char *path)
+{
+    PLUGIN_FOR_EACH_HOOK(on_text_change,
+                         _p->handle.hooks.on_text_change(_u, path));
+}
+
+static void ide_plugins_fire_tick(void)
+{
+    PLUGIN_FOR_EACH_HOOK(on_tick, _p->handle.hooks.on_tick(_u));
+}
+
+static bool ide_plugins_fire_key(unsigned key, unsigned mods)
+{
+    for (int i = 0; i < s_plugin_count; i++)
+    {
+        PluginEntry *p = &s_plugins[i];
+        if (p->loaded && p->handle.hooks.on_key &&
+            p->handle.hooks.on_key(p->handle.hooks_user, key, mods))
+            return true;
+    }
+    return false;
+}
+
+/* ---- loading ------------------------------------------------------------ */
+
+static void ide_plugins_unload(void)
+{
+#ifdef IDE_PLUGINS_ENABLED
+    for (int i = 0; i < s_plugin_count; i++)
+    {
+        PluginEntry *p = &s_plugins[i];
+        if (!p->loaded)
+            continue;
+        if (p->handle.hooks.on_shutdown)
+            p->handle.hooks.on_shutdown(p->handle.hooks_user);
+        if (p->shutdown)
+            p->shutdown();
+        if (p->lib)
+            dlclose(p->lib);
+    }
+#endif
+    memset(s_plugins, 0, sizeof(s_plugins));
+    s_plugin_count = 0;
+    memset(s_plugin_cmds, 0, sizeof(s_plugin_cmds));
+    s_plugin_cmd_count = 0;
+    s_cmd_recent_count = 0;
+}
+
+#ifdef IDE_PLUGINS_ENABLED
+
+static bool plugin_name_is_library(const char *name)
+{
+    size_t n = strlen(name);
+    return (n > 3 && strcmp(name + n - 3, ".so") == 0) ||
+           (n > 6 && strcmp(name + n - 6, ".dylib") == 0);
+}
+
+static int plugin_name_cmp(const void *a, const void *b)
+{
+    return strcmp((const char *)a, (const char *)b);
+}
+
+static void plugin_load_entry(PluginEntry *e)
+{
+    void *lib = dlopen(e->path, RTLD_NOW | RTLD_LOCAL);
+    if (!lib)
+    {
+        snprintf(e->error, sizeof(e->error), "%s", dlerror());
+        log_add("plugin", "Cannot load %s: %s", e->name, e->error);
+        return;
+    }
+    const int *abi = (const int *)dlsym(lib, "ide_plugin_abi_version");
+    IdePluginInitFn init = (IdePluginInitFn)dlsym(lib, "ide_plugin_init");
+    if (!abi || !init || *abi != IDE_PLUGIN_ABI_VERSION)
+    {
+        snprintf(e->error, sizeof(e->error),
+                 "Missing entry points or ABI mismatch (host %d, plugin %d)",
+                 IDE_PLUGIN_ABI_VERSION, abi ? *abi : -1);
+        log_add("plugin", "%s: %s", e->name, e->error);
+        dlclose(lib);
+        return;
+    }
+    e->lib = lib;
+    e->shutdown = (IdePluginShutdownFn)dlsym(lib, "ide_plugin_shutdown");
+    memset(&e->handle, 0, sizeof(e->handle));
+    int before = s_plugin_cmd_count;
+    if (init(&k_plugin_host, &e->handle) != 0)
+    {
+        snprintf(e->error, sizeof(e->error), "ide_plugin_init failed");
+        log_add("plugin", "%s: %s", e->name, e->error);
+        s_plugin_cmd_count = before; /* drop anything it registered */
+        memset(&e->handle, 0, sizeof(e->handle));
+        dlclose(lib);
+        e->lib = NULL;
+        e->shutdown = NULL;
+        return;
+    }
+    e->loaded = true;
+    e->commands = s_plugin_cmd_count - before;
+    log_add("plugin", "Loaded %s (%d commands)", e->name, e->commands);
+}
+
+static void plugin_scan_dir(const char *dir, bool project)
+{
+    DIR *d = opendir(dir);
+    if (!d)
+        return;
+    static char names[64][IDE_NAME_MAX];
+    int count = 0;
+    struct dirent *ent;
+    while ((ent = readdir(d)) && count < 64)
+        if (ent->d_name[0] != '.' && plugin_name_is_library(ent->d_name))
+            snprintf(names[count++], IDE_NAME_MAX, "%s", ent->d_name);
+    closedir(d);
+    qsort(names, (size_t)count, IDE_NAME_MAX, plugin_name_cmp);
+    for (int i = 0; i < count && s_plugin_count < PLUGIN_MAX; i++)
+    {
+        PluginEntry *e = &s_plugins[s_plugin_count++];
+        memset(e, 0, sizeof(*e));
+        e->project = project;
+        snprintf(e->name, sizeof(e->name), "%s", names[i]);
+        snprintf(e->path, sizeof(e->path), "%s/%s", dir, names[i]);
+        snprintf(e->key, sizeof(e->key), "%s%s", project ? "project:" : "",
+                 names[i]);
+        e->enabled = !plugin_is_disabled(e->key);
+        if (e->enabled)
+            plugin_load_entry(e);
+    }
+}
+
+#endif /* IDE_PLUGINS_ENABLED */
+
+/* (Re)scan and load every enabled plugin. Safe to call at any time. */
+static void ide_plugins_load(void)
+{
+    ide_plugins_unload();
+    plugin_load_conf();
+#ifdef IDE_PLUGINS_ENABLED
+    char dir[IDE_PATH_MAX];
+    if (plugin_user_dir(dir, sizeof(dir)))
+        plugin_scan_dir(dir, false);
+    const char *env = getenv("IDE_ALLOW_PROJECT_PLUGINS");
+    bool allow = s_plugin_allow_project || (env && env[0] == '1');
+    const char *root = ide_workspace_root_path();
+    if (allow && root && root[0])
+    {
+        snprintf(dir, sizeof(dir), "%s/.aroma/plugins", root);
+        plugin_scan_dir(dir, true);
+    }
+#endif
+    if (s_plugin_sel >= s_plugin_count)
+        s_plugin_sel = s_plugin_count - 1;
+    if (s_plugin_sel < 0)
+        s_plugin_sel = 0;
+    ide_plugins_fire_workspace_open();
+}
+
+/* ---- management dialog model ------------------------------------------- */
+
+typedef struct PluginGeo
+{
+    int close_x, close_y, close_s;
+    int list_x, list_w, list_top, list_bottom, rows_visible, footer_top;
+    int btn_y, btn_h;
+    int reload_x, reload_w, folder_x, folder_w, project_x, project_w;
+} PluginGeo;
+
+static void plugin_dialog_geometry(void)
+{
+    int w = win_w - 160;
+    if (w > 720)
+        w = 720;
+    if (w < 420)
+        w = win_w - 40;
+    int h = win_h - 140;
+    if (h > 520)
+        h = 520;
+    if (h < 360)
+        h = win_h - 60;
+    if (w < 200)
+        w = 200;
+    if (h < 200)
+        h = 200;
+    s_dialog_w = w;
+    s_dialog_h = h;
+    s_dialog_x = (win_w - w) / 2;
+    s_dialog_y = (win_h - h) / 2;
+}
+
+static void plugin_dialog_reset(void)
+{
+    s_plugin_sel = 0;
+    s_plugin_scroll = 0;
+}
+
+static void plugin_dlg_geo(PluginGeo *g)
+{
+    int x = s_dialog_x, y = s_dialog_y, w = s_dialog_w, h = s_dialog_h;
+    g->close_x = x + w - 46;
+    g->close_y = y + 14;
+    g->close_s = 28;
+    g->list_x = x + 24;
+    g->list_w = w - 48 - 10;
+    g->list_top = y + 72 + 12;
+    g->footer_top = y + h - PLUGIN_FOOTER_H;
+    g->list_bottom = g->footer_top - 8;
+    g->rows_visible = (g->list_bottom - g->list_top) /
+                      (PLUGIN_ROW_H + PLUGIN_ROW_GAP);
+    if (g->rows_visible < 1)
+        g->rows_visible = 1;
+    g->btn_y = g->footer_top + 15;
+    g->btn_h = 30;
+    g->folder_w = 130;
+    g->reload_w = 100;
+    g->project_w = 210;
+    g->folder_x = x + w - 24 - g->folder_w;
+    g->reload_x = g->folder_x - 10 - g->reload_w;
+    g->project_x = x + 24;
+}
+
+static void plugin_clamp_scroll(void)
+{
+    PluginGeo g;
+    plugin_dlg_geo(&g);
+    int max_scroll = s_plugin_count - g.rows_visible;
+    if (max_scroll < 0)
+        max_scroll = 0;
+    if (s_plugin_scroll > max_scroll)
+        s_plugin_scroll = max_scroll;
+    if (s_plugin_scroll < 0)
+        s_plugin_scroll = 0;
+    if (s_plugin_sel < s_plugin_scroll)
+        s_plugin_scroll = s_plugin_sel;
+    if (s_plugin_sel >= s_plugin_scroll + g.rows_visible)
+        s_plugin_scroll = s_plugin_sel - g.rows_visible + 1;
+    if (s_plugin_scroll < 0)
+        s_plugin_scroll = 0;
+}
+
+static void plugin_toggle(int index)
+{
+    if (index < 0 || index >= s_plugin_count)
+        return;
+    char key[sizeof(s_plugins[0].key)];
+    snprintf(key, sizeof(key), "%s", s_plugins[index].key);
+    bool now_enabled = !s_plugins[index].enabled;
+    plugin_set_disabled(key, !now_enabled);
+    plugin_save_conf();
+    ide_plugins_load();
+    for (int i = 0; i < s_plugin_count; i++)
+        if (strcmp(s_plugins[i].key, key) == 0)
+            s_plugin_sel = i;
+    toast("%s %s", key, now_enabled ? "enabled" : "disabled");
+}
+
+static void plugin_toggle_project(void)
+{
+    s_plugin_allow_project = !s_plugin_allow_project;
+    plugin_save_conf();
+    ide_plugins_load();
+    toast("Project plugins %s", s_plugin_allow_project ? "allowed" : "blocked");
+}
+
+static void plugin_open_folder(void)
+{
+#ifdef IDE_PLUGINS_ENABLED
+    char dir[IDE_PATH_MAX];
+    if (!plugin_user_dir(dir, sizeof(dir)))
+        return;
+    const char *home = getenv("HOME");
+    char parent[IDE_PATH_MAX];
+    snprintf(parent, sizeof(parent), "%s/.config", home);
+    mkdir(parent, 0755);
+    snprintf(parent, sizeof(parent), "%s/.config/aromaui", home);
+    mkdir(parent, 0755);
+    mkdir(dir, 0755);
+    pid_t pid = fork();
+    if (pid == 0)
+    {
+        if (fork() == 0)
+        {
+#ifdef __APPLE__
+            execlp("open", "open", dir, (char *)NULL);
+#else
+            execlp("xdg-open", "xdg-open", dir, (char *)NULL);
+#endif
+            _exit(127);
+        }
+        _exit(0); /* double fork: no zombie */
+    }
+    if (pid > 0)
+        waitpid(pid, NULL, 0);
+    toast("Opened %s", dir);
+#else
+    toast("Plugins are not supported on this platform");
+#endif
+}
+
 static void designer_zoom_in(void);
 static void designer_zoom_out(void);
 static void designer_zoom_fit(void);
@@ -54,11 +934,13 @@ static void cmd_palette_filter(void)
     } CmdScore;
     static CmdScore scores[CMD_MAX];
     int n = 0;
-    for (int i = 0; i < CMD_COUNT; i++)
+    const int total = CMD_COUNT + plugin_command_count();
+    for (int i = 0; i < total; i++)
     {
-        int score = cmd_match_score(k_commands[i].label, s_cmd_filter);
+        const CommandItem *item = cmd_item(i);
+        int score = cmd_match_score(item->label, s_cmd_filter);
         if (score == 0 && s_cmd_filter[0])
-            score = cmd_match_score(k_commands[i].desc, s_cmd_filter);
+            score = cmd_match_score(item->desc, s_cmd_filter);
         if (score > 0 || !s_cmd_filter[0])
         {
             scores[n].idx = i;
@@ -97,34 +979,16 @@ static void cmd_palette_filter(void)
         s_cmd_scroll = 0;
 }
 
-static void cmd_palette_execute_selected(void)
+static void cmd_run_index(int idx)
 {
-    if (s_cmd_filtered_count <= 0)
+    const CommandItem *cmd = cmd_item(idx);
+    if (!cmd)
         return;
-    int idx = s_cmd_filtered[s_cmd_selected];
-    if (idx < 0 || idx >= CMD_COUNT)
+    if (idx >= CMD_COUNT)
+    {
+        plugin_command_run(idx - CMD_COUNT);
         return;
-    const CommandItem *cmd = &k_commands[idx];
-    bool already_recent = false;
-    for (int i = 0; i < s_cmd_recent_count; i++)
-    {
-        if (s_cmd_recent[i] == idx)
-        {
-            for (int j = i; j > 0; j--)
-                s_cmd_recent[j] = s_cmd_recent[j - 1];
-            s_cmd_recent[0] = idx;
-            already_recent = true;
-            break;
-        }
     }
-    if (!already_recent && s_cmd_recent_count < CMD_MAX)
-    {
-        for (int i = s_cmd_recent_count; i > 0; i--)
-            s_cmd_recent[i] = s_cmd_recent[i - 1];
-        s_cmd_recent[0] = idx;
-        s_cmd_recent_count++;
-    }
-    close_dialog();
     const char *label = cmd->label;
     if (strcmp(label, "New File") == 0)
         open_dialog(IDE_DIALOG_NEW_FILE, "");
@@ -170,6 +1034,15 @@ static void cmd_palette_execute_selected(void)
         project_android_refresh_devices(true);
     else if (strcmp(label, "Setup Android Project") == 0)
         project_android_setup();
+    else if (strcmp(label, "Manage Plugins") == 0)
+        open_dialog(IDE_DIALOG_PLUGINS, "");
+    else if (strcmp(label, "Reload Plugins") == 0)
+    {
+        ide_plugins_load();
+        toast("Plugins reloaded");
+    }
+    else if (strcmp(label, "Open Plugins Folder") == 0)
+        plugin_open_folder();
     else if (strcmp(label, "Exit") == 0)
     {
         aroma_ui_request_exit();
@@ -297,6 +1170,37 @@ static void cmd_palette_execute_selected(void)
         if (s_editor)
             aroma_code_editor_focus(s_editor);
     }
+}
+
+static void cmd_palette_execute_selected(void)
+{
+    if (s_cmd_filtered_count <= 0)
+        return;
+    int idx = s_cmd_filtered[s_cmd_selected];
+    const CommandItem *cmd = cmd_item(idx);
+    if (!cmd)
+        return;
+    bool already_recent = false;
+    for (int i = 0; i < s_cmd_recent_count; i++)
+    {
+        if (s_cmd_recent[i] == idx)
+        {
+            for (int j = i; j > 0; j--)
+                s_cmd_recent[j] = s_cmd_recent[j - 1];
+            s_cmd_recent[0] = idx;
+            already_recent = true;
+            break;
+        }
+    }
+    if (!already_recent && s_cmd_recent_count < CMD_MAX)
+    {
+        for (int i = s_cmd_recent_count; i > 0; i--)
+            s_cmd_recent[i] = s_cmd_recent[i - 1];
+        s_cmd_recent[0] = idx;
+        s_cmd_recent_count++;
+    }
+    close_dialog();
+    cmd_run_index(idx);
 }
 
 static void draw_all(void);

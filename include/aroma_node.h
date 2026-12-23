@@ -17,8 +17,7 @@ extern "C" {
 typedef struct  AromaNode AromaNode;
 
 typedef void (*AromaNodeDrawFn)(AromaNode* node, size_t window_id);
-/* Optional pointer-region test. Return false to let a hit fall through to
-   nodes underneath this one. */
+
 typedef bool (*AromaNodeHitTestFn)(AromaNode* node, int x, int y, void* user_data);
 
 typedef enum AromaNodeType {
@@ -26,6 +25,138 @@ typedef enum AromaNodeType {
     NODE_TYPE_CONTAINER,
     NODE_TYPE_WIDGET
 } AromaNodeType;
+
+typedef enum AromaAccessibilityRole {
+    AROMA_ACCESSIBILITY_ROLE_NONE,
+    AROMA_ACCESSIBILITY_ROLE_CONTROL,
+    AROMA_ACCESSIBILITY_ROLE_BUTTON,
+    AROMA_ACCESSIBILITY_ROLE_CHECKBOX,
+    AROMA_ACCESSIBILITY_ROLE_RADIO,
+    AROMA_ACCESSIBILITY_ROLE_SWITCH,
+    AROMA_ACCESSIBILITY_ROLE_SLIDER,
+    AROMA_ACCESSIBILITY_ROLE_TEXT_FIELD,
+    AROMA_ACCESSIBILITY_ROLE_IMAGE,
+    AROMA_ACCESSIBILITY_ROLE_HEADING,
+    AROMA_ACCESSIBILITY_ROLE_STATUS,
+    AROMA_ACCESSIBILITY_ROLE_PROGRESS,
+    AROMA_ACCESSIBILITY_ROLE_LIST,
+    AROMA_ACCESSIBILITY_ROLE_LIST_ITEM,
+    AROMA_ACCESSIBILITY_ROLE_TAB,
+    AROMA_ACCESSIBILITY_ROLE_LINK,
+    AROMA_ACCESSIBILITY_ROLE_DIALOG,
+    AROMA_ACCESSIBILITY_ROLE_MENU_ITEM,
+    AROMA_ACCESSIBILITY_ROLE_TOGGLE_BUTTON,
+    AROMA_ACCESSIBILITY_ROLE_SEARCH_BOX,
+    AROMA_ACCESSIBILITY_ROLE_COMBO_BOX,
+    AROMA_ACCESSIBILITY_ROLE_OPTION,
+    AROMA_ACCESSIBILITY_ROLE_TAB_LIST,
+    AROMA_ACCESSIBILITY_ROLE_MENU,
+    AROMA_ACCESSIBILITY_ROLE_TOOLBAR,
+    AROMA_ACCESSIBILITY_ROLE_NAVIGATION,
+    AROMA_ACCESSIBILITY_ROLE_ALERT,
+    AROMA_ACCESSIBILITY_ROLE_SEPARATOR,
+    AROMA_ACCESSIBILITY_ROLE_TABLE,
+    AROMA_ACCESSIBILITY_ROLE_ROW,
+    AROMA_ACCESSIBILITY_ROLE_CELL,
+    AROMA_ACCESSIBILITY_ROLE_COLUMN_HEADER,
+    AROMA_ACCESSIBILITY_ROLE_GRID,
+    AROMA_ACCESSIBILITY_ROLE_TREE,
+    AROMA_ACCESSIBILITY_ROLE_TREE_ITEM,
+    AROMA_ACCESSIBILITY_ROLE_SPIN_BUTTON,
+    AROMA_ACCESSIBILITY_ROLE_SCROLLBAR,
+    AROMA_ACCESSIBILITY_ROLE_ARTICLE,
+    AROMA_ACCESSIBILITY_ROLE_REGION,
+    AROMA_ACCESSIBILITY_ROLE_FORM
+} AromaAccessibilityRole;
+
+typedef enum AromaAccessibilityState {
+    AROMA_ACCESSIBILITY_STATE_DISABLED = 1u << 0,
+    AROMA_ACCESSIBILITY_STATE_CHECKED = 1u << 1,
+    AROMA_ACCESSIBILITY_STATE_SELECTED = 1u << 2,
+    AROMA_ACCESSIBILITY_STATE_EXPANDED = 1u << 3,
+    AROMA_ACCESSIBILITY_STATE_BUSY = 1u << 4,
+    AROMA_ACCESSIBILITY_STATE_INVALID = 1u << 5,
+    AROMA_ACCESSIBILITY_STATE_PRESSED = 1u << 6,
+    AROMA_ACCESSIBILITY_STATE_MIXED = 1u << 7,
+    AROMA_ACCESSIBILITY_STATE_FOCUSED = 1u << 8
+} AromaAccessibilityState;
+
+typedef enum AromaAccessibilityFlag {
+    AROMA_ACCESSIBILITY_FLAG_REQUIRED = 1u << 0,
+    AROMA_ACCESSIBILITY_FLAG_READ_ONLY = 1u << 1,
+    AROMA_ACCESSIBILITY_FLAG_MULTILINE = 1u << 2,
+    AROMA_ACCESSIBILITY_FLAG_PASSWORD = 1u << 3,
+    AROMA_ACCESSIBILITY_FLAG_MODAL = 1u << 4
+} AromaAccessibilityFlag;
+
+typedef enum AromaAccessibilityOrientation {
+    AROMA_ACCESSIBILITY_ORIENTATION_HORIZONTAL,
+    AROMA_ACCESSIBILITY_ORIENTATION_VERTICAL
+} AromaAccessibilityOrientation;
+
+typedef enum AromaAccessibilityLiveRegion {
+    AROMA_ACCESSIBILITY_LIVE_OFF,
+    AROMA_ACCESSIBILITY_LIVE_POLITE,
+    AROMA_ACCESSIBILITY_LIVE_ASSERTIVE
+} AromaAccessibilityLiveRegion;
+
+typedef enum AromaAccessibilityAction {
+    AROMA_ACCESSIBILITY_ACTION_ACTIVATE,
+    AROMA_ACCESSIBILITY_ACTION_FOCUS,
+    AROMA_ACCESSIBILITY_ACTION_INCREMENT,
+    AROMA_ACCESSIBILITY_ACTION_DECREMENT,
+    AROMA_ACCESSIBILITY_ACTION_SET_VALUE,
+    AROMA_ACCESSIBILITY_ACTION_EXPAND,
+    AROMA_ACCESSIBILITY_ACTION_COLLAPSE,
+    AROMA_ACCESSIBILITY_ACTION_DISMISS,
+    AROMA_ACCESSIBILITY_ACTION_SCROLL_FORWARD,
+    AROMA_ACCESSIBILITY_ACTION_SCROLL_BACKWARD,
+    AROMA_ACCESSIBILITY_ACTION_SELECT,
+    AROMA_ACCESSIBILITY_ACTION_CLEAR_SELECTION
+} AromaAccessibilityAction;
+
+#define AROMA_ACCESSIBILITY_LABEL_MAX 128
+#define AROMA_ACCESSIBILITY_DESCRIPTION_MAX 128
+#define AROMA_ACCESSIBILITY_HINT_MAX 128
+#define AROMA_ACCESSIBILITY_VALUE_MAX 128
+#define AROMA_ACCESSIBILITY_PLACEHOLDER_MAX 128
+
+typedef struct AromaAccessibilityInfo {
+    AromaAccessibilityRole role;
+    uint32_t state;
+    uint32_t flags;
+    bool focusable;
+    bool hidden;
+    bool value_range_valid;
+    int32_t heading_level;
+    int32_t tab_index;
+    AromaAccessibilityOrientation orientation;
+    AromaAccessibilityLiveRegion live_region;
+    AromaRect bounds;
+    double range_min;
+    double range_max;
+    double range_value;
+    double range_step;
+    uint64_t labelled_by;
+    uint64_t described_by;
+    uint64_t controls;
+    uint64_t owns;
+    char label[AROMA_ACCESSIBILITY_LABEL_MAX];
+    char description[AROMA_ACCESSIBILITY_DESCRIPTION_MAX];
+    char hint[AROMA_ACCESSIBILITY_HINT_MAX];
+    char value[AROMA_ACCESSIBILITY_VALUE_MAX];
+    char placeholder[AROMA_ACCESSIBILITY_PLACEHOLDER_MAX];
+} AromaAccessibilityInfo;
+
+typedef struct AromaAccessibilityData AromaAccessibilityData;
+typedef void (*AromaNodeFocusChangedHandler)(AromaNode *node, bool focused,
+                                             void *user_data);
+typedef bool (*AromaAccessibilityActionHandler)(
+    AromaNode *node, AromaAccessibilityAction action, const char *value,
+    void *user_data);
+typedef void (*AromaAccessibilityAnnouncementHandler)(
+    const char *text, AromaAccessibilityLiveRegion politeness,
+    void *user_data);
 
 typedef enum {
     AROMA_LAYOUT_NONE,
@@ -129,14 +260,18 @@ struct  AromaNode
     bool is_hidden;
     bool propagate_dirty;
 
-    /* Framework chrome reserved at the top of a window root's native surface.
-     * Kept on the node so layout never has to reinterpret an arbitrary root
-     * widget as AromaWindow. */
+   
     int32_t content_inset_top;
 
     uint8_t _padding[4];
 
     AromaLayout layout;
+
+    AromaAccessibilityRole accessibility_role;
+    uint32_t accessibility_state;
+    AromaAccessibilityData *accessibility_data;
+    bool accessibility_focusable;
+    bool accessibility_focusable_explicit;
 };
 
 #define AROMA_NODE_AS(node, Type) ((Type*)((node) ? (node)->node_widget_ptr : NULL))
@@ -208,8 +343,7 @@ void aroma_node_set_z_index(AromaNode* node, int32_t z_index);
 
 int32_t aroma_node_get_z_index(AromaNode* node);
 
-/* Pin a subtree to a theme regardless of the process-wide UI theme. Pass NULL
-   to return the subtree to the global theme. The theme must outlive the node. */
+
 void aroma_node_set_theme_override(AromaNode* node, const AromaTheme* theme);
 const AromaTheme* aroma_node_get_theme_override(AromaNode* node);
 
@@ -233,9 +367,62 @@ void aroma_node_set_hidden(AromaNode* node, bool hidden);
 
 bool aroma_node_is_hidden(AromaNode* node);
 
+
+void aroma_node_set_accessibility_role(AromaNode* node,
+                                       AromaAccessibilityRole role);
+void aroma_node_set_accessibility_label(AromaNode* node, const char* label);
+void aroma_node_set_accessibility_description(AromaNode* node,
+                                              const char* description);
+void aroma_node_set_accessibility_hint(AromaNode* node, const char* hint);
+void aroma_node_set_accessibility_value(AromaNode* node, const char* value);
+void aroma_node_set_accessibility_placeholder(AromaNode* node,
+                                              const char* placeholder);
+void aroma_node_set_accessibility_state(AromaNode* node, uint32_t state,
+                                        bool enabled);
+void aroma_node_set_accessibility_flags(AromaNode* node, uint32_t flags,
+                                        bool enabled);
+uint32_t aroma_node_get_accessibility_flags(const AromaNode* node);
+void aroma_node_set_accessibility_orientation(
+    AromaNode* node, AromaAccessibilityOrientation orientation);
+void aroma_node_set_accessibility_heading_level(AromaNode* node,
+                                                int32_t level);
+void aroma_node_set_accessibility_tab_index(AromaNode* node, int32_t index);
+int32_t aroma_node_get_accessibility_tab_index(const AromaNode* node);
+void aroma_node_set_accessibility_live_region(
+    AromaNode* node, AromaAccessibilityLiveRegion politeness);
+bool aroma_node_set_accessibility_range(AromaNode* node, double minimum,
+                                        double maximum, double value,
+                                        double step);
+void aroma_node_clear_accessibility_range(AromaNode* node);
+void aroma_node_set_accessibility_relations(AromaNode* node,
+                                            uint64_t labelled_by,
+                                            uint64_t described_by,
+                                            uint64_t controls,
+                                            uint64_t owns);
+bool aroma_node_get_accessibility_info(const AromaNode* node,
+                                       AromaAccessibilityInfo* info);
+
+bool aroma_node_get_render_bounds(const AromaNode* node, AromaRect* bounds);
+void aroma_node_set_accessibility_focusable(AromaNode* node, bool focusable);
+bool aroma_node_is_accessibility_focusable(const AromaNode* node);
+void aroma_node_set_focus_changed_handler(
+    AromaNode* node, AromaNodeFocusChangedHandler handler, void* user_data);
+void aroma_node_notify_focus_changed(AromaNode* node, bool focused);
+void aroma_node_set_accessibility_action_handler(
+    AromaNode* node, AromaAccessibilityActionHandler handler,
+    void* user_data);
+bool aroma_node_perform_accessibility_action(
+    AromaNode* node, AromaAccessibilityAction action, const char* value);
+void aroma_accessibility_set_announcement_handler(
+    AromaAccessibilityAnnouncementHandler handler, void* user_data);
+bool aroma_accessibility_announce(const char* text,
+                                  AromaAccessibilityLiveRegion politeness);
+
 void aroma_dirty_list_init(void);
 void aroma_dirty_list_clear(void);
+void aroma_dirty_list_clear_for_root(AromaNode* root);
 AromaNode** aroma_dirty_list_get(size_t* count);
+size_t aroma_dirty_list_copy(AromaNode** out_nodes, size_t max_nodes);
 bool aroma_dirty_list_add(AromaNode* node);
 bool aroma_dirty_list_has_entries(void);
 

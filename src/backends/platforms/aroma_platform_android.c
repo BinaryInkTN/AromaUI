@@ -110,11 +110,17 @@ static void choreographer_callback(long frameTimeNanos, void *data)
     (void)frameTimeNanos;
     g_frame_requested = false;
 
+    /* The request that scheduled this callback has been serviced.  Any
+     * further request made while updating below sets the flag again and is
+     * handled by the follow-up post at the end of this function. */
+    g_frame_needed = false;
+
     if (!g_has_window || !g_update_callback)
         return;
 
     update_surface_size();
     aroma_timer_tick(aroma_time_now_ms());
+    aroma_animation_commit_pending();
 
     extern AromaWindowHandle g_windows[];
     extern int g_window_count;
@@ -528,12 +534,15 @@ static void JNICALL native_on_text_input(JNIEnv *env, jobject thiz, jstring text
     }
     else
     {
-        // Webviews (and other custom text consumers) take the committed
-        // UTF-8 string as a custom event on the UI-focused node.
+        // Custom text consumers take the committed UTF-8 string on the
+        // UI-focused node.  Webviews use their own event; Material 3 text
+        // fields and search views use the generic platform event so soft
+        // keyboard input follows the same path on every platform.
         AromaNode *focused = aroma_ui_get_focused_node();
         if (focused)
         {
             size_t len = strlen(utf);
+            bool handled = false;
             char *copy = (char *)malloc(len + 1);
             if (copy)
             {
@@ -543,12 +552,32 @@ static void JNICALL native_on_text_input(JNIEnv *env, jobject thiz, jstring text
                                                            copy, free);
                 if (ev)
                 {
-                    aroma_event_dispatch(ev);
+                    handled = aroma_event_dispatch(ev);
                     aroma_event_destroy(ev);
                 }
                 else
                 {
                     free(copy);
+                }
+            }
+            if (!handled)
+            {
+                copy = (char *)malloc(len + 1);
+                if (copy)
+                {
+                    memcpy(copy, utf, len + 1);
+                    AromaEvent *ev = aroma_event_create_custom(focused->node_id,
+                                                               AROMA_TEXT_INPUT_EVENT,
+                                                               copy, free);
+                    if (ev)
+                    {
+                        aroma_event_dispatch(ev);
+                        aroma_event_destroy(ev);
+                    }
+                    else
+                    {
+                        free(copy);
+                    }
                 }
             }
         }
@@ -2105,7 +2134,14 @@ static int32_t handle_input(struct android_app *app, AInputEvent *event)
     }
     }
 
-    request_frame();
+    /* Most input dirties a node synchronously, but queued events are
+     * rendered by the app loop's next aroma_ui_render call.  Avoid waking
+     * the choreographer for touches that produced no visual change. */
+    if (aroma_dirty_list_has_entries() ||
+        aroma_animation_has_pending_commits())
+    {
+        request_frame();
+    }
     return 1;
 }
 
@@ -2261,6 +2297,19 @@ static void term_display_surface_only(void)
 
 static void term_display(void)
 {
+    AromaGraphicsInterface *gfx = aroma_backend_abi.get_graphics_interface();
+    if (gfx && gfx->shutdown)
+    {
+        /* APP_CMD_TERM_WINDOW may have already unbound the context. Bind it
+         * surfaceless so resource cleanup still runs while it is current. */
+        if (display != EGL_NO_DISPLAY && context != EGL_NO_CONTEXT &&
+            eglGetCurrentContext() == EGL_NO_CONTEXT)
+        {
+            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context);
+        }
+        gfx->shutdown();
+    }
+
     term_display_surface_only();
     if (display != EGL_NO_DISPLAY)
     {
@@ -2430,6 +2479,14 @@ int initialize(void)
     g_update_callback = NULL;
     g_update_callback_data = NULL;
 
+    /* A finished NativeActivity can be relaunched in the same process, with a
+     * fresh thread and looper.  Any callback requested by the previous
+     * lifecycle died with its looper; clear the per-lifecycle scheduling
+     * state so the new surface can request frames again. */
+    g_frame_requested = false;
+    g_frame_needed = false;
+    g_choreographer = NULL;
+
     while (context == EGL_NO_CONTEXT && !g_app->destroyRequested)
     {
         int events;
@@ -2567,7 +2624,18 @@ bool run_event_loop(void)
     int events;
     struct android_poll_source *source;
 
-    while (ALooper_pollAll(g_frame_needed ? 0 : 4, NULL, &events, (void **)&source) >= 0)
+    /* Wait for input or the next choreographer callback instead of making
+     * the app loop sleep after a draw.  A pending frame uses a short poll so
+     * the callback is dispatched promptly at the display's vsync; idle time
+     * still wakes periodically for core timers. */
+    int timeout_ms = 16;
+    if (g_frame_requested || g_frame_needed ||
+        aroma_animation_has_pending_commits())
+    {
+        timeout_ms = 1;
+    }
+
+    while (ALooper_pollAll(timeout_ms, NULL, &events, (void **)&source) >= 0)
     {
         if (source)
             source->process(g_app, source);

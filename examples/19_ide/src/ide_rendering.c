@@ -3752,6 +3752,13 @@ static bool props_on_scroll(AromaEvent *event, void *user_data)
         draw_dialog();
         return true;
     }
+    if (s_dialog_mode == IDE_DIALOG_PLUGINS)
+    {
+        s_plugin_scroll -= (int)steps;
+        plugin_clamp_scroll();
+        draw_dialog();
+        return true;
+    }
     if (s_dialog_mode != IDE_DIALOG_PROPERTIES)
         return false;
 
@@ -3817,6 +3824,11 @@ static void open_dialog(IdeDialogMode mode, const char *initial)
         s_dialog_prop_value[0] = '\0';
         s_prop_last_panel_y = 0;
         props_update_geometry();
+    }
+    else if (mode == IDE_DIALOG_PLUGINS)
+    {
+        plugin_dialog_geometry();
+        plugin_dialog_reset();
     }
     else if (mode == IDE_DIALOG_ANDROID_DEVICES)
     {
@@ -5101,16 +5113,16 @@ static void wizard_ensure_images(void)
 
 static void wizard_geometry(void)
 {
-    int w = win_w - 96;
-    int h = win_h - 96;
-    if (w > 1160)
-        w = 1160;
-    if (h > 820)
-        h = 820;
+    int w = win_w - 64;
+    int h = win_h - 64;
+    if (w > 1120)
+        w = 1120;
+    if (h > 780)
+        h = 780;
     if (w < 900)
-        w = win_w - 32;
-    if (h < 600)
-        h = win_h - 32;
+        w = win_w - 24;
+    if (h < 620)
+        h = win_h - 24;
     if (w < 760)
         w = win_w;
     if (h < 520)
@@ -5127,20 +5139,38 @@ typedef struct WizardLayout
     int pad;
     int header_h;
     int footer_y;
-    int gallery_x, gallery_y, gallery_w, gallery_h;
-    int tabs_y, tabs_h;
-    int cards_y, view_h;
-    int columns, card_w, card_h, gap, card_thumb_w;
-    int details_x, details_y, details_w;
+
+    int body_x, body_y, body_w, body_h;
+
+    int sidebar_x, sidebar_y, sidebar_w, sidebar_h;
+    int sidebar_label_y, list_y, list_h;
+    int card_h, gap, card_thumb_w, card_thumb_h;
+
+    int details_x, details_y, details_w, details_h;
     int preview_x, preview_y, preview_w, preview_h;
-    int name_label_y, name_y, name_h;
-    int path_label_y, path_y, path_h, browse_x, browse_w;
-    int options_y, option_h;
+    int form_y, form_h;
+
+    int name_label_y, name_y, name_h, name_w;
+    int path_label_y, path_y, path_h, path_w, browse_x, browse_w;
+
+    int options_y, option_h, option_gap, option_w;
     int summary_y, summary_h;
+
     int create_x, create_y, create_w, create_h;
     int cancel_x, cancel_y, cancel_w, cancel_h;
     int close_x, close_y, close_w, close_h;
+
+    int icon_x, icon_y, icon_s;
+    int title_x, title_y, subtitle_y;
 } WizardLayout;
+
+static int wizard_preview_index(void)
+{
+    if (s_wizard_hover >= 100 &&
+        s_wizard_hover < 100 + WIZ_TEMPLATE_COUNT)
+        return s_wizard_hover - 100;
+    return s_wizard_template;
+}
 
 static void wizard_layout(WizardLayout *layout)
 {
@@ -5152,134 +5182,132 @@ static void wizard_layout(WizardLayout *layout)
     layout->y = s_wiz_y;
     layout->w = s_wiz_w;
     layout->h = s_wiz_h;
-    layout->pad = 28;
-    layout->header_h = 64;
-    layout->footer_y = layout->y + layout->h - 64;
+    layout->pad = 32;
+    layout->header_h = 84;
+    layout->footer_y = layout->y + layout->h - 72;
 
-    int body_y = layout->y + layout->header_h + 16;
-    int body_h = layout->footer_y - body_y - 16;
-    if (body_h < 320)
-        body_h = 320;
+    layout->body_x = layout->x + layout->pad;
+    layout->body_y = layout->y + layout->header_h;
+    layout->body_w = layout->w - layout->pad * 2;
+    layout->body_h = layout->footer_y - layout->body_y;
+    if (layout->body_h < 300)
+        layout->body_h = 300;
 
-    int gap = 28;
-    int details_w = layout->w >= 1100 ? 420
-                    : layout->w >= 1000 ? 400
-                    : layout->w >= 920  ? 380
-                                        : 320;
-    int gallery_w = layout->w - layout->pad * 2 - gap - details_w;
-    if (gallery_w < 380)
-    {
-        details_w = layout->w / 3;
-        gallery_w = layout->w - layout->pad * 2 - gap - details_w;
-    }
-    if (gallery_w < 300)
-        gallery_w = 300;
-
-    layout->gallery_x = layout->x + layout->pad;
-    layout->gallery_y = body_y;
-    layout->gallery_w = gallery_w;
-    layout->gallery_h = body_h;
-    layout->tabs_y = body_y;
-    layout->tabs_h = 34;
-    layout->cards_y = body_y + layout->tabs_h + 14;
-    layout->view_h = body_y + body_h - layout->cards_y;
-    if (layout->view_h < 110)
-        layout->view_h = 110;
-    layout->gap = 12;
-    layout->columns = gallery_w >= 500 ? 2 : 1;
-    layout->card_w = (gallery_w - layout->gap * (layout->columns - 1)) /
-                     layout->columns;
-    layout->card_h = 118;
-    layout->card_thumb_w = layout->columns == 2 ? 104 : 160;
-
-    layout->details_x = layout->gallery_x + layout->gallery_w + gap;
-    layout->details_y = body_y;
-    layout->details_w = details_w;
-
-    bool show_preview = body_h >= 450;
-    int preview_area_h = body_h - 238;
-    if (preview_area_h > 400)
-        preview_area_h = 400;
-    if (preview_area_h < 120)
-    {
-        preview_area_h = 0;
-        show_preview = false;
-    }
-    layout->preview_x = layout->details_x;
-    layout->preview_y = body_y;
-    layout->preview_w = 0;
-    layout->preview_h = 0;
-
-    int form_y = body_y;
-    if (show_preview)
-    {
-        char preview_path[PATH_MAX];
-        preview_path[0] = '\0';
-        if (s_wizard_tab == 0)
-            wizard_template_preview_path(s_wizard_template, preview_path,
-                                         sizeof(preview_path));
-        else if (s_wizard_example >= 0 &&
-                 s_wizard_example < s_wizard_example_count)
-            wizard_example_preview_path(&s_wizard_examples[s_wizard_example],
-                                        preview_path, sizeof(preview_path));
-        float aspect = wizard_preview_aspect(preview_path);
-        int pw = (int)((float)preview_area_h * aspect + 0.5f);
-        int ph = preview_area_h;
-        if (pw > details_w)
-        {
-            pw = details_w;
-            ph = (int)((float)details_w / aspect + 0.5f);
-        }
-        if (pw < 80)
-            pw = 80;
-        if (ph < 80)
-            ph = 80;
-        layout->preview_w = pw;
-        layout->preview_h = ph;
-        layout->preview_x = layout->details_x + (details_w - pw) / 2;
-        const int form_h = 208;
-        int content_h = ph + 14 + form_h;
-        int content_y = body_y + (body_h - content_h) / 2;
-        if (content_y < body_y)
-            content_y = body_y;
-        if (content_y + content_h > body_y + body_h)
-            content_y = body_y + body_h - content_h;
-        layout->preview_y = content_y;
-        form_y = layout->preview_y + ph + 14;
-    }
-
-    layout->name_label_y = form_y;
-    layout->name_y = form_y + 17;
-    layout->name_h = 38;
-    layout->path_label_y = layout->name_y + layout->name_h + 14;
-    layout->path_y = layout->path_label_y + 17;
-    layout->path_h = layout->name_h;
-    layout->browse_w = 74;
-    layout->browse_x = layout->details_x + layout->details_w - layout->browse_w;
-
-    layout->options_y = layout->path_y + layout->path_h + 14;
-    layout->option_h = 34;
-    layout->summary_y = layout->options_y + layout->option_h + 8;
-    int body_bottom = body_y + body_h;
-    layout->summary_h = body_bottom - layout->summary_y;
-    if (layout->summary_h > 28)
-        layout->summary_h = 28;
-    if (layout->summary_h < 24)
-        layout->summary_h = 0;
-
-    layout->create_w = 154;
-    layout->create_h = 40;
-    layout->create_x = layout->x + layout->w - layout->pad - layout->create_w;
-    layout->create_y = layout->footer_y + 12;
-    layout->cancel_w = 96;
-    layout->cancel_x = layout->create_x - 10 - layout->cancel_w;
-    layout->cancel_y = layout->create_y;
-    layout->cancel_h = layout->create_h;
-
+    layout->icon_s = 34;
+    layout->icon_x = layout->x + layout->pad;
+    layout->icon_y = layout->y + 22;
+    layout->title_x = layout->icon_x + layout->icon_s + 14;
+    layout->title_y = layout->y + 18;
+    layout->subtitle_y = layout->y + 45;
     layout->close_w = 30;
     layout->close_h = 30;
     layout->close_x = layout->x + layout->w - layout->pad - layout->close_w;
-    layout->close_y = layout->y + 16;
+    layout->close_y = layout->y + 22;
+
+    layout->sidebar_x = layout->body_x;
+    layout->sidebar_y = layout->body_y;
+    layout->sidebar_w = (int)((float)layout->body_w * 0.36f + 0.5f);
+    if (layout->sidebar_w < 280)
+        layout->sidebar_w = 280;
+    if (layout->sidebar_w > 380)
+        layout->sidebar_w = 380;
+    if (layout->sidebar_w > layout->body_w - 280)
+        layout->sidebar_w = layout->body_w - 280;
+    if (layout->sidebar_w < 220)
+        layout->sidebar_w = 220;
+    layout->sidebar_h = layout->body_h;
+
+    layout->sidebar_label_y = layout->body_y + 1;
+    layout->list_y = layout->body_y + 26;
+    layout->list_h = layout->body_y + layout->body_h - layout->list_y - 8;
+    if (layout->list_h < 80)
+        layout->list_h = 80;
+    layout->gap = 10;
+    int available = layout->list_h - layout->gap * 3;
+    layout->card_h = available / 4;
+    if (layout->card_h > 132)
+        layout->card_h = 132;
+    if (layout->card_h < 68)
+        layout->card_h = 68;
+    int total_h = layout->card_h * 4 + layout->gap * 3;
+    if (total_h < layout->list_h)
+        layout->list_y += (layout->list_h - total_h) / 2;
+    layout->card_thumb_w = 92;
+    layout->card_thumb_h = layout->card_h - 20;
+    if (layout->card_thumb_h < 48)
+        layout->card_thumb_h = 48;
+
+    int details_gap = 28;
+    layout->details_x = layout->sidebar_x + layout->sidebar_w + details_gap;
+    layout->details_y = layout->body_y;
+    layout->details_w = layout->body_x + layout->body_w - layout->details_x;
+    if (layout->details_w < 300)
+        layout->details_w = 300;
+    layout->details_h = layout->body_h;
+
+    layout->form_h = 136;
+    int preview_h = layout->details_h - 12 - layout->form_h - 8;
+    if (preview_h < 100)
+        preview_h = 100;
+
+    char preview_path[PATH_MAX];
+    preview_path[0] = '\0';
+    int preview_index = wizard_preview_index();
+    if (preview_index >= 0 && preview_index < WIZ_TEMPLATE_COUNT)
+        wizard_template_preview_path(preview_index, preview_path,
+                                     sizeof(preview_path));
+    float aspect = wizard_preview_aspect(preview_path);
+    int pw = (int)((float)preview_h * aspect + 0.5f);
+    int ph = preview_h;
+    if (pw > layout->details_w)
+    {
+        pw = layout->details_w;
+        ph = (int)((float)layout->details_w / aspect + 0.5f);
+    }
+    if (pw < 80)
+        pw = 80;
+    if (ph < 80)
+        ph = 80;
+    layout->preview_w = pw;
+    layout->preview_h = ph;
+
+    int content_h = ph + 12 + layout->form_h;
+    int content_y = layout->body_y + (layout->details_h - content_h) / 2;
+    int content_max_y = layout->body_y + layout->details_h - 8 - content_h;
+    if (content_y > content_max_y)
+        content_y = content_max_y;
+    if (content_y < layout->body_y)
+        content_y = layout->body_y;
+    layout->preview_x = layout->details_x + (layout->details_w - pw) / 2;
+    layout->preview_y = content_y;
+    layout->form_y = layout->preview_y + ph + 12;
+
+    layout->name_label_y = layout->form_y;
+    layout->name_y = layout->form_y + 17;
+    layout->name_h = 38;
+    layout->name_w = (layout->details_w - 16) / 2;
+    layout->path_label_y = layout->name_label_y;
+    layout->path_y = layout->name_y;
+    layout->path_h = layout->name_h;
+    layout->path_w = layout->details_w - layout->name_w - 16;
+    layout->browse_w = 38;
+    layout->browse_x = layout->details_x + layout->details_w - layout->browse_w;
+
+    layout->options_y = layout->name_y + layout->name_h + 14;
+    layout->option_h = 34;
+    layout->option_gap = 0;
+    layout->option_w = layout->details_w / 3;
+    layout->summary_y = layout->options_y + layout->option_h + 8;
+    layout->summary_h = 24;
+
+    layout->create_w = 164;
+    layout->create_h = 38;
+    layout->create_x = layout->x + layout->w - layout->pad - layout->create_w;
+    layout->create_y = layout->footer_y + (72 - layout->create_h) / 2;
+    layout->cancel_w = 92;
+    layout->cancel_h = layout->create_h;
+    layout->cancel_x = layout->create_x - 8 - layout->cancel_w;
+    layout->cancel_y = layout->create_y;
 }
 
 static int wizard_source_count(void);
@@ -5288,11 +5316,10 @@ static void wizard_card_preview_rect(const WizardLayout *layout, int card_x,
                                      int card_y, int *x, int *y, int *w,
                                      int *h)
 {
-    int pad = 8;
-    *x = card_x + pad;
-    *y = card_y + pad;
+    *x = card_x + 10;
+    *y = card_y + 10;
     *w = layout->card_thumb_w;
-    *h = layout->card_h - pad * 2;
+    *h = layout->card_thumb_h;
 }
 
 static void wizard_sync_images(void)
@@ -5315,55 +5342,35 @@ static void wizard_sync_images(void)
     WizardLayout layout;
     wizard_layout(&layout);
     int count = wizard_source_count();
-    int rows = (count + layout.columns - 1) / layout.columns;
-    int visible_rows = layout.view_h / (layout.card_h + layout.gap);
-    if (visible_rows < 1)
-        visible_rows = 1;
-    for (int row = s_wizard_scroll;
-         row < rows && row < s_wizard_scroll + visible_rows; row++)
+    for (int index = 0; index < count && index < WIZ_TEMPLATE_COUNT; index++)
     {
-        for (int col = 0; col < layout.columns; col++)
-        {
-            int index = row * layout.columns + col;
-            if (index >= count)
-                break;
-            int card_x = layout.gallery_x + col * (layout.card_w + layout.gap);
-            int card_y = layout.cards_y +
-                         (row - s_wizard_scroll) * (layout.card_h + layout.gap);
-            if (card_y < layout.cards_y ||
-                card_y + layout.card_h > layout.cards_y + layout.view_h)
-                continue;
-            AromaNode *image = s_wizard_tab == 0
-                                   ? (index < WIZ_TEMPLATE_COUNT
-                                          ? s_wizard_template_images[index]
-                                          : NULL)
-                                   : (index < s_wizard_example_count
-                                          ? s_wizard_card_images[index]
-                                          : NULL);
-            if (!image)
-                continue;
-            int x, y, w, h;
-            wizard_card_preview_rect(&layout, card_x, card_y, &x, &y, &w, &h);
-            aroma_image_set_position(image, x, y);
-            aroma_image_set_size(image, w, h);
-            aroma_image_set_scale_mode(image, AROMA_IMAGE_SCALE_COVER);
-            aroma_image_set_corner_radius(image, 8.0f);
-            aroma_node_set_hidden(image, false);
-            aroma_layout_note_placed(image);
-            aroma_node_invalidate(image);
-        }
+        int card_y = layout.list_y +
+                     (index - s_wizard_scroll) * (layout.card_h + layout.gap);
+        if (card_y < layout.list_y ||
+            card_y + layout.card_h > layout.list_y + layout.list_h)
+            continue;
+        AromaNode *image = s_wizard_template_images[index];
+        if (!image)
+            continue;
+        int x, y, w, h;
+        wizard_card_preview_rect(&layout, layout.sidebar_x, card_y, &x, &y, &w,
+                                 &h);
+        aroma_image_set_position(image, x, y);
+        aroma_image_set_size(image, w, h);
+        aroma_image_set_scale_mode(image, AROMA_IMAGE_SCALE_COVER);
+        aroma_image_set_corner_radius(image, 10.0f);
+        aroma_node_set_hidden(image, false);
+        aroma_layout_note_placed(image);
+        aroma_node_invalidate(image);
     }
 
     if (layout.preview_h > 0)
     {
         char path[PATH_MAX];
         path[0] = '\0';
-        if (s_wizard_tab == 0)
-            wizard_template_preview_path(s_wizard_template, path, sizeof(path));
-        else if (s_wizard_example >= 0 &&
-                 s_wizard_example < s_wizard_example_count)
-            wizard_example_preview_path(&s_wizard_examples[s_wizard_example],
-                                        path, sizeof(path));
+        int preview_index = wizard_preview_index();
+        if (preview_index >= 0 && preview_index < WIZ_TEMPLATE_COUNT)
+            wizard_template_preview_path(preview_index, path, sizeof(path));
         if (path[0] && s_wizard_preview_image)
         {
             if (strcmp(path, s_wizard_preview_source) != 0)
@@ -5378,7 +5385,7 @@ static void wizard_sync_images(void)
                                  layout.preview_h);
             aroma_image_set_scale_mode(s_wizard_preview_image,
                                        AROMA_IMAGE_SCALE_FIT);
-            aroma_image_set_corner_radius(s_wizard_preview_image, 10.0f);
+            aroma_image_set_corner_radius(s_wizard_preview_image, 14.0f);
             aroma_node_set_hidden(s_wizard_preview_image, false);
             aroma_layout_note_placed(s_wizard_preview_image);
             aroma_node_invalidate(s_wizard_preview_image);
@@ -5585,16 +5592,22 @@ static int *wizard_selection_slot(void)
     return &s_wizard_template;
 }
 
+static int wizard_visible_rows(const WizardLayout *layout)
+{
+    int visible = (layout->list_h + layout->gap) /
+                  (layout->card_h + layout->gap);
+    if (visible < 1)
+        visible = 1;
+    return visible;
+}
+
 static void wizard_clamp_scroll(void)
 {
     WizardLayout layout;
     wizard_layout(&layout);
     int count = wizard_source_count();
-    int rows = (count + layout.columns - 1) / layout.columns;
-    int visible = layout.view_h / (layout.card_h + layout.gap);
-    if (visible < 1)
-        visible = 1;
-    int max_scroll = rows - visible;
+    int visible = wizard_visible_rows(&layout);
+    int max_scroll = count - visible;
     if (max_scroll < 0)
         max_scroll = 0;
     if (s_wizard_scroll > max_scroll)
@@ -5611,14 +5624,11 @@ static void wizard_ensure_visible(void)
     if (count <= 0)
         return;
     int selection = *wizard_selection_slot();
-    int row = selection / layout.columns;
-    int visible = layout.view_h / (layout.card_h + layout.gap);
-    if (visible < 1)
-        visible = 1;
-    if (row < s_wizard_scroll)
-        s_wizard_scroll = row;
-    if (row >= s_wizard_scroll + visible)
-        s_wizard_scroll = row - visible + 1;
+    int visible = wizard_visible_rows(&layout);
+    if (selection < s_wizard_scroll)
+        s_wizard_scroll = selection;
+    if (selection >= s_wizard_scroll + visible)
+        s_wizard_scroll = selection - visible + 1;
     wizard_clamp_scroll();
 }
 
@@ -5632,6 +5642,7 @@ static void wizard_move_selection(int delta)
     if (*selection < 0)
         *selection += count;
     s_wizard_focus = 2;
+    s_wizard_hover = -1;
     wizard_ensure_visible();
 }
 
@@ -5656,17 +5667,7 @@ static bool wizard_on_key(AromaEvent *event)
     }
     if (key == 0xFF52 || key == 0xFF54 || key == 0xFF51 || key == 0xFF53)
     {
-        WizardLayout layout;
-        wizard_layout(&layout);
-        int delta = 0;
-        if (key == 0xFF52)
-            delta = -layout.columns;
-        else if (key == 0xFF54)
-            delta = layout.columns;
-        else if (key == 0xFF51)
-            delta = -1;
-        else
-            delta = 1;
+        int delta = (key == 0xFF52 || key == 0xFF51) ? -1 : 1;
         wizard_move_selection(delta);
         draw_dialog();
         return true;
@@ -5704,26 +5705,70 @@ static void wizard_draw_button(AromaNode *canvas, int x, int y, int w, int h,
                                const char *label, bool primary, int hover_id,
                                bool enabled)
 {
-    uint32_t bg = primary ? (enabled ? C_PRIMARY : M3_SURFACE_CONTAINER)
-                          : M3_SURFACE_HIGH;
+    bool hovered = enabled && s_wizard_hover == hover_id;
+    if (primary)
+    {
+        if (enabled)
+            fill(canvas, x, y + 2, w, h, 12, 0x22000000u);
+        fill(canvas, x, y, w, h, 12,
+             enabled ? (hovered ? M3_PRIMARY : C_PRIMARY)
+                     : M3_SURFACE_CONTAINER);
+    }
+    else if (hovered)
+    {
+        fill(canvas, x, y, w, h, 12, M3_SURFACE_HIGH);
+    }
+
     uint32_t fg = primary ? (enabled ? M3_ON_PRIMARY : C_TEXT_FAINT)
                           : (enabled ? C_TEXT_SOFT : C_TEXT_FAINT);
-    if (enabled && s_wizard_hover == hover_id)
-        bg = primary ? M3_PRIMARY : M3_SURFACE_HIGHEST;
-    fill(canvas, x, y, w, h, h / 2, bg);
     AromaFont *font = font_ui(11);
     int tw = text_width(font, label);
-    text(canvas, label, x + (w - tw) / 2, y + (h - 14) / 2, fg, font);
+    int content_w = tw + (primary && enabled ? 22 : 0);
+    int cx = x + (w - content_w) / 2;
+    if (primary && enabled)
+    {
+        icon_center(canvas, AROMA_ICON_ADD, cx + 7, y + h / 2, 14, fg);
+        cx += 22;
+    }
+    text(canvas, label, cx, y + (h - 14) / 2, fg, font);
 }
 
-static void wizard_draw_checkbox(AromaNode *canvas, int x, int y, bool checked,
-                                 bool enabled)
+static void wizard_draw_icon_button(AromaNode *canvas, int x, int y, int w,
+                                    int h, const char *icon, int hover_id)
 {
-    uint32_t bg = checked ? (enabled ? C_PRIMARY : M3_OUTLINE)
-                          : M3_SURFACE_CONTAINER;
-    fill(canvas, x, y, 18, 18, 4, bg);
-    if (checked)
-        icon_center(canvas, AROMA_ICON_CHECK, x + 9, y + 9, 12, M3_ON_PRIMARY);
+    bool hovered = s_wizard_hover == hover_id;
+    fill(canvas, x, y, w, h, 10,
+         hovered ? M3_SURFACE_HIGHEST : M3_SURFACE_CONTAINER);
+    icon_center(canvas, icon, x + w / 2, y + h / 2, 17, C_TEXT_SOFT);
+}
+
+static void wizard_draw_switch(AromaNode *canvas, int x, int y, bool on,
+                               bool hovered)
+{
+    const int w = 36, h = 20, pad = 2;
+    uint32_t track = on ? C_PRIMARY
+                        : (hovered ? M3_OUTLINE : M3_OUTLINE_VARIANT);
+    fill(canvas, x, y, w, h, h / 2, track);
+    int knob = 16;
+    int knob_x = on ? x + w - knob - pad : x + pad;
+    fill(canvas, knob_x, y + pad + 1, knob, knob, knob / 2, 0x22000000u);
+    fill(canvas, knob_x, y + pad, knob, knob, knob / 2, 0xFFFFFFFFu);
+}
+
+static void wizard_draw_option_cell(AromaNode *canvas, int x, int y, int w,
+                                    int h, bool checked, const char *label,
+                                    int hover_id)
+{
+    bool hovered = s_wizard_hover == hover_id;
+    if (hovered)
+        fill(canvas, x + 1, y + 1, w - 2, h - 2, 9, M3_SURFACE_HIGH);
+    int label_w = w - 12 - 12 - 36 - 10;
+    if (label_w < 20)
+        label_w = 20;
+    text_fit(canvas, label, x + 12, y + (h - 14) / 2, label_w, C_TEXT,
+             font_ui(11));
+    wizard_draw_switch(canvas, x + w - 12 - 36, y + (h - 20) / 2, checked,
+                       hovered);
 }
 
 static uint32_t wizard_mix(uint32_t base, uint32_t accent, int pct)
@@ -5739,46 +5784,21 @@ static uint32_t wizard_mix(uint32_t base, uint32_t accent, int pct)
     return out;
 }
 
-static void wizard_draw_option(AromaNode *canvas, int x, int y, int w, int h,
-                               bool checked, bool disabled, const char *title,
-                               const char *hint, int hover_id)
-{
-    int row_h = h - 6;
-    bool hovered = !disabled && s_wizard_hover == hover_id;
-    if (hovered)
-        fill(canvas, x, y, w, row_h, 8, M3_SURFACE_HIGHEST);
-    wizard_draw_checkbox(canvas, x + 12, y + (row_h - 18) / 2, checked,
-                         !disabled);
-    int right_reserved = 12;
-    if (hint && hint[0])
-    {
-        AromaFont *hint_font = font_ui(10);
-        int hint_w = text_width(hint_font, hint);
-        text(canvas, hint, x + w - 12 - hint_w, y + (row_h - 13) / 2,
-             C_TEXT_FAINT, hint_font);
-        right_reserved += hint_w + 8;
-    }
-    text_fit(canvas, title, x + 42, y + (row_h - 14) / 2,
-             w - 42 - right_reserved, disabled ? C_TEXT_FAINT : C_TEXT,
-             font_ui(11));
-}
-
 static void wizard_draw_input(AromaNode *canvas, int x, int y, int w, int h,
                               const char *value, const char *placeholder,
                               bool focused)
 {
-    fill(canvas, x, y, w, h, 8, M3_SURFACE_CONTAINER);
     if (focused)
     {
-        fill(canvas, x, y, w, 1, 0, C_PRIMARY);
-        fill(canvas, x, y + h - 1, w, 1, 0, C_PRIMARY);
-        fill(canvas, x, y, 1, h, 0, C_PRIMARY);
-        fill(canvas, x + w - 1, y, 1, h, 0, C_PRIMARY);
+        uint32_t halo = (C_PRIMARY & 0x00FFFFFFu) | 0x33000000u;
+        fill(canvas, x - 3, y - 3, w + 6, h + 6, 13, halo);
+        fill(canvas, x - 1, y - 1, w + 2, h + 2, 11, C_PRIMARY);
+        fill(canvas, x, y, w, h, 10, M3_SURFACE_LOWEST);
     }
     else
     {
-        fill(canvas, x, y, w, 1, 0, C_BORDER_SOFT);
-        fill(canvas, x, y + h - 1, w, 1, 0, C_BORDER_SOFT);
+        fill(canvas, x, y, w, h, 10, C_BORDER_SOFT);
+        fill(canvas, x + 1, y + 1, w - 2, h - 2, 9, M3_SURFACE_CONTAINER);
     }
     AromaFont *body = font_ui(12);
     const char *shown = value && value[0] ? value : placeholder;
@@ -5789,8 +5809,69 @@ static void wizard_draw_input(AromaNode *canvas, int x, int y, int w, int h,
         int caret = x + 14 + (value ? text_width(body, value) : 0);
         if (caret > x + w - 16)
             caret = x + w - 16;
-        fill(canvas, caret, y + 11, 1, h - 22, 0, C_PRIMARY);
+        fill(canvas, caret, y + 10, 1, h - 20, 0, C_PRIMARY);
     }
+}
+
+static void wizard_draw_template_card(AromaNode *canvas,
+                                      const WizardLayout *layout, int index)
+{
+    int card_x = layout->sidebar_x;
+    int card_y = layout->list_y +
+                 (index - s_wizard_scroll) * (layout->card_h + layout->gap);
+    if (card_y < layout->list_y ||
+        card_y + layout->card_h > layout->list_y + layout->list_h)
+        return;
+
+    bool selected = s_wizard_template == index;
+    bool hovered = s_wizard_hover == 100 + index;
+    uint32_t border = selected ? C_PRIMARY
+                               : (hovered ? M3_OUTLINE : C_BORDER_SOFT);
+    uint32_t body = selected ? wizard_mix(M3_SURFACE, C_PRIMARY, 8)
+                             : (hovered ? M3_SURFACE_HIGH : M3_SURFACE_LOW);
+    if (selected || hovered)
+        fill(canvas, card_x + 2, card_y + 4, layout->sidebar_w - 4,
+             layout->card_h, 14,
+             selected ? 0x26000000u : 0x14000000u);
+    fill(canvas, card_x, card_y, layout->sidebar_w, layout->card_h, 14,
+         border);
+    fill(canvas, card_x + 1, card_y + 1, layout->sidebar_w - 2,
+         layout->card_h - 2, 13, body);
+
+    int thumb_x, thumb_y, thumb_w, thumb_h;
+    wizard_card_preview_rect(layout, card_x, card_y, &thumb_x, &thumb_y,
+                             &thumb_w, &thumb_h);
+    fill(canvas, thumb_x, thumb_y, thumb_w, thumb_h, 10,
+         M3_SURFACE_LOWEST);
+    AromaNode *thumb = index < WIZ_TEMPLATE_COUNT
+                           ? s_wizard_template_images[index]
+                           : NULL;
+    if (!thumb || aroma_image_get_texture_id(thumb) == 0)
+    {
+        const char *icon = index == 0 ? AROMA_ICON_CROP_SQUARE
+                          : index == 1 ? AROMA_ICON_DESCRIPTION
+                          : index == 2 ? AROMA_ICON_DASHBOARD
+                                       : AROMA_ICON_SETTINGS;
+        icon_center(canvas, icon, thumb_x + thumb_w / 2,
+                    thumb_y + thumb_h / 2, 22, C_TEXT_DIM);
+    }
+
+    int text_x = thumb_x + thumb_w + 14;
+    int text_w = card_x + layout->sidebar_w - text_x - 30;
+    if (text_w < 40)
+        text_w = 40;
+    int title_y = card_y + (layout->card_h >= 90 ? 22 : 16);
+    int desc_y = title_y + 22;
+    int desc_lines = layout->card_h >= 100 ? 3 : 2;
+    text_fit(canvas, k_wizard_template_titles[index], text_x, title_y,
+             text_w, C_TEXT, font_ui(13));
+    wizard_text_wrapped(canvas, k_wizard_template_descriptions[index], text_x,
+                        desc_y, text_w, 13, desc_lines, C_TEXT_DIM,
+                        font_ui(10));
+    if (selected)
+        icon_center(canvas, AROMA_ICON_CHECK_CIRCLE,
+                    card_x + layout->sidebar_w - 20, card_y + 20, 18,
+                    C_PRIMARY);
 }
 
 static void wizard_draw(void)
@@ -5806,38 +5887,44 @@ static void wizard_draw(void)
     AromaFont *ui10 = font_ui(10);
     AromaFont *ui11 = font_ui(11);
     AromaFont *ui12 = font_ui(12);
-    AromaFont *ui16 = font_ui(16);
+    AromaFont *ui13 = font_ui(13);
+    AromaFont *ui20 = font_ui(20);
     AromaFont *mono = font_mono(10);
 
-    const char *selected_title = "";
-    const char *selected_desc = "";
-    if (s_wizard_template >= 0 && s_wizard_template < WIZ_TEMPLATE_COUNT)
-    {
-        selected_title = k_wizard_template_titles[s_wizard_template];
-        selected_desc = k_wizard_template_descriptions[s_wizard_template];
-    }
+    int preview_index = wizard_preview_index();
+    const char *preview_title =
+        (preview_index >= 0 && preview_index < WIZ_TEMPLATE_COUNT)
+            ? k_wizard_template_titles[preview_index]
+            : "";
 
-    fill(s_dialog_canvas, 0, 0, win_w, win_h, 0, 0x66000000u);
-    fill(s_dialog_canvas, layout.x, layout.y + 10, layout.w, layout.h, 24,
-         0x55000000u);
-    fill(s_dialog_canvas, layout.x, layout.y, layout.w, layout.h, 24,
+    fill(s_dialog_canvas, 0, 0, win_w, win_h, 0, 0x70000000u);
+    fill(s_dialog_canvas, layout.x + 4, layout.y + 12, layout.w, layout.h, 28,
+         0x33000000u);
+    fill(s_dialog_canvas, layout.x, layout.y, layout.w, layout.h, 26,
          M3_SURFACE);
 
-    text(s_dialog_canvas, "Create a project", layout.x + layout.pad,
-         layout.y + 16, C_TEXT, ui16);
-    char header_sub[256];
-    if (selected_title[0])
-        snprintf(header_sub, sizeof(header_sub), "%s  \xC2\xB7  %s",
-                 selected_title, selected_desc);
+    fill(s_dialog_canvas, layout.icon_x, layout.icon_y, layout.icon_s,
+         layout.icon_s, 10, C_PRIMARY);
+    icon_center(s_dialog_canvas, AROMA_ICON_ADD,
+                layout.icon_x + layout.icon_s / 2,
+                layout.icon_y + layout.icon_s / 2, 18, M3_ON_PRIMARY);
+    text(s_dialog_canvas, "New Project", layout.title_x, layout.title_y,
+         C_TEXT, ui20);
+    char subtitle[256];
+    if (s_wizard_hover >= 100 && preview_title[0] &&
+        s_wizard_hover - 100 != s_wizard_template)
+        snprintf(subtitle, sizeof(subtitle), "Previewing %s", preview_title);
     else
-        snprintf(header_sub, sizeof(header_sub), "%s",
-                 "Start from a starter template.");
-    text_fit(s_dialog_canvas, header_sub, layout.x + layout.pad,
-             layout.y + 38, layout.w - layout.pad * 2 - 56, C_TEXT_DIM,
-             ui10);
+        snprintf(subtitle, sizeof(subtitle),
+                 "Choose a starting point and name your project.");
+    text_fit(s_dialog_canvas, subtitle, layout.title_x,
+             layout.subtitle_y,
+             layout.w - layout.pad * 2 - (layout.title_x - layout.x) - 56,
+             C_TEXT_DIM, ui11);
+
     fill(s_dialog_canvas, layout.close_x, layout.close_y, layout.close_w,
-         layout.close_h, 8,
-         s_wizard_hover == 9 ? M3_SURFACE_HIGHEST : M3_SURFACE_CONTAINER);
+         layout.close_h, layout.close_h / 2,
+         s_wizard_hover == 9 ? M3_SURFACE_HIGH : M3_SURFACE_CONTAINER);
     icon_center(s_dialog_canvas, AROMA_ICON_CLOSE,
                 layout.close_x + layout.close_w / 2,
                 layout.close_y + layout.close_h / 2, 14, C_TEXT_SOFT);
@@ -5845,98 +5932,24 @@ static void wizard_draw(void)
          layout.y + layout.header_h - 1, layout.w - layout.pad * 2, 1, 0,
          C_BORDER);
 
-    text(s_dialog_canvas, "Starter templates", layout.gallery_x,
-         layout.tabs_y + 8, C_TEXT_SOFT, ui11);
-
+    text(s_dialog_canvas, "Templates", layout.sidebar_x,
+         layout.sidebar_label_y, C_TEXT_SOFT, ui11);
     int count = wizard_source_count();
-    int rows = (count + layout.columns - 1) / layout.columns;
-    int visible_rows = layout.view_h / (layout.card_h + layout.gap);
-    if (visible_rows < 1)
-        visible_rows = 1;
+    for (int index = 0; index < count && index < WIZ_TEMPLATE_COUNT; index++)
+        wizard_draw_template_card(s_dialog_canvas, &layout, index);
 
-    for (int row = s_wizard_scroll;
-         row < rows && row < s_wizard_scroll + visible_rows; row++)
+    int visible = wizard_visible_rows(&layout);
+    if (count > visible)
     {
-        for (int col = 0; col < layout.columns; col++)
-        {
-            int index = row * layout.columns + col;
-            if (index >= count)
-                break;
-            int card_x = layout.gallery_x + col * (layout.card_w + layout.gap);
-            int card_y = layout.cards_y +
-                         (row - s_wizard_scroll) * (layout.card_h + layout.gap);
-            if (card_y < layout.cards_y ||
-                card_y + layout.card_h > layout.cards_y + layout.view_h)
-                continue;
-            bool selected = *wizard_selection_slot() == index;
-            bool hovered = s_wizard_hover == 100 + index;
-
-            int inset = selected ? 2 : 1;
-            uint32_t border = selected ? C_PRIMARY
-                                       : hovered ? M3_OUTLINE : C_BORDER;
-            uint32_t body = selected ? wizard_mix(M3_SURFACE_LOW, C_PRIMARY, 14)
-                                     : hovered ? M3_SURFACE_HIGHEST
-                                               : M3_SURFACE_LOW;
-            fill(s_dialog_canvas, card_x, card_y, layout.card_w,
-                 layout.card_h, 12, border);
-            fill(s_dialog_canvas, card_x + inset, card_y + inset,
-                 layout.card_w - inset * 2, layout.card_h - inset * 2,
-                 12 - inset, body);
-
-            int thumb_x, thumb_y, thumb_w, thumb_h;
-            wizard_card_preview_rect(&layout, card_x, card_y, &thumb_x,
-                                     &thumb_y, &thumb_w, &thumb_h);
-            fill(s_dialog_canvas, thumb_x, thumb_y, thumb_w, thumb_h, 8,
-                 M3_SURFACE_LOWEST);
-            AromaNode *thumb_node =
-                index < WIZ_TEMPLATE_COUNT ? s_wizard_template_images[index]
-                                           : NULL;
-            bool has_thumb = thumb_node &&
-                             aroma_image_get_texture_id(thumb_node) != 0;
-            if (!has_thumb)
-            {
-                const char *icon = index == 0 ? AROMA_ICON_CROP_SQUARE
-                                  : index == 1 ? AROMA_ICON_DESCRIPTION
-                                  : index == 2 ? AROMA_ICON_DASHBOARD
-                                               : AROMA_ICON_SETTINGS;
-                icon_center(s_dialog_canvas, icon, thumb_x + thumb_w / 2,
-                            thumb_y + thumb_h / 2, 22, C_TEXT_DIM);
-            }
-
-            const char *title = k_wizard_template_titles[index];
-            const char *description = k_wizard_template_descriptions[index];
-            int text_x = thumb_x + thumb_w + 12;
-            int text_w = card_x + layout.card_w - text_x - 26;
-            text_fit(s_dialog_canvas, title, text_x, card_y + 26, text_w,
-                     C_TEXT, ui12);
-            wizard_text_wrapped(s_dialog_canvas, description, text_x,
-                                card_y + 48, text_w, 14, 3, C_TEXT_DIM,
-                                ui10);
-            if (selected)
-                icon_center(s_dialog_canvas, AROMA_ICON_CHECK_CIRCLE,
-                            card_x + layout.card_w - 18, card_y + 18, 17,
-                            C_PRIMARY);
-        }
-    }
-
-    if (count == 0)
-    {
-        text_center(s_dialog_canvas, "No starter templates are available.",
-                    layout.gallery_x, layout.cards_y + 20, layout.gallery_w, 20,
-                    C_TEXT_DIM, ui11);
-    }
-
-    if (rows > visible_rows)
-    {
-        int track_x = layout.gallery_x + layout.gallery_w + 12;
-        int track_y = layout.cards_y;
-        int track_h = layout.view_h;
+        int track_x = layout.sidebar_x + layout.sidebar_w + 8;
+        int track_y = layout.list_y;
+        int track_h = layout.list_h;
         fill(s_dialog_canvas, track_x, track_y, 3, track_h, 2,
              C_BORDER_SOFT);
-        int thumb_h = track_h * visible_rows / rows;
+        int thumb_h = track_h * visible / count;
         if (thumb_h < 24)
             thumb_h = 24;
-        int max_scroll = rows - visible_rows;
+        int max_scroll = count - visible;
         int thumb_y = track_y;
         if (max_scroll > 0)
             thumb_y += (track_h - thumb_h) * s_wizard_scroll / max_scroll;
@@ -5945,64 +5958,65 @@ static void wizard_draw(void)
 
     if (layout.preview_h > 0)
     {
-        fill(s_dialog_canvas, layout.preview_x, layout.preview_y,
-             layout.preview_w, layout.preview_h, 10, M3_SURFACE_LOWEST);
+        fill(s_dialog_canvas, layout.preview_x + 2, layout.preview_y + 8,
+             layout.preview_w, layout.preview_h, 18, 0x22000000u);
         fill(s_dialog_canvas, layout.preview_x - 1, layout.preview_y - 1,
-             layout.preview_w + 2, 1, 0, C_BORDER);
-        fill(s_dialog_canvas, layout.preview_x - 1,
-             layout.preview_y + layout.preview_h, layout.preview_w + 2, 1, 0,
-             C_BORDER);
-        fill(s_dialog_canvas, layout.preview_x - 1, layout.preview_y, 1,
-             layout.preview_h, 0, C_BORDER);
-        fill(s_dialog_canvas, layout.preview_x + layout.preview_w,
-             layout.preview_y, 1, layout.preview_h, 0, C_BORDER);
+             layout.preview_w + 2, layout.preview_h + 2, 15, C_BORDER);
+        fill(s_dialog_canvas, layout.preview_x, layout.preview_y,
+             layout.preview_w, layout.preview_h, 14, M3_SURFACE_LOWEST);
     }
 
     text(s_dialog_canvas, "Name", layout.details_x, layout.name_label_y,
          C_TEXT_SOFT, ui11);
     wizard_draw_input(s_dialog_canvas, layout.details_x, layout.name_y,
-                      layout.details_w, layout.name_h, s_wizard_name,
-                      "my_aroma_app", s_wizard_focus == 0);
+                      layout.name_w, layout.name_h, s_wizard_name,
+                      "Project name", s_wizard_focus == 0);
 
-    text(s_dialog_canvas, "Parent folder", layout.details_x,
-         layout.path_label_y, C_TEXT_SOFT, ui11);
-    int path_input_w = layout.details_w - layout.browse_w - 8;
-    wizard_draw_input(s_dialog_canvas, layout.details_x, layout.path_y,
+    text(s_dialog_canvas, "Parent folder", layout.details_x + layout.name_w +
+             16, layout.path_label_y, C_TEXT_SOFT, ui11);
+    int path_input_w = layout.path_w - layout.browse_w - 8;
+    wizard_draw_input(s_dialog_canvas,
+                      layout.details_x + layout.name_w + 16, layout.path_y,
                       path_input_w, layout.path_h, s_wizard_path,
                       "/home/you/projects", s_wizard_focus == 1);
-    wizard_draw_button(s_dialog_canvas, layout.browse_x, layout.path_y,
-                       layout.browse_w, layout.path_h, "Browse", false, 3,
-                       true);
+    wizard_draw_icon_button(s_dialog_canvas, layout.browse_x, layout.path_y,
+                            layout.browse_w, layout.path_h,
+                            AROMA_ICON_FOLDER_OPEN, 3);
 
-    int option_y = layout.options_y;
-    int option_gap = 10;
-    int option_w = (layout.details_w - option_gap * 2) / 3;
-    const char *open_label = option_w >= 120 ? "Open after"
-                             : option_w >= 105 ? "Open app"
-                                               : "Open";
-    wizard_draw_option(s_dialog_canvas, layout.details_x, option_y, option_w,
-                       layout.option_h, s_wizard_with_cmake, false, "CMake",
-                       "", 6);
-    wizard_draw_option(s_dialog_canvas, layout.details_x + option_w +
-                                           option_gap,
-                       option_y, option_w, layout.option_h,
-                       s_wizard_with_readme, false, "README", "", 7);
-    wizard_draw_option(s_dialog_canvas,
-                       layout.details_x + (option_w + option_gap) * 2,
-                       option_y, option_w, layout.option_h,
-                       s_wizard_open_after, false, open_label, "", 8);
-
-    if (layout.summary_h >= 24)
+    fill(s_dialog_canvas, layout.details_x, layout.options_y,
+         layout.details_w, layout.option_h, 10, C_BORDER_SOFT);
+    fill(s_dialog_canvas, layout.details_x + 1, layout.options_y + 1,
+         layout.details_w - 2, layout.option_h - 2, 9, M3_SURFACE_LOW);
+    for (int i = 0; i < 3; i++)
     {
-        fill(s_dialog_canvas, layout.details_x, layout.summary_y - 4,
-             layout.details_w, 1, 0, C_BORDER);
-        char preview[PROJECT_PATH_MAX];
-        snprintf(preview, sizeof(preview), "%s/%s",
-                 s_wizard_path[0] ? s_wizard_path : ".",
-                 s_wizard_name[0] ? s_wizard_name : "my_aroma_app");
-        text_fit(s_dialog_canvas, preview, layout.details_x,
-                 layout.summary_y + 3, layout.details_w, C_TEXT, mono);
+        int cell_x = layout.details_x + i * layout.option_w;
+        if (i > 0)
+            fill(s_dialog_canvas, cell_x, layout.options_y + 8, 1,
+                 layout.option_h - 16, 0, C_BORDER_SOFT);
+        bool checked = i == 0 ? s_wizard_with_cmake
+                        : i == 1 ? s_wizard_with_readme
+                                 : s_wizard_open_after;
+        const char *label = i == 0 ? "CMake"
+                            : i == 1 ? "README"
+                                     : "Open after";
+        wizard_draw_option_cell(s_dialog_canvas, cell_x, layout.options_y,
+                                layout.option_w, layout.option_h, checked,
+                                label, 6 + i);
     }
+
+    fill(s_dialog_canvas, layout.details_x, layout.summary_y,
+         layout.details_w, layout.summary_h, 8, M3_SURFACE_LOW);
+    icon_center(s_dialog_canvas, AROMA_ICON_FOLDER, layout.details_x + 12,
+                layout.summary_y + layout.summary_h / 2, 14, C_TEXT_DIM);
+    char preview_path_text[PROJECT_PATH_MAX];
+    snprintf(preview_path_text, sizeof(preview_path_text), "%.*s/%.*s",
+             (int)(sizeof(preview_path_text) / 2 - 1),
+             s_wizard_path[0] ? s_wizard_path : ".",
+             (int)(sizeof(preview_path_text) / 2 - 1),
+             s_wizard_name[0] ? s_wizard_name : "my_aroma_app");
+    text_fit(s_dialog_canvas, preview_path_text, layout.details_x + 28,
+             layout.summary_y + (layout.summary_h - 12) / 2,
+             layout.details_w - 40, C_TEXT_DIM, mono);
 
     fill(s_dialog_canvas, layout.x + 1, layout.footer_y, layout.w - 2, 1, 0,
          C_BORDER);
@@ -6011,10 +6025,12 @@ static void wizard_draw(void)
                  layout.footer_y + 27,
                  layout.cancel_x - layout.x - layout.pad - 16, C_RED, ui10);
     else
-        text(s_dialog_canvas,
-             "Enter to create  \xE2\x80\xA2  Tab to switch fields  "
-             "\xE2\x80\xA2  Esc to close",
-             layout.x + layout.pad, layout.footer_y + 27, C_TEXT_FAINT, ui10);
+        text_fit(s_dialog_canvas,
+                 "Enter to create  \xE2\x80\xA2  Tab to switch fields  "
+                 "\xE2\x80\xA2  Esc to cancel",
+                 layout.x + layout.pad, layout.footer_y + 27,
+                 layout.cancel_x - layout.x - layout.pad - 16, C_TEXT_FAINT,
+                 ui10);
     wizard_draw_button(s_dialog_canvas, layout.cancel_x, layout.cancel_y,
                        layout.cancel_w, layout.cancel_h, "Cancel", false, 2,
                        true);
@@ -6053,46 +6069,36 @@ static bool wizard_on_click(int x, int y)
     }
 
     int count = wizard_source_count();
-    int rows = (count + layout.columns - 1) / layout.columns;
-    int visible_rows = layout.view_h / (layout.card_h + layout.gap);
-    if (visible_rows < 1)
-        visible_rows = 1;
-    for (int row = s_wizard_scroll;
-         row < rows && row < s_wizard_scroll + visible_rows; row++)
+    for (int index = 0; index < count && index < WIZ_TEMPLATE_COUNT; index++)
     {
-        for (int col = 0; col < layout.columns; col++)
+        int card_y = layout.list_y +
+                     (index - s_wizard_scroll) * (layout.card_h + layout.gap);
+        if (card_y < layout.list_y ||
+            card_y + layout.card_h > layout.list_y + layout.list_h)
+            continue;
+        if (x >= layout.sidebar_x &&
+            x < layout.sidebar_x + layout.sidebar_w && y >= card_y &&
+            y < card_y + layout.card_h)
         {
-            int index = row * layout.columns + col;
-            if (index >= count)
-                break;
-            int card_x = layout.gallery_x + col * (layout.card_w + layout.gap);
-            int card_y = layout.cards_y +
-                         (row - s_wizard_scroll) * (layout.card_h + layout.gap);
-            if (card_y < layout.cards_y ||
-                card_y + layout.card_h > layout.cards_y + layout.view_h)
-                continue;
-            if (x >= card_x && x < card_x + layout.card_w && y >= card_y &&
-                y < card_y + layout.card_h)
-            {
-                *wizard_selection_slot() = index;
-                s_wizard_focus = 2;
-                s_wizard_error[0] = '\0';
-                draw_dialog();
-                return true;
-            }
+            *wizard_selection_slot() = index;
+            s_wizard_focus = 2;
+            s_wizard_error[0] = '\0';
+            draw_dialog();
+            return true;
         }
     }
 
-    if (x >= layout.details_x && x < layout.details_x + layout.details_w &&
+    if (x >= layout.details_x && x < layout.details_x + layout.name_w &&
         y >= layout.name_y && y < layout.name_y + layout.name_h)
     {
         s_wizard_focus = 0;
         draw_dialog();
         return true;
     }
-    int path_input_w = layout.details_w - layout.browse_w - 8;
-    if (x >= layout.details_x && x < layout.details_x + path_input_w &&
-        y >= layout.path_y && y < layout.path_y + layout.path_h)
+    int path_x = layout.details_x + layout.name_w + 16;
+    int path_input_w = layout.path_w - layout.browse_w - 8;
+    if (x >= path_x && x < path_x + path_input_w && y >= layout.path_y &&
+        y < layout.path_y + layout.path_h)
     {
         s_wizard_focus = 1;
         draw_dialog();
@@ -6105,15 +6111,12 @@ static bool wizard_on_click(int x, int y)
         return true;
     }
 
-    int option_gap = 10;
-    int option_w = (layout.details_w - option_gap * 2) / 3;
-    int row_h = layout.option_h - 6;
-    if (y >= layout.options_y && y < layout.options_y + row_h)
+    if (y >= layout.options_y && y < layout.options_y + layout.option_h)
     {
         for (int i = 0; i < 3; i++)
         {
-            int option_x = layout.details_x + i * (option_w + option_gap);
-            if (x < option_x || x >= option_x + option_w)
+            int option_x = layout.details_x + i * layout.option_w;
+            if (x < option_x || x >= option_x + layout.option_w)
                 continue;
             if (i == 0)
                 s_wizard_with_cmake = !s_wizard_with_cmake;
@@ -6132,6 +6135,7 @@ static void wizard_create_project(void)
 {
     if (!wizard_validate_current())
     {
+        s_wizard_focus = strstr(s_wizard_error, "parent folder") ? 1 : 0;
         draw_dialog();
         return;
     }
@@ -6190,67 +6194,37 @@ static void wizard_on_move(int x, int y)
                  x < layout.browse_x + layout.browse_w &&
                  y >= layout.path_y && y < layout.path_y + layout.path_h)
             hover = 3;
-        else if (y >= layout.tabs_y && y < layout.tabs_y + layout.tabs_h)
-        {
-            int tab_w = (layout.gallery_w - 8) / 2;
-            if (x >= layout.gallery_x + 4 &&
-                x < layout.gallery_x + 4 + tab_w)
-                hover = 4;
-            else if (x >= layout.gallery_x + 4 + tab_w &&
-                     x < layout.gallery_x + layout.gallery_w - 4)
-                hover = 5;
-        }
         else
         {
             int count = wizard_source_count();
-            int rows = (count + layout.columns - 1) / layout.columns;
-            int visible_rows = layout.view_h / (layout.card_h + layout.gap);
-            if (visible_rows < 1)
-                visible_rows = 1;
-            for (int row = s_wizard_scroll;
-                 row < rows && row < s_wizard_scroll + visible_rows; row++)
+            for (int index = 0;
+                 index < count && index < WIZ_TEMPLATE_COUNT; index++)
             {
-                for (int col = 0; col < layout.columns; col++)
+                int card_y = layout.list_y +
+                             (index - s_wizard_scroll) *
+                                 (layout.card_h + layout.gap);
+                if (card_y < layout.list_y ||
+                    card_y + layout.card_h >
+                        layout.list_y + layout.list_h)
+                    continue;
+                if (x >= layout.sidebar_x &&
+                    x < layout.sidebar_x + layout.sidebar_w && y >= card_y &&
+                    y < card_y + layout.card_h)
                 {
-                    int index = row * layout.columns + col;
-                    if (index >= count)
-                        break;
-                    int card_x = layout.gallery_x +
-                                 col * (layout.card_w + layout.gap);
-                    int card_y = layout.cards_y +
-                                 (row - s_wizard_scroll) *
-                                     (layout.card_h + layout.gap);
-                    if (card_y < layout.cards_y ||
-                        card_y + layout.card_h >
-                            layout.cards_y + layout.view_h)
-                        continue;
-                    if (x >= card_x && x < card_x + layout.card_w &&
-                        y >= card_y && y < card_y + layout.card_h)
-                    {
-                        hover = 100 + index;
-                        break;
-                    }
-                }
-                if (hover >= 100)
+                    hover = 100 + index;
                     break;
+                }
             }
-            if (hover < 0)
+            if (hover < 0 && y >= layout.options_y &&
+                y < layout.options_y + layout.option_h)
             {
-                int row_h = layout.option_h - 6;
-                int option_gap = 10;
-                int option_w = (layout.details_w - option_gap * 2) / 3;
-                if (y >= layout.options_y &&
-                    y < layout.options_y + row_h)
+                for (int i = 0; i < 3; i++)
                 {
-                    for (int i = 0; i < 3; i++)
+                    int option_x = layout.details_x + i * layout.option_w;
+                    if (x >= option_x && x < option_x + layout.option_w)
                     {
-                        int option_x = layout.details_x +
-                                       i * (option_w + option_gap);
-                        if (x >= option_x && x < option_x + option_w)
-                        {
-                            hover = 6 + i;
-                            break;
-                        }
+                        hover = 6 + i;
+                        break;
                     }
                 }
             }
@@ -6271,8 +6245,8 @@ static void wizard_on_scroll(AromaEvent *event)
     wizard_layout(&layout);
     int x = event->data.mouse.x;
     int y = event->data.mouse.y;
-    if (x < layout.gallery_x || x >= layout.gallery_x + layout.gallery_w ||
-        y < layout.cards_y || y >= layout.cards_y + layout.view_h)
+    if (x < layout.sidebar_x || x >= layout.sidebar_x + layout.sidebar_w ||
+        y < layout.list_y || y >= layout.list_y + layout.list_h)
         return;
     float steps = event->data.mouse.scroll_y;
     if (steps > -1.0f && steps < 1.0f)
@@ -6329,7 +6303,9 @@ static void draw_cmd_palette(void)
          i++, shown++)
     {
         int idx = s_cmd_filtered[i];
-        const CommandItem *cmd = &k_commands[idx];
+        const CommandItem *cmd = cmd_item(idx);
+        if (!cmd)
+            continue;
         bool sel = (i == s_cmd_selected);
         int item_y = yy;
         if (sel)
@@ -6952,6 +6928,200 @@ static void draw_android_device_manager(void)
          M3_ON_PRIMARY, ui10);
 }
 
+static bool plugin_hit(int x, int y, int rx, int ry, int rw, int rh)
+{
+    return x >= rx && x < rx + rw && y >= ry && y < ry + rh;
+}
+
+static void plugin_draw_button(const char *icon, const char *label, int bx,
+                               int by, int bw, int bh, bool primary,
+                               AromaFont *font)
+{
+    fill(s_dialog_canvas, bx, by, bw, bh, 8,
+         primary ? M3_PRIMARY : M3_SURFACE_CONTAINER);
+    icon_center(s_dialog_canvas, icon, bx + 20, by + bh / 2, 14,
+                primary ? M3_ON_PRIMARY : C_TEXT_SOFT);
+    text(s_dialog_canvas, label, bx + 34, by + 8,
+         primary ? M3_ON_PRIMARY : C_TEXT_SOFT, font);
+}
+
+static void draw_plugins_dialog(void)
+{
+    AromaFont *ui16 = font_ui(16);
+    AromaFont *ui12 = font_ui(12);
+    AromaFont *ui10 = font_ui(10);
+    PluginGeo g;
+    plugin_dlg_geo(&g);
+    plugin_clamp_scroll();
+    int x = s_dialog_x, y = s_dialog_y, w = s_dialog_w, h = s_dialog_h;
+
+    fill(s_dialog_canvas, 0, 0, win_w, win_h, 0, 0x66000000u);
+    fill(s_dialog_canvas, x, y + 8, w, h, 28, 0x55000000u);
+    fill(s_dialog_canvas, x, y, w, h, 28, M3_SURFACE_HIGH);
+    line(s_dialog_canvas, x, y + 72, x + w, y + 72, C_BORDER, 1);
+    line(s_dialog_canvas, x, g.footer_top, x + w, g.footer_top, C_BORDER, 1);
+
+    int loaded = 0;
+    for (int i = 0; i < s_plugin_count; i++)
+        if (s_plugins[i].loaded)
+            loaded++;
+    char sub[96];
+    snprintf(sub, sizeof(sub), "%d installed  ·  %d loaded  ·  %d commands",
+             s_plugin_count, loaded, s_plugin_cmd_count);
+    fill(s_dialog_canvas, x + 22, y + 18, 40, 40, 20, M3_PRIMARY_CONTAINER);
+    icon_center(s_dialog_canvas, AROMA_ICON_SETTINGS, x + 42, y + 38, 20,
+                C_PRIMARY);
+    text(s_dialog_canvas, "Plugins", x + 74, y + 20, C_TEXT, ui16);
+    text(s_dialog_canvas, sub, x + 74, y + 42, C_TEXT_DIM, ui10);
+    icon_center(s_dialog_canvas, AROMA_ICON_CLOSE, g.close_x + 14,
+                g.close_y + 14, 15, C_TEXT_SOFT);
+
+    if (s_plugin_count == 0)
+    {
+        int cx = x + w / 2, cy = g.list_top + (g.list_bottom - g.list_top) / 2;
+        const char *a = "No plugins installed";
+        const char *b = "Drop .so / .dylib files into ~/.config/aromaui/plugins";
+        text(s_dialog_canvas, a, cx - text_width(ui12, a) / 2, cy - 14, C_TEXT,
+             ui12);
+        text(s_dialog_canvas, b, cx - text_width(ui10, b) / 2, cy + 8,
+             C_TEXT_DIM, ui10);
+    }
+
+    for (int slot = 0; slot < g.rows_visible; slot++)
+    {
+        int index = s_plugin_scroll + slot;
+        if (index >= s_plugin_count)
+            break;
+        const PluginEntry *p = &s_plugins[index];
+        int ry = g.list_top + slot * (PLUGIN_ROW_H + PLUGIN_ROW_GAP);
+        bool sel = index == s_plugin_sel;
+        fill(s_dialog_canvas, g.list_x, ry, g.list_w, PLUGIN_ROW_H, 10,
+             sel ? M3_PRIMARY_CONTAINER : M3_SURFACE_CONTAINER);
+        fill(s_dialog_canvas, g.list_x + 12, ry + 12, 32, 32, 16,
+             sel ? M3_PRIMARY : C_SELECT);
+        icon_center(s_dialog_canvas,
+                    p->loaded ? AROMA_ICON_CHECK : AROMA_ICON_BUILD,
+                    g.list_x + 28, ry + 28, 18,
+                    sel ? M3_ON_PRIMARY : C_TEXT_DIM);
+
+        int text_w = g.list_w - 56 - 80;
+        text_fit(s_dialog_canvas, p->name, g.list_x + 56, ry + 9, text_w - 70,
+                 sel ? C_TEXT : C_TEXT_SOFT, ui12);
+        if (p->project)
+            text(s_dialog_canvas, "project",
+                 g.list_x + 56 + (text_w - 60), ry + 11, C_TEXT_DIM, ui10);
+
+        char detail[200];
+        uint32_t detail_color = C_TEXT_DIM;
+        if (p->error[0])
+        {
+            snprintf(detail, sizeof(detail), "%s", p->error);
+            detail_color = 0xFFE5484Du;
+        }
+        else if (!p->enabled)
+            snprintf(detail, sizeof(detail), "Disabled");
+        else
+            snprintf(detail, sizeof(detail), "Loaded  ·  %d command%s",
+                     p->commands, p->commands == 1 ? "" : "s");
+        text_fit(s_dialog_canvas, detail, g.list_x + 56, ry + 31, text_w,
+                 detail_color, ui10);
+
+        int tx = g.list_x + g.list_w - 56, ty = ry + 18;
+        fill(s_dialog_canvas, tx, ty, 40, 20, 10,
+             p->enabled ? M3_PRIMARY : C_BORDER);
+        fill(s_dialog_canvas, tx + (p->enabled ? 22 : 2), ty + 2, 16, 16, 8,
+             p->enabled ? M3_ON_PRIMARY : C_TEXT_DIM);
+    }
+
+    if (s_plugin_count > g.rows_visible)
+    {
+        int track_x = g.list_x + g.list_w + 6;
+        int track_h = g.list_bottom - g.list_top - 4;
+        int thumb_h = track_h * g.rows_visible / s_plugin_count;
+        if (thumb_h < 28)
+            thumb_h = 28;
+        int maximum = s_plugin_count - g.rows_visible;
+        int thumb_y = g.list_top + 2 +
+                      (track_h - thumb_h) * s_plugin_scroll / maximum;
+        fill(s_dialog_canvas, track_x, g.list_top + 2, 3, track_h, 2,
+             C_BORDER_SOFT);
+        fill(s_dialog_canvas, track_x, thumb_y, 3, thumb_h, 2, C_TEXT_DIM);
+    }
+
+    plugin_draw_button(AROMA_ICON_CHECK,
+                       s_plugin_allow_project ? "Project plugins: allowed"
+                                              : "Project plugins: blocked",
+                       g.project_x, g.btn_y, g.project_w, g.btn_h, false,
+                       ui10);
+    plugin_draw_button(AROMA_ICON_REFRESH, "Reload", g.reload_x, g.btn_y,
+                       g.reload_w, g.btn_h, false, ui10);
+    plugin_draw_button(AROMA_ICON_FOLDER_OPEN, "Open Folder", g.folder_x,
+                       g.btn_y, g.folder_w, g.btn_h, true, ui10);
+}
+
+static bool plugins_dialog_on_click(int x, int y)
+{
+    PluginGeo g;
+    plugin_dlg_geo(&g);
+    if (plugin_hit(x, y, g.close_x, g.close_y, g.close_s, g.close_s) ||
+        !plugin_hit(x, y, s_dialog_x, s_dialog_y, s_dialog_w, s_dialog_h))
+    {
+        close_dialog();
+        return true;
+    }
+    if (plugin_hit(x, y, g.reload_x, g.btn_y, g.reload_w, g.btn_h))
+    {
+        ide_plugins_load();
+        toast("Plugins reloaded");
+    }
+    else if (plugin_hit(x, y, g.folder_x, g.btn_y, g.folder_w, g.btn_h))
+        plugin_open_folder();
+    else if (plugin_hit(x, y, g.project_x, g.btn_y, g.project_w, g.btn_h))
+        plugin_toggle_project();
+    else if (x >= g.list_x && x < g.list_x + g.list_w && y >= g.list_top &&
+             y < g.list_bottom)
+    {
+        int slot = (y - g.list_top) / (PLUGIN_ROW_H + PLUGIN_ROW_GAP);
+        int index = s_plugin_scroll + slot;
+        if (index >= 0 && index < s_plugin_count)
+        {
+            s_plugin_sel = index;
+            if (x >= g.list_x + g.list_w - 70)
+                plugin_toggle(index);
+        }
+    }
+    draw_dialog();
+    return true;
+}
+
+static bool plugins_dialog_on_key(uint32_t key)
+{
+    if (key == 27 || key == 0xFF1B)
+    {
+        close_dialog();
+        return true;
+    }
+    if (s_plugin_count > 0 && (key == 0xFF52 || key == 0xFF54))
+    {
+        s_plugin_sel += key == 0xFF52 ? -1 : 1;
+        if (s_plugin_sel < 0)
+            s_plugin_sel = s_plugin_count - 1;
+        if (s_plugin_sel >= s_plugin_count)
+            s_plugin_sel = 0;
+    }
+    else if (key == 0x20 || key == 13 || key == 10 || key == 0xFF0D)
+        plugin_toggle(s_plugin_sel);
+    else if (key == 'r' || key == 'R')
+    {
+        ide_plugins_load();
+        toast("Plugins reloaded");
+    }
+    else if (key == 'f' || key == 'F')
+        plugin_open_folder();
+    draw_dialog();
+    return true;
+}
+
 static void draw_dialog(void)
 {
     if (!s_dialog_canvas)
@@ -6985,6 +7155,11 @@ static void draw_dialog(void)
     if (s_dialog_mode == IDE_DIALOG_ANDROID_DEVICES)
     {
         draw_android_device_manager();
+        return;
+    }
+    if (s_dialog_mode == IDE_DIALOG_PLUGINS)
+    {
+        draw_plugins_dialog();
         return;
     }
 
@@ -7254,6 +7429,8 @@ static bool dialog_on_key(AromaEvent *event, void *user_data)
 
     if (s_dialog_mode == IDE_DIALOG_COMMAND_PALETTE)
         return cmd_palette_on_key(event->data.key.key_code);
+    if (s_dialog_mode == IDE_DIALOG_PLUGINS)
+        return plugins_dialog_on_key(event->data.key.key_code);
     if (s_dialog_mode == IDE_DIALOG_ANDROID_DEVICES)
     {
         uint32_t key = event->data.key.key_code;
@@ -7343,6 +7520,8 @@ static bool dialog_on_click(AromaEvent *event, void *user_data)
     }
     if (s_dialog_mode == IDE_DIALOG_PROPERTIES)
         return props_on_click(x, y);
+    if (s_dialog_mode == IDE_DIALOG_PLUGINS)
+        return plugins_dialog_on_click(x, y);
     if (s_dialog_mode == IDE_DIALOG_ANDROID_DEVICES)
     {
         if (android_dev_close_hit(x, y))

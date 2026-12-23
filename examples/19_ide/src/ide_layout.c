@@ -291,6 +291,7 @@ void ide_tick(void)
         if (s_panel_visible && s_panel_tab == 1)
             draw_panel();
     }
+    ide_plugins_fire_tick();
     editor_flush_pending(false);
     if (s_editor)
         aroma_code_editor_tick(s_editor);
@@ -299,6 +300,7 @@ void ide_tick(void)
 void ide_shutdown(void)
 {
     android_dev_cleanup();
+    ide_plugins_unload();
     s_home_requested = false;
     s_home_request_ms = 0;
     if (s_settings_window)

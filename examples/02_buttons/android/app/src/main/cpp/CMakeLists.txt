@@ -18,6 +18,6 @@ set(ANDROID_GLUE_SRC ${ANDROID_GLUE_DIR}/android_native_app_glue.c)
 
 add_library(aroma_app SHARED ../../../../../src/main.c ${ANDROID_GLUE_SRC})
 
-target_include_directories(aroma_app PRIVATE ${AROMA_ROOT}/include ${ANDROID_GLUE_DIR})
+target_include_directories(aroma_app PRIVATE ${AROMA_ROOT}/include ${ANDROID_GLUE_DIR} ../../../../../src)
 
 target_link_libraries(aroma_app android aroma log)

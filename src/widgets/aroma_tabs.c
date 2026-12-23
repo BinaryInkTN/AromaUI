@@ -170,7 +170,7 @@ static bool __tabs_handle_event(AromaEvent* event, void* user_data)
     while (cur) {
         if (aroma_container_is_scrollable(cur)) {
             int scroll_x, scroll_y;
-            aroma_container_get_scroll(cur, &scroll_x, &scroll_y);
+            aroma_container_get_effective_scroll(cur, &scroll_x, &scroll_y);
             adjusted_x += scroll_x;
             adjusted_y += scroll_y;
         }

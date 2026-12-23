@@ -511,6 +511,11 @@ void aroma_node_update_layout(AromaNode* start_node, int parent_x, int parent_y,
     AromaRect* widget = aroma_node_get_rect(start_node);
     if (!widget) return;
 
+    int old_rect_x = widget->x;
+    int old_rect_y = widget->y;
+    int old_rect_w = widget->width;
+    int old_rect_h = widget->height;
+
     int new_x = parent_x;
     int new_y = parent_y;
     int new_w = parent_width;
@@ -632,7 +637,12 @@ void aroma_node_update_layout(AromaNode* start_node, int parent_x, int parent_y,
     if (new_w <= 0) new_w = 10;
     if (new_h <= 0) new_h = 10;
 
-    aroma_node_invalidate(start_node);
+    /* Only dirty the node when its own rect actually moved or resized.
+     * Layout used to invalidate every node on every pass, which turned a
+     * single scroll tick into a full-tree redraw. */
+    if (widget->x != old_rect_x || widget->y != old_rect_y ||
+        widget->width != old_rect_w || widget->height != old_rect_h)
+        aroma_node_invalidate(start_node);
 
     int prev_cache_x = start_node->layout._cache_x;
     int prev_cache_y = start_node->layout._cache_y;

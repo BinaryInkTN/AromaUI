@@ -14,11 +14,14 @@
 #include "widgets/aroma_datepicker.h"
 #include "widgets/aroma_timepicker.h"
 #include "backends/aroma_abi.h"
+
+extern void aroma_pull_to_refresh_draw(AromaNode *node, size_t window_id);
 #include "backends/platforms/aroma_platform_interface.h"
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <limits.h>
+#include <inttypes.h>
 #include <assert.h>
 
 #ifdef AROMA_THREAD_SAFE
@@ -67,7 +70,7 @@ static struct
 
 static AromaEvent g_event_pool[AROMA_MAX_EVENT_QUEUE];
 static uint32_t g_event_free_list[AROMA_MAX_EVENT_QUEUE];
-static uint32_t g_event_free_head  = 0;
+static uint32_t g_event_free_head = 0;
 static uint32_t g_event_free_count = 0;
 
 static struct
@@ -79,11 +82,11 @@ static struct
     AromaNode *last_hover_node;
 } g_mouse_state = {-1, -1, false, 0, NULL};
 
-static uint64_t g_touch_captures[AROMA_MAX_WINDOWS][AROMA_MAX_TOUCHES]     = {{0}};
-static uint64_t g_scroll_captures[AROMA_MAX_WINDOWS][AROMA_MAX_TOUCHES]    = {{0}};
-static bool     g_scroll_intercepting[AROMA_MAX_WINDOWS][AROMA_MAX_TOUCHES] = {{false}};
-static int      g_down_x[AROMA_MAX_WINDOWS][AROMA_MAX_TOUCHES]             = {{0}};
-static int      g_down_y[AROMA_MAX_WINDOWS][AROMA_MAX_TOUCHES]             = {{0}};
+static uint64_t g_touch_captures[AROMA_MAX_WINDOWS][AROMA_MAX_TOUCHES] = {{0}};
+static uint64_t g_scroll_captures[AROMA_MAX_WINDOWS][AROMA_MAX_TOUCHES] = {{0}};
+static bool g_scroll_intercepting[AROMA_MAX_WINDOWS][AROMA_MAX_TOUCHES] = {{false}};
+static int g_down_x[AROMA_MAX_WINDOWS][AROMA_MAX_TOUCHES] = {{0}};
+static int g_down_y[AROMA_MAX_WINDOWS][AROMA_MAX_TOUCHES] = {{0}};
 
 static AromaGlobalKeyHandler g_global_key_handler = NULL;
 static void *g_global_key_handler_data = NULL;
@@ -104,10 +107,6 @@ static AromaShortcutId g_next_shortcut_id = 1;
 static AromaNode *find_scrollable_ancestor(AromaNode *start);
 static AromaNode *find_node_cached(uint64_t node_id);
 
-
-/* Backends activate the window that produced an input event before calling
- * the generic event helpers.  Resolve per-window state from that root instead
- * of guessing from local window coordinates. */
 static int window_index_for_root(AromaNode *root)
 {
     if (!root)
@@ -119,7 +118,6 @@ static int window_index_for_root(AromaNode *root)
     }
     return -1;
 }
-
 
 static bool swipe_should_take_over(int win_idx, int id, int x, int y, uint64_t scroll_id)
 {
@@ -148,22 +146,36 @@ static bool swipe_should_take_over(int win_idx, int id, int x, int y, uint64_t s
     if (can_h && adx >= slop && adx > ady)
         return true;
     if (can_v && ady >= slop && ady > adx)
+    {
+        if (dy > 0 && win_idx >= 0)
+        {
+            AromaNode *cap = find_node_cached(g_touch_captures[win_idx][id]);
+            for (AromaNode *cur = cap; cur && cur != scroll_node;
+                 cur = cur->parent_node)
+            {
+                if (cur->draw_cb == aroma_pull_to_refresh_draw)
+                    return false;
+            }
+        }
         return true;
+    }
     return false;
 }
 
 #ifdef AROMA_THREAD_SAFE
-#define EVENT_LOCK()   pthread_mutex_lock(&g_event_system.mutex)
+#define EVENT_LOCK() pthread_mutex_lock(&g_event_system.mutex)
 #define EVENT_UNLOCK() pthread_mutex_unlock(&g_event_system.mutex)
 #else
-#define EVENT_LOCK()   ((void)0)
+#define EVENT_LOCK() ((void)0)
 #define EVENT_UNLOCK() ((void)0)
 #endif
 
 static inline bool event_node_valid(const AromaNode *n)
 {
-    if (!n) return false;
-    if (((uintptr_t)n % _Alignof(AromaNode)) != 0) return false;
+    if (!n)
+        return false;
+    if (((uintptr_t)n % _Alignof(AromaNode)) != 0)
+        return false;
     return true;
 }
 
@@ -179,7 +191,6 @@ static bool is_descendant_of(const AromaNode *node, const AromaNode *ancestor)
     return false;
 }
 
-
 static bool point_in_scrollable_ancestors(const AromaNode *node, int x, int y)
 {
     const AromaNode *cur = node->parent_node;
@@ -193,7 +204,6 @@ static bool point_in_scrollable_ancestors(const AromaNode *node, int x, int y)
             if (viewport)
             {
 
-
                 int viewport_x = viewport->x;
                 int viewport_y = viewport->y;
                 const AromaNode *ancestor = cur->parent_node;
@@ -204,8 +214,8 @@ static bool point_in_scrollable_ancestors(const AromaNode *node, int x, int y)
                     {
                         int scroll_x = 0;
                         int scroll_y = 0;
-                        aroma_container_get_scroll((AromaNode *)ancestor,
-                                                   &scroll_x, &scroll_y);
+                        aroma_container_get_effective_scroll((AromaNode *)ancestor,
+                                                             &scroll_x, &scroll_y);
                         viewport_x -= scroll_x;
                         viewport_y -= scroll_y;
                     }
@@ -224,7 +234,6 @@ static bool point_in_scrollable_ancestors(const AromaNode *node, int x, int y)
     return true;
 }
 
-
 static inline uint32_t hash_node_id(uint64_t node_id, uint32_t capacity)
 {
     uint32_t hash = (uint32_t)(node_id ^ (node_id >> 32));
@@ -236,31 +245,34 @@ static bool expand_listener_map(void)
     uint32_t new_capacity = (g_event_system.map_capacity == 0)
                                 ? AROMA_MIN_MAP_CAPACITY
                                 : g_event_system.map_capacity * 2;
-    if (new_capacity < g_event_system.map_capacity) return false;
+    if (new_capacity < g_event_system.map_capacity)
+        return false;
 
     AromaNodeEventListeners *new_map =
         (AromaNodeEventListeners *)calloc(new_capacity, sizeof(AromaNodeEventListeners));
-    if (!new_map) return false;
+    if (!new_map)
+        return false;
 
     for (uint32_t i = 0; i < g_event_system.map_capacity; i++)
     {
         uint64_t id = g_event_system.listener_map[i].node_id;
-        if (id == 0 || id == UINT64_MAX) continue;
+        if (id == 0 || id == UINT64_MAX)
+            continue;
         uint32_t idx = hash_node_id(id, new_capacity);
         while (new_map[idx].node_id != 0)
             idx = (idx + 1) & (new_capacity - 1);
         new_map[idx] = g_event_system.listener_map[i];
     }
     free(g_event_system.listener_map);
-    g_event_system.listener_map  = new_map;
-    g_event_system.map_capacity  = new_capacity;
+    g_event_system.listener_map = new_map;
+    g_event_system.map_capacity = new_capacity;
     return true;
 }
 
 static AromaNode *find_node_cached(uint64_t node_id)
 {
-    if (!node_id || !g_event_system.root_node) return NULL;
-
+    if (!node_id || !g_event_system.root_node)
+        return NULL;
 
     EVENT_LOCK();
     for (int i = 0; i < AROMA_NODE_CACHE_SIZE; i++)
@@ -284,8 +296,8 @@ static AromaNode *find_node_cached(uint64_t node_id)
                 g_event_system.node_cache[oldest].last_access)
                 oldest = i;
         }
-        g_event_system.node_cache[oldest].node_id    = node_id;
-        g_event_system.node_cache[oldest].node_ptr   = node;
+        g_event_system.node_cache[oldest].node_id = node_id;
+        g_event_system.node_cache[oldest].node_ptr = node;
         g_event_system.node_cache[oldest].last_access = ++g_event_system.cache_counter;
     }
     EVENT_UNLOCK();
@@ -303,14 +315,22 @@ static AromaNodeEventListeners *aroma_event_get_listeners(uint64_t node_id)
         g_event_system.map_capacity = AROMA_MIN_MAP_CAPACITY;
         g_event_system.listener_map = (AromaNodeEventListeners *)calloc(
             g_event_system.map_capacity, sizeof(AromaNodeEventListeners));
-        if (!g_event_system.listener_map) { EVENT_UNLOCK(); return NULL; }
+        if (!g_event_system.listener_map)
+        {
+            EVENT_UNLOCK();
+            return NULL;
+        }
     }
     if (g_event_system.map_count * 4 >= g_event_system.map_capacity * 3)
     {
-        if (!expand_listener_map()) { EVENT_UNLOCK(); return NULL; }
+        if (!expand_listener_map())
+        {
+            EVENT_UNLOCK();
+            return NULL;
+        }
     }
 
-    uint32_t idx           = hash_node_id(node_id, g_event_system.map_capacity);
+    uint32_t idx = hash_node_id(node_id, g_event_system.map_capacity);
     uint32_t tombstone_idx = UINT32_MAX;
     while (g_event_system.listener_map[idx].node_id != 0)
     {
@@ -324,8 +344,9 @@ static AromaNodeEventListeners *aroma_event_get_listeners(uint64_t node_id)
             tombstone_idx = idx;
         idx = (idx + 1) & (g_event_system.map_capacity - 1);
     }
-    if (tombstone_idx != UINT32_MAX) idx = tombstone_idx;
-    g_event_system.listener_map[idx].node_id       = node_id;
+    if (tombstone_idx != UINT32_MAX)
+        idx = tombstone_idx;
+    g_event_system.listener_map[idx].node_id = node_id;
     g_event_system.listener_map[idx].listener_count = 0;
     g_event_system.map_count++;
     EVENT_UNLOCK();
@@ -339,7 +360,7 @@ static AromaNodeEventListeners *aroma_event_find_listeners(uint64_t node_id)
         return NULL;
 
     EVENT_LOCK();
-    uint32_t idx       = hash_node_id(node_id, g_event_system.map_capacity);
+    uint32_t idx = hash_node_id(node_id, g_event_system.map_capacity);
     uint32_t start_idx = idx;
     while (g_event_system.listener_map[idx].node_id != 0)
     {
@@ -349,7 +370,8 @@ static AromaNodeEventListeners *aroma_event_find_listeners(uint64_t node_id)
             return &g_event_system.listener_map[idx];
         }
         idx = (idx + 1) & (g_event_system.map_capacity - 1);
-        if (idx == start_idx) break;
+        if (idx == start_idx)
+            break;
     }
     EVENT_UNLOCK();
     return NULL;
@@ -364,7 +386,7 @@ static AromaEvent *aroma_event_alloc(void)
         return NULL;
     }
     uint32_t idx = g_event_free_list[g_event_free_head];
-    g_event_free_head  = (g_event_free_head + 1) % AROMA_MAX_EVENT_QUEUE;
+    g_event_free_head = (g_event_free_head + 1) % AROMA_MAX_EVENT_QUEUE;
     g_event_free_count--;
     AromaEvent *ev = &g_event_pool[idx];
     memset(ev, 0, sizeof(AromaEvent));
@@ -374,7 +396,8 @@ static AromaEvent *aroma_event_alloc(void)
 
 static void aroma_event_release(AromaEvent *event)
 {
-    if (!event) return;
+    if (!event)
+        return;
     EVENT_LOCK();
     uintptr_t idx = (uintptr_t)(event - g_event_pool);
     if (idx < AROMA_MAX_EVENT_QUEUE && g_event_free_count < AROMA_MAX_EVENT_QUEUE)
@@ -386,12 +409,12 @@ static void aroma_event_release(AromaEvent *event)
     EVENT_UNLOCK();
 }
 
-
 bool aroma_event_system_init(void)
 {
-    if (g_event_system.initialized) return true;
+    if (g_event_system.initialized)
+        return true;
     memset(&g_event_system, 0, sizeof(g_event_system));
-    memset(&g_mouse_state,  0, sizeof(g_mouse_state));
+    memset(&g_mouse_state, 0, sizeof(g_mouse_state));
     g_mouse_state.last_x = -1;
     g_mouse_state.last_y = -1;
     for (uint32_t i = 0; i < AROMA_MAX_EVENT_QUEUE; i++)
@@ -401,7 +424,8 @@ bool aroma_event_system_init(void)
     g_event_system.map_capacity = AROMA_MIN_MAP_CAPACITY;
     g_event_system.listener_map = (AromaNodeEventListeners *)calloc(
         g_event_system.map_capacity, sizeof(AromaNodeEventListeners));
-    if (!g_event_system.listener_map) return false;
+    if (!g_event_system.listener_map)
+        return false;
 
 #ifdef AROMA_THREAD_SAFE
     if (pthread_mutex_init(&g_event_system.mutex, NULL) != 0)
@@ -417,10 +441,10 @@ bool aroma_event_system_init(void)
 
 void aroma_event_system_shutdown(void)
 {
-    if (!g_event_system.initialized) return;
+    if (!g_event_system.initialized)
+        return;
     g_event_system.shutting_down = true;
     aroma_event_process_queue();
-
 
     AromaEvent *pending[AROMA_MAX_EVENT_QUEUE];
     size_t n_pending = 0;
@@ -444,13 +468,14 @@ void aroma_event_system_shutdown(void)
     g_event_system.map_count = 0;
     EVENT_UNLOCK();
     for (size_t i = 0; i < n_pending; i++)
-        if (pending[i]) aroma_event_destroy(pending[i]);
+        if (pending[i])
+            aroma_event_destroy(pending[i]);
 #ifdef AROMA_THREAD_SAFE
     pthread_mutex_destroy(&g_event_system.mutex);
 #endif
     memset(&g_event_system, 0, sizeof(g_event_system));
-    memset(&g_mouse_state,  0, sizeof(g_mouse_state));
-    memset(g_event_pool,    0, sizeof(g_event_pool));
+    memset(&g_mouse_state, 0, sizeof(g_mouse_state));
+    memset(g_event_pool, 0, sizeof(g_event_pool));
     g_global_key_handler = NULL;
     g_global_key_handler_data = NULL;
     memset(g_shortcuts, 0, sizeof(g_shortcuts));
@@ -484,9 +509,6 @@ static uint32_t shortcut_normalize_key(uint32_t key)
     return key;
 }
 
-/* Backends deliver Ctrl+letter as an ASCII control code on X11 (Ctrl+N is
- * 0x0E).  Convert that form back to the printable letter so callers can use
- * natural key values.  Uppercase letters are already normalized above. */
 static uint32_t shortcut_event_key(const AromaEvent *event)
 {
     uint32_t key = event->data.key.key_code;
@@ -619,7 +641,6 @@ bool aroma_shortcut_handle_event(AromaEvent *event)
     return consumed;
 }
 
-
 AromaEvent *aroma_event_create(AromaEventType event_type, uint64_t target_node_id)
 {
     if (!g_event_system.initialized || g_event_system.shutting_down ||
@@ -627,35 +648,40 @@ AromaEvent *aroma_event_create(AromaEventType event_type, uint64_t target_node_i
         return NULL;
 
     AromaNode *target = find_node_cached(target_node_id);
-    if (!target) return NULL;
+    if (!target)
+        return NULL;
 
     AromaEvent *ev = aroma_event_alloc();
-    if (!ev) return NULL;
+    if (!ev)
+        return NULL;
 
-    ev->event_type     = event_type;
+    ev->event_type = event_type;
     ev->target_node_id = target_node_id;
-    ev->target_node    = target;
+    ev->target_node = target;
     clock_gettime(CLOCK_MONOTONIC, &ev->timestamp);
     return ev;
 }
 
-
 static bool aroma_event_dispatch_internal(AromaEvent *event,
                                           uint64_t *consuming_node_id)
 {
-    if (!event || g_event_system.shutting_down) return false;
+    if (!event || g_event_system.shutting_down)
+        return false;
 
-    if (!event_node_valid(event->target_node)) return false;
+    if (!event_node_valid(event->target_node))
+        return false;
 
     uint64_t path[AROMA_MAX_EVENT_PATH];
     uint32_t path_count = 0;
-    AromaNode *current = event->target_node;
+    AromaNode *original_target = event->target_node;
+    AromaNode *current = original_target;
     while (event_node_valid(current) && path_count < AROMA_MAX_EVENT_PATH)
     {
         path[path_count++] = current->node_id;
         current = current->parent_node;
     }
-    if (consuming_node_id) *consuming_node_id = 0;
+    if (consuming_node_id)
+        *consuming_node_id = 0;
 
     for (uint32_t path_index = 0;
          path_index < path_count && !event->consumed; path_index++)
@@ -677,8 +703,12 @@ static bool aroma_event_dispatch_internal(AromaEvent *event,
                 AromaEventListener *listener = &listeners[i];
                 if (listener->event_type == event->event_type)
                 {
+
+                    event->target_node = current;
                     bool result = listener->handler(event, listener->user_data);
-                    if (result || event->consumed) {
+                    event->target_node = original_target;
+                    if (result || event->consumed)
+                    {
                         event->consumed = true;
                         if (consuming_node_id)
                             *consuming_node_id = current->node_id;
@@ -700,7 +730,8 @@ bool aroma_event_queue(AromaEvent *event)
 {
     if (!event || !g_event_system.initialized || g_event_system.shutting_down)
     {
-        if (event) aroma_event_destroy(event);
+        if (event)
+            aroma_event_destroy(event);
         return false;
     }
     EVENT_LOCK();
@@ -711,21 +742,289 @@ bool aroma_event_queue(AromaEvent *event)
         return false;
     }
     g_event_system.event_queue[g_event_system.queue_tail] = event;
-    g_event_system.queue_tail  = (g_event_system.queue_tail + 1) % AROMA_MAX_EVENT_QUEUE;
+    g_event_system.queue_tail = (g_event_system.queue_tail + 1) % AROMA_MAX_EVENT_QUEUE;
     g_event_system.queue_count++;
     EVENT_UNLOCK();
     return true;
 }
 
+typedef struct AromaFocusItem
+{
+    AromaNode *node;
+    int32_t tab_index;
+} AromaFocusItem;
+
+typedef struct AromaFocusTraversal
+{
+    AromaFocusItem *items;
+    size_t count;
+    size_t capacity;
+    bool allocation_failed;
+} AromaFocusTraversal;
+
+static bool node_is_within_root(AromaNode *node, AromaNode *root)
+{
+    while (event_node_valid(node))
+    {
+        if (node == root)
+            return true;
+        node = node->parent_node;
+    }
+    return false;
+}
+
+static bool focus_item_precedes(int32_t first_tab_index,
+                                int32_t second_tab_index)
+{
+    if (first_tab_index == 0)
+        return false;
+    if (second_tab_index == 0)
+        return true;
+    return first_tab_index < second_tab_index;
+}
+
+static void add_focusable_node(AromaNode *node, AromaFocusTraversal *walk)
+{
+    int32_t tab_index = aroma_node_get_accessibility_tab_index(node);
+    if (tab_index < 0)
+        return;
+
+    if (walk->count == walk->capacity)
+    {
+        size_t new_capacity = walk->capacity ? walk->capacity * 2 : 16;
+        if (new_capacity < walk->capacity ||
+            new_capacity > SIZE_MAX / sizeof(*walk->items))
+        {
+            LOG_ERROR("Keyboard focus order capacity overflow.");
+            walk->allocation_failed = true;
+            return;
+        }
+        AromaFocusItem *items =
+            (AromaFocusItem *)realloc(walk->items,
+                                      new_capacity * sizeof(*walk->items));
+        if (!items)
+        {
+            LOG_ERROR("Failed to grow keyboard focus order.");
+            walk->allocation_failed = true;
+            return;
+        }
+        walk->items = items;
+        walk->capacity = new_capacity;
+    }
+
+    size_t position = walk->count;
+    while (position > 0 &&
+           focus_item_precedes(tab_index,
+                               walk->items[position - 1].tab_index))
+    {
+        walk->items[position] = walk->items[position - 1];
+        position--;
+    }
+    walk->items[position] = (AromaFocusItem){node, tab_index};
+    walk->count++;
+}
+
+static void collect_focusable_nodes(AromaNode *node, AromaFocusTraversal *walk,
+                                    uint32_t depth)
+{
+    if (!event_node_valid(node) || node->is_hidden ||
+        depth >= AROMA_MAX_EVENT_PATH || walk->allocation_failed)
+        return;
+
+    if (aroma_node_is_accessibility_focusable(node) &&
+        node->accessibility_role != AROMA_ACCESSIBILITY_ROLE_NONE &&
+        !(node->accessibility_state & AROMA_ACCESSIBILITY_STATE_DISABLED))
+        add_focusable_node(node, walk);
+
+    for (uint64_t i = 0; i < node->child_count; i++)
+        collect_focusable_nodes(node->child_nodes[i], walk, depth + 1);
+}
+
+static void find_topmost_modal(AromaNode *node, AromaNode **topmost,
+                               uint32_t depth)
+{
+    if (!event_node_valid(node) || node->is_hidden ||
+        depth >= AROMA_MAX_EVENT_PATH)
+        return;
+
+    if ((aroma_node_get_accessibility_flags(node) &
+         AROMA_ACCESSIBILITY_FLAG_MODAL) &&
+        (!*topmost || node->z_index >= (*topmost)->z_index))
+        *topmost = node;
+
+    for (uint64_t i = 0; i < node->child_count; i++)
+        find_topmost_modal(node->child_nodes[i], topmost, depth + 1);
+}
+
+static bool move_keyboard_focus(bool reverse)
+{
+    AromaNode *root = g_event_system.root_node;
+    if (!event_node_valid(root))
+        return false;
+
+    AromaNode *current = aroma_ui_get_focused_node();
+    if (!node_is_within_root(current, root))
+        current = NULL;
+
+    AromaNode *scope = NULL;
+    for (AromaNode *ancestor = current; ancestor;
+         ancestor = ancestor->parent_node)
+    {
+        if (aroma_node_get_accessibility_flags(ancestor) &
+            AROMA_ACCESSIBILITY_FLAG_MODAL)
+        {
+            scope = ancestor;
+            break;
+        }
+        if (ancestor == root)
+            break;
+    }
+    if (!scope)
+        find_topmost_modal(root, &scope, 0);
+    if (!scope)
+        scope = root;
+    if (!node_is_within_root(current, scope))
+        current = NULL;
+
+    AromaFocusTraversal walk = {0};
+    collect_focusable_nodes(scope, &walk, 0);
+    if (walk.allocation_failed || walk.count == 0)
+    {
+        free(walk.items);
+        return false;
+    }
+
+    size_t current_index = SIZE_MAX;
+    for (size_t i = 0; i < walk.count; i++)
+    {
+        if (walk.items[i].node == current)
+        {
+            current_index = i;
+            break;
+        }
+    }
+    size_t next_index;
+    if (current_index == SIZE_MAX)
+        next_index = reverse ? walk.count - 1 : 0;
+    else if (reverse)
+        next_index = current_index == 0 ? walk.count - 1
+                                        : current_index - 1;
+    else
+        next_index = current_index + 1 == walk.count ? 0
+                                                     : current_index + 1;
+    AromaNode *next = walk.items[next_index].node;
+
+    if (next != current)
+        aroma_ui_set_focused_node(next);
+    free(walk.items);
+    return true;
+}
+
+static bool is_tab_key(uint32_t key_code)
+{
+    return key_code == 9u || key_code == 0xFF09u;
+}
+
+static bool is_activation_key(uint32_t key_code)
+{
+    return key_code == 10u || key_code == 13u ||
+           key_code == 32u || key_code == 0xFF0Du;
+}
+
+bool aroma_event_activate_node(AromaNode *node)
+{
+    if (!event_node_valid(node) ||
+        !aroma_node_is_accessibility_focusable(node) ||
+        (node->accessibility_state & AROMA_ACCESSIBILITY_STATE_DISABLED) ||
+        node->accessibility_role == AROMA_ACCESSIBILITY_ROLE_NONE)
+        return false;
+    for (AromaNode *ancestor = node; ancestor;
+         ancestor = ancestor->parent_node)
+    {
+        if (ancestor->is_hidden)
+            return false;
+    }
+
+    AromaRect *rect = aroma_node_get_rect(node);
+    if (!rect || rect->width <= 0 || rect->height <= 0)
+        return false;
+    int x = rect->x + rect->width / 2;
+    int y = rect->y + rect->height / 2;
+
+    if (aroma_event_node_has_listener(node->node_id, EVENT_TYPE_MOUSE_CLICK))
+    {
+        AromaEvent *event = aroma_event_create_mouse(
+            EVENT_TYPE_MOUSE_CLICK, node->node_id, x, y, 0);
+        if (!event)
+        {
+            LOG_WARNING("Failed to allocate accessibility activation event for node %" PRIu64 ".",
+                        node->node_id);
+            return false;
+        }
+        aroma_event_dispatch(event);
+        aroma_event_destroy(event);
+        return true;
+    }
+
+    if (aroma_event_node_has_listener(node->node_id, EVENT_TYPE_TOUCH_UP))
+    {
+        AromaEvent *down = aroma_event_create(EVENT_TYPE_TOUCH_DOWN,
+                                              node->node_id);
+        AromaEvent *up = aroma_event_create(EVENT_TYPE_TOUCH_UP, node->node_id);
+        if (!down || !up)
+        {
+            LOG_WARNING("Failed to allocate touch activation events for node %" PRIu64 ".",
+                        node->node_id);
+            aroma_event_destroy(down);
+            aroma_event_destroy(up);
+            return false;
+        }
+        down->data.touch = (AromaTouchEventData){.id = 0, .x = x, .y = y};
+        up->data.touch = down->data.touch;
+        aroma_event_dispatch(down);
+        aroma_event_dispatch(up);
+        aroma_event_destroy(down);
+        aroma_event_destroy(up);
+        return true;
+    }
+
+    if (aroma_event_node_has_listener(node->node_id, EVENT_TYPE_MOUSE_RELEASE))
+    {
+        AromaEvent *event = aroma_event_create_mouse(
+            EVENT_TYPE_MOUSE_RELEASE, node->node_id, x, y, 0);
+        if (!event)
+        {
+            LOG_WARNING("Failed to allocate accessibility release event for node %" PRIu64 ".",
+                        node->node_id);
+            return false;
+        }
+        aroma_event_dispatch(event);
+        aroma_event_destroy(event);
+        return true;
+    }
+
+    return false;
+}
+
+static bool dispatch_keyboard_activation(AromaNode *node)
+{
+    if (!event_node_valid(node) ||
+        node->accessibility_role == AROMA_ACCESSIBILITY_ROLE_TEXT_FIELD ||
+        aroma_event_node_has_listener(node->node_id, EVENT_TYPE_KEY_PRESS))
+        return false;
+    return aroma_event_activate_node(node);
+}
+
 void aroma_event_process_queue(void)
 {
-    if (!g_event_system.initialized) return;
+    if (!g_event_system.initialized)
+        return;
 
     while (g_event_system.queue_head != g_event_system.queue_tail)
     {
         EVENT_LOCK();
         AromaEvent *ev = g_event_system.event_queue[g_event_system.queue_head];
-        g_event_system.queue_head  = (g_event_system.queue_head + 1) % AROMA_MAX_EVENT_QUEUE;
+        g_event_system.queue_head = (g_event_system.queue_head + 1) % AROMA_MAX_EVENT_QUEUE;
         g_event_system.queue_count--;
         EVENT_UNLOCK();
 
@@ -736,14 +1035,30 @@ void aroma_event_process_queue(void)
                 consumed = g_global_key_handler(ev, g_global_key_handler_data);
             if (!consumed && ev->event_type == EVENT_TYPE_KEY_PRESS)
                 consumed = aroma_shortcut_handle_event(ev);
+            AromaNode *focused = aroma_ui_get_focused_node();
+            if (!consumed && ev->event_type == EVENT_TYPE_KEY_PRESS &&
+                node_is_within_root(focused, g_event_system.root_node))
+            {
+                ev->target_node = focused;
+                ev->target_node_id = focused->node_id;
+            }
             if (!consumed)
-                aroma_event_dispatch(ev);
+                consumed = aroma_event_dispatch(ev);
+            if (!consumed && ev->event_type == EVENT_TYPE_KEY_PRESS)
+            {
+                if (is_tab_key(ev->data.key.key_code))
+                    consumed = move_keyboard_focus(
+                        (ev->data.key.modifiers & AROMA_KEY_MOD_SHIFT) != 0);
+                else if (is_activation_key(ev->data.key.key_code))
+                    consumed = dispatch_keyboard_activation(focused);
+            }
+            if (consumed)
+                ev->consumed = true;
             aroma_event_destroy(ev);
         }
     }
     aroma_event_resync_hover();
 }
-
 
 void aroma_event_handle_touch(int id, int x, int y, int state)
 {
@@ -777,12 +1092,12 @@ void aroma_event_handle_touch(int id, int x, int y, int state)
         }
     }
 
-    uint64_t  target_id = 0;
-    AromaNode *target   = NULL;
+    uint64_t target_id = 0;
+    AromaNode *target = NULL;
 
     if (state == 1)
     {
-        target    = aroma_event_hit_test(root_node, x, y);
+        target = aroma_event_hit_test(root_node, x, y);
         target_id = target ? target->node_id : 0;
         if (win_idx >= 0)
         {
@@ -797,7 +1112,6 @@ void aroma_event_handle_touch(int id, int x, int y, int state)
             overlay_target == target)
             scr = NULL;
 
-
         if (target &&
             aroma_calendar_overlay_hit_test(x, y, &overlay_target) &&
             overlay_target == target)
@@ -811,10 +1125,8 @@ void aroma_event_handle_touch(int id, int x, int y, int state)
             overlay_target == target)
             scr = NULL;
 
-
         if (target && target->draw_cb == aroma_dropdown_draw)
             scr = NULL;
-
 
         if (target && target->draw_cb == aroma_stepper_draw &&
             aroma_stepper_owns_touch(target))
@@ -823,9 +1135,9 @@ void aroma_event_handle_touch(int id, int x, int y, int state)
             ((target->draw_cb == aroma_calendar_draw &&
               aroma_calendar_is_popup_open(target)) ||
              (target->draw_cb == aroma_datepicker_draw &&
-               aroma_datepicker_is_popup_open(target)) ||
+              aroma_datepicker_is_popup_open(target)) ||
              (target->draw_cb == aroma_timepicker_draw &&
-               aroma_timepicker_is_popup_open(target))))
+              aroma_timepicker_is_popup_open(target))))
             scr = NULL;
         if (!scr && target &&
             target->node_type == NODE_TYPE_CONTAINER &&
@@ -853,18 +1165,21 @@ void aroma_event_handle_touch(int id, int x, int y, int state)
         }
         if (target_id == 0)
         {
-            target    = aroma_event_hit_test(root_node, x, y);
+            target = aroma_event_hit_test(root_node, x, y);
             target_id = target ? target->node_id : 0;
         }
     }
 
     AromaEventType type;
-    if      (state == 1) type = EVENT_TYPE_TOUCH_DOWN;
-    else if (state == 0) type = EVENT_TYPE_TOUCH_UP;
-    else                 type = EVENT_TYPE_TOUCH_MOVE;
+    if (state == 1)
+        type = EVENT_TYPE_TOUCH_DOWN;
+    else if (state == 0)
+        type = EVENT_TYPE_TOUCH_UP;
+    else
+        type = EVENT_TYPE_TOUCH_MOVE;
 
     uint64_t scroll_id = (win_idx >= 0) ? g_scroll_captures[win_idx][id] : 0;
-    bool     intercepted = false;
+    bool intercepted = false;
 
     if (win_idx >= 0 && g_scroll_intercepting[win_idx][id])
     {
@@ -872,8 +1187,8 @@ void aroma_event_handle_touch(int id, int x, int y, int state)
         if (sev)
         {
             sev->data.touch.id = id;
-            sev->data.touch.x  = x;
-            sev->data.touch.y  = y;
+            sev->data.touch.x = x;
+            sev->data.touch.y = y;
             aroma_event_dispatch(sev);
             intercepted = sev->consumed;
             aroma_event_destroy(sev);
@@ -917,8 +1232,8 @@ void aroma_event_handle_touch(int id, int x, int y, int state)
             if (sev)
             {
                 sev->data.touch.id = id;
-                sev->data.touch.x  = x;
-                sev->data.touch.y  = y;
+                sev->data.touch.x = x;
+                sev->data.touch.y = y;
                 aroma_event_dispatch(sev);
                 aroma_event_destroy(sev);
             }
@@ -930,8 +1245,8 @@ void aroma_event_handle_touch(int id, int x, int y, int state)
             if (evt)
             {
                 evt->data.touch.id = id;
-                evt->data.touch.x  = x;
-                evt->data.touch.y  = y;
+                evt->data.touch.x = x;
+                evt->data.touch.y = y;
                 uint64_t consuming_node_id = 0;
                 aroma_event_dispatch_internal(evt, &consuming_node_id);
                 if (consuming_node_id == scroll_id && scroll_id != 0)
@@ -963,8 +1278,8 @@ void aroma_event_handle_touch(int id, int x, int y, int state)
     {
         if (win_idx >= 0)
         {
-            g_touch_captures[win_idx][id]     = 0;
-            g_scroll_captures[win_idx][id]    = 0;
+            g_touch_captures[win_idx][id] = 0;
+            g_scroll_captures[win_idx][id] = 0;
             g_scroll_intercepting[win_idx][id] = false;
         }
     }
@@ -984,9 +1299,9 @@ void aroma_event_handle_pointer_move(int x, int y, bool button_down)
             root_node = g_windows[win_idx].root_node;
     }
 
-    if (!root_node || g_event_system.shutting_down) return;
+    if (!root_node || g_event_system.shutting_down)
+        return;
 
-    /* Per-window mouse state */
     static AromaNode *g_mouse_hover_node[AROMA_MAX_WINDOWS] = {NULL};
     static bool g_mouse_button_down[AROMA_MAX_WINDOWS] = {false};
     static int g_mouse_last_x[AROMA_MAX_WINDOWS] = {-1};
@@ -1007,8 +1322,8 @@ void aroma_event_handle_pointer_move(int x, int y, bool button_down)
         g_mouse_state.last_y = y;
     }
 
-    AromaNode *target    = aroma_event_hit_test(root_node, x, y);
-    uint64_t  current_id = target ? target->node_id : 0;
+    AromaNode *target = aroma_event_hit_test(root_node, x, y);
+    uint64_t current_id = target ? target->node_id : 0;
 
 #ifdef __ANDROID__
     if (button_down && !was_down)
@@ -1016,7 +1331,11 @@ void aroma_event_handle_pointer_move(int x, int y, bool button_down)
         bool scroll_active = false;
         for (int i = 0; i < AROMA_MAX_TOUCHES; i++)
         {
-            if (win_idx >= 0 && g_scroll_intercepting[win_idx][i]) { scroll_active = true; break; }
+            if (win_idx >= 0 && g_scroll_intercepting[win_idx][i])
+            {
+                scroll_active = true;
+                break;
+            }
         }
         if (!scroll_active)
         {
@@ -1037,12 +1356,6 @@ void aroma_event_handle_pointer_move(int x, int y, bool button_down)
         AromaNode *focused = aroma_ui_get_focused_node();
         if (event_node_valid(focused) && focused->node_id != current_id)
         {
-            AromaEvent *focus_ev = aroma_event_create(EVENT_TYPE_FOCUS_LOST, focused->node_id);
-            if (focus_ev)
-            {
-                aroma_event_dispatch(focus_ev);
-                aroma_event_destroy(focus_ev);
-            }
             aroma_ui_clear_focused_node(focused);
             AromaPlatformInterface *platform = aroma_backend_abi.get_platform_interface();
             if (platform && platform->hide_keyboard)
@@ -1065,10 +1378,10 @@ void aroma_event_resync_hover(void)
         g_mouse_state.last_x < 0 || g_mouse_state.last_y < 0)
         return;
 
-    AromaNode *target    = aroma_event_hit_test(g_event_system.root_node,
-                                                 g_mouse_state.last_x,
-                                                 g_mouse_state.last_y);
-    uint64_t  current_id = target ? target->node_id : 0;
+    AromaNode *target = aroma_event_hit_test(g_event_system.root_node,
+                                             g_mouse_state.last_x,
+                                             g_mouse_state.last_y);
+    uint64_t current_id = target ? target->node_id : 0;
 
     if (current_id != g_mouse_state.hovered_node_id)
     {
@@ -1098,17 +1411,18 @@ void aroma_event_resync_hover(void)
                 aroma_event_destroy(ev);
             }
         }
-        g_mouse_state.hovered_node_id  = current_id;
-        g_mouse_state.last_hover_node  = target;
+        g_mouse_state.hovered_node_id = current_id;
+        g_mouse_state.last_hover_node = target;
     }
 #endif
 }
 
-
 AromaNode *aroma_event_hit_test(AromaNode *root, int x, int y)
 {
-    if (!event_node_valid(root)) return NULL;
-    if (root->is_hidden || g_event_system.shutting_down) return NULL;
+    if (!event_node_valid(root))
+        return NULL;
+    if (root->is_hidden || g_event_system.shutting_down)
+        return NULL;
     if (root->hit_test_cb &&
         !root->hit_test_cb(root, x, y, root->hit_test_user_data))
         return NULL;
@@ -1130,8 +1444,8 @@ AromaNode *aroma_event_hit_test(AromaNode *root, int x, int y)
             return overlay_target;
     }
 
-    AromaNode *best   = NULL;
-    int32_t    best_z = INT32_MIN;
+    AromaNode *best = NULL;
+    int32_t best_z = INT32_MIN;
 
     if (root->child_count > AROMA_MAX_CHILD_NODES)
     {
@@ -1144,19 +1458,20 @@ AromaNode *aroma_event_hit_test(AromaNode *root, int x, int y)
         for (uint64_t i = 0; i < root->child_count; i++)
         {
             AromaNode *child = root->child_nodes[i];
-            if (!event_node_valid(child)) continue;
+            if (!event_node_valid(child))
+                continue;
 
             AromaNode *hit = aroma_event_hit_test(child, x, y);
             if (hit && hit->z_index >= best_z)
             {
-                best   = hit;
+                best = hit;
                 best_z = hit->z_index;
             }
         }
-    }if (root->node_type == NODE_TYPE_WIDGET ||
+    }
+    if (root->node_type == NODE_TYPE_WIDGET ||
         root->node_type == NODE_TYPE_CONTAINER)
     {
-
 
         if (root->draw_cb == aroma_listview_draw &&
             root->parent_node &&
@@ -1175,7 +1490,7 @@ AromaNode *aroma_event_hit_test(AromaNode *root, int x, int y)
                     {
                         int sx = 0;
                         int sy = 0;
-                        aroma_container_get_scroll(ancestor, &sx, &sy);
+                        aroma_container_get_effective_scroll(ancestor, &sx, &sy);
                         viewport_x -= sx;
                         viewport_y -= sy;
                     }
@@ -1199,14 +1514,13 @@ AromaNode *aroma_event_hit_test(AromaNode *root, int x, int y)
         int adjusted_x = x;
         int adjusted_y = y;
 
-
         AromaNode *cur = root->parent_node;
         while (event_node_valid(cur))
         {
             if (cur->node_type == NODE_TYPE_CONTAINER && aroma_container_is_scrollable(cur))
             {
                 int delta_x = 0, delta_y = 0;
-                aroma_container_get_scroll(cur, &delta_x, &delta_y);
+                aroma_container_get_effective_scroll(cur, &delta_x, &delta_y);
                 adjusted_x += delta_x;
                 adjusted_y += delta_y;
             }
@@ -1219,12 +1533,13 @@ AromaNode *aroma_event_hit_test(AromaNode *root, int x, int y)
             adjusted_x >= bounds->x && adjusted_x < (bounds->x + bounds->width) &&
             adjusted_y >= bounds->y && adjusted_y < (bounds->y + bounds->height))
         {
-            bool should_win = (root->node_type == NODE_TYPE_CONTAINER)
-                                  ? (best == NULL)
-                                  : (root->z_index >= best_z);
+
+            bool should_win = (best == NULL) ||
+                              (root->node_type != NODE_TYPE_CONTAINER &&
+                               root->z_index > best_z);
             if (should_win)
             {
-                best   = root;
+                best = root;
                 best_z = root->z_index;
             }
         }
@@ -1234,7 +1549,8 @@ AromaNode *aroma_event_hit_test(AromaNode *root, int x, int y)
 
 static AromaNode *find_scrollable_ancestor(AromaNode *start)
 {
-    if (!event_node_valid(start)) return NULL;
+    if (!event_node_valid(start))
+        return NULL;
 
     AromaNode *cur = start->parent_node;
     while (event_node_valid(cur))
@@ -1248,22 +1564,23 @@ static AromaNode *find_scrollable_ancestor(AromaNode *start)
     return NULL;
 }
 
-
 bool aroma_event_subscribe(uint64_t node_id, AromaEventType type,
                            AromaEventHandler handler, void *user_data,
                            uint32_t priority)
 {
-    if (!handler || node_id == 0 || g_event_system.shutting_down) return false;
+    if (!handler || node_id == 0 || g_event_system.shutting_down)
+        return false;
 
     AromaNodeEventListeners *ls = aroma_event_get_listeners(node_id);
-    if (!ls) return false;
+    if (!ls)
+        return false;
 
     EVENT_LOCK();
     for (uint32_t i = 0; i < ls->listener_count; i++)
     {
         if (ls->listeners[i].event_type == type &&
-            ls->listeners[i].handler    == handler &&
-            ls->listeners[i].user_data  == user_data)
+            ls->listeners[i].handler == handler &&
+            ls->listeners[i].user_data == user_data)
         {
             EVENT_UNLOCK();
             return false;
@@ -1277,35 +1594,74 @@ bool aroma_event_subscribe(uint64_t node_id, AromaEventType type,
     uint32_t pos = ls->listener_count;
     for (uint32_t i = 0; i < ls->listener_count; i++)
     {
-        if (priority > ls->listeners[i].priority) { pos = i; break; }
+        if (priority > ls->listeners[i].priority)
+        {
+            pos = i;
+            break;
+        }
     }
     for (uint32_t i = ls->listener_count; i > pos; i--)
         ls->listeners[i] = ls->listeners[i - 1];
 
     ls->listeners[pos] = (AromaEventListener){
         .event_type = type,
-        .handler    = handler,
-        .user_data  = user_data,
-        .priority   = priority
-    };
+        .handler = handler,
+        .user_data = user_data,
+        .priority = priority};
     ls->listener_count++;
     EVENT_UNLOCK();
+
+    if (type == EVENT_TYPE_MOUSE_CLICK || type == EVENT_TYPE_MOUSE_RELEASE ||
+        type == EVENT_TYPE_TOUCH_UP)
+    {
+        AromaNode *node = find_node_cached(node_id);
+        if (node)
+        {
+            if (!node->accessibility_focusable_explicit)
+                node->accessibility_focusable = true;
+            if (node->accessibility_role == AROMA_ACCESSIBILITY_ROLE_NONE)
+                node->accessibility_role = AROMA_ACCESSIBILITY_ROLE_CONTROL;
+        }
+    }
     return true;
+}
+
+bool aroma_event_node_has_listener(uint64_t node_id, AromaEventType type)
+{
+    if (!node_id)
+        return false;
+    AromaNodeEventListeners *ls = aroma_event_find_listeners(node_id);
+    if (!ls)
+        return false;
+    bool found = false;
+    EVENT_LOCK();
+    for (uint32_t i = 0; i < ls->listener_count; i++)
+    {
+        if (ls->listeners[i].event_type == type)
+        {
+            found = true;
+            break;
+        }
+    }
+    EVENT_UNLOCK();
+    return found;
 }
 
 bool aroma_event_unsubscribe(uint64_t node_id, AromaEventType type,
                              AromaEventHandler handler)
 {
-    if (!handler || node_id == 0) return false;
+    if (!handler || node_id == 0)
+        return false;
 
     AromaNodeEventListeners *ls = aroma_event_find_listeners(node_id);
-    if (!ls) return false;
+    if (!ls)
+        return false;
 
     EVENT_LOCK();
     for (uint32_t i = 0; i < ls->listener_count; i++)
     {
         if (ls->listeners[i].event_type == type &&
-            ls->listeners[i].handler    == handler)
+            ls->listeners[i].handler == handler)
         {
             for (uint32_t k = i; k < ls->listener_count - 1; k++)
                 ls->listeners[k] = ls->listeners[k + 1];
@@ -1316,6 +1672,23 @@ bool aroma_event_unsubscribe(uint64_t node_id, AromaEventType type,
                 g_event_system.map_count--;
             }
             EVENT_UNLOCK();
+
+            if (type == EVENT_TYPE_MOUSE_CLICK ||
+                type == EVENT_TYPE_MOUSE_RELEASE ||
+                type == EVENT_TYPE_TOUCH_UP)
+            {
+                AromaNode *node = find_node_cached(node_id);
+                if (node && !node->accessibility_focusable_explicit)
+                {
+                    node->accessibility_focusable =
+                        aroma_event_node_has_listener(node_id,
+                                                      EVENT_TYPE_MOUSE_CLICK) ||
+                        aroma_event_node_has_listener(node_id,
+                                                      EVENT_TYPE_MOUSE_RELEASE) ||
+                        aroma_event_node_has_listener(node_id,
+                                                      EVENT_TYPE_TOUCH_UP);
+                }
+            }
             return true;
         }
     }
@@ -1334,24 +1707,29 @@ void aroma_event_unlock(void)
 }
 
 void aroma_event_forget_node(uint64_t node_id)
-{    if (!node_id || !g_event_system.initialized)
+{
+    if (!node_id || !g_event_system.initialized)
         return;
-
 
     AromaEvent *dropped[AROMA_MAX_EVENT_QUEUE];
     size_t n_dropped = 0;
     EVENT_LOCK();
-    for (int i = 0; i < AROMA_NODE_CACHE_SIZE; i++) {
-        if (g_event_system.node_cache[i].node_id == node_id) {
+    for (int i = 0; i < AROMA_NODE_CACHE_SIZE; i++)
+    {
+        if (g_event_system.node_cache[i].node_id == node_id)
+        {
             g_event_system.node_cache[i].node_id = 0;
             g_event_system.node_cache[i].node_ptr = NULL;
         }
     }
-    if (g_event_system.map_count > 0 && g_event_system.map_capacity > 0) {
+    if (g_event_system.map_count > 0 && g_event_system.map_capacity > 0)
+    {
         uint32_t idx = hash_node_id(node_id, g_event_system.map_capacity);
         uint32_t start = idx;
-        while (g_event_system.listener_map[idx].node_id != 0) {
-            if (g_event_system.listener_map[idx].node_id == node_id) {
+        while (g_event_system.listener_map[idx].node_id != 0)
+        {
+            if (g_event_system.listener_map[idx].node_id == node_id)
+            {
                 g_event_system.listener_map[idx].node_id = UINT64_MAX;
                 g_event_system.listener_map[idx].listener_count = 0;
                 g_event_system.map_count--;
@@ -1364,12 +1742,13 @@ void aroma_event_forget_node(uint64_t node_id)
     }
     {
 
-
         uint32_t n = g_event_system.queue_count;
         uint32_t cur = g_event_system.queue_head;
-        for (uint32_t k = 0; k < n; k++) {
+        for (uint32_t k = 0; k < n; k++)
+        {
             AromaEvent *ev = g_event_system.event_queue[cur];
-            if (ev && ev->target_node_id == node_id) {
+            if (ev && ev->target_node_id == node_id)
+            {
                 g_event_system.event_queue[cur] = NULL;
                 if (n_dropped < AROMA_MAX_EVENT_QUEUE)
                     dropped[n_dropped++] = ev;
@@ -1382,17 +1761,17 @@ void aroma_event_forget_node(uint64_t node_id)
         aroma_event_destroy(dropped[k]);
 }
 
-
 AromaEvent *aroma_event_create_mouse(AromaEventType type, uint64_t node_id,
                                      int x, int y, uint8_t button)
 {
     AromaEvent *ev = aroma_event_alloc();
-    if (!ev) return NULL;
-    ev->event_type     = type;
+    if (!ev)
+        return NULL;
+    ev->event_type = type;
     ev->target_node_id = node_id;
-    ev->target_node    = find_node_cached(node_id);
-    ev->data.mouse.x      = x;
-    ev->data.mouse.y      = y;
+    ev->target_node = find_node_cached(node_id);
+    ev->data.mouse.x = x;
+    ev->data.mouse.y = y;
     ev->data.mouse.button = button;
     ev->data.mouse.clicks = (type == EVENT_TYPE_MOUSE_CLICK) ? 1 : 0;
     clock_gettime(CLOCK_MONOTONIC, &ev->timestamp);
@@ -1403,11 +1782,12 @@ AromaEvent *aroma_event_create_key(AromaEventType type, uint64_t node_id,
                                    uint32_t key_code, uint16_t modifiers)
 {
     AromaEvent *ev = aroma_event_alloc();
-    if (!ev) return NULL;
-    ev->event_type     = type;
+    if (!ev)
+        return NULL;
+    ev->event_type = type;
     ev->target_node_id = node_id;
-    ev->target_node    = find_node_cached(node_id);
-    ev->data.key.key_code  = key_code;
+    ev->target_node = find_node_cached(node_id);
+    ev->data.key.key_code = key_code;
     ev->data.key.modifiers = modifiers;
     clock_gettime(CLOCK_MONOTONIC, &ev->timestamp);
     return ev;
@@ -1416,11 +1796,12 @@ AromaEvent *aroma_event_create_key(AromaEventType type, uint64_t node_id,
 AromaEvent *aroma_event_create_resize(uint64_t node_id, int width, int height)
 {
     AromaEvent *ev = aroma_event_alloc();
-    if (!ev) return NULL;
-    ev->event_type     = EVENT_TYPE_WINDOW_RESIZE;
+    if (!ev)
+        return NULL;
+    ev->event_type = EVENT_TYPE_WINDOW_RESIZE;
     ev->target_node_id = node_id;
-    ev->target_node    = find_node_cached(node_id);
-    ev->data.resize.width  = width;
+    ev->target_node = find_node_cached(node_id);
+    ev->data.resize.width = width;
     ev->data.resize.height = height;
     clock_gettime(CLOCK_MONOTONIC, &ev->timestamp);
     return ev;
@@ -1430,13 +1811,14 @@ AromaEvent *aroma_event_create_custom(uint64_t node_id, uint32_t custom_type,
                                       void *data, void (*free_func)(void *))
 {
     AromaEvent *ev = aroma_event_alloc();
-    if (!ev) return NULL;
-    ev->event_type     = EVENT_TYPE_CUSTOM;
+    if (!ev)
+        return NULL;
+    ev->event_type = EVENT_TYPE_CUSTOM;
     ev->target_node_id = node_id;
-    ev->target_node    = find_node_cached(node_id);
+    ev->target_node = find_node_cached(node_id);
     ev->data.custom.custom_type = custom_type;
-    ev->data.custom.data        = data;
-    ev->data.custom.free_data   = free_func;
+    ev->data.custom.data = data;
+    ev->data.custom.free_data = free_func;
     clock_gettime(CLOCK_MONOTONIC, &ev->timestamp);
     return ev;
 }
@@ -1446,15 +1828,16 @@ AromaEvent *aroma_event_create_scroll_ex(uint64_t node_id, int x, int y,
                                          uint16_t modifiers)
 {
     AromaEvent *ev = aroma_event_alloc();
-    if (!ev) return NULL;
-    ev->event_type     = EVENT_TYPE_MOUSE_SCROLL;
+    if (!ev)
+        return NULL;
+    ev->event_type = EVENT_TYPE_MOUSE_SCROLL;
     ev->target_node_id = node_id;
-    ev->target_node    = find_node_cached(node_id);
-    ev->data.mouse.x         = x;
-    ev->data.mouse.y         = y;
+    ev->target_node = find_node_cached(node_id);
+    ev->data.mouse.x = x;
+    ev->data.mouse.y = y;
     ev->data.mouse.modifiers = modifiers;
-    ev->data.mouse.scroll_x  = scroll_x;
-    ev->data.mouse.scroll_y  = scroll_y;
+    ev->data.mouse.scroll_x = scroll_x;
+    ev->data.mouse.scroll_y = scroll_y;
     clock_gettime(CLOCK_MONOTONIC, &ev->timestamp);
     return ev;
 }
@@ -1485,18 +1868,19 @@ AromaEvent *aroma_event_create_back(uint64_t target_node_id)
         node_id = target->node_id;
     }
     AromaEvent *ev = aroma_event_alloc();
-    if (!ev) return NULL;
-    ev->event_type     = EVENT_TYPE_BACK_PRESS;
+    if (!ev)
+        return NULL;
+    ev->event_type = EVENT_TYPE_BACK_PRESS;
     ev->target_node_id = node_id;
-    ev->target_node    = target;
+    ev->target_node = target;
     clock_gettime(CLOCK_MONOTONIC, &ev->timestamp);
     return ev;
 }
 
-
 void aroma_event_destroy(AromaEvent *event)
 {
-    if (!event) return;
+    if (!event)
+        return;
     if (event->event_type == EVENT_TYPE_CUSTOM &&
         event->data.custom.free_data &&
         event->data.custom.data)
@@ -1508,7 +1892,8 @@ void aroma_event_destroy(AromaEvent *event)
 
 void aroma_event_consume(AromaEvent *ev)
 {
-    if (ev) ev->consumed = true;
+    if (ev)
+        ev->consumed = true;
 }
 
 const char *aroma_event_type_name(AromaEventType event_type)
@@ -1518,10 +1903,10 @@ const char *aroma_event_type_name(AromaEventType event_type)
         "MOUSE_EXIT", "MOUSE_HOVER", "MOUSE_DOUBLE_CLICK", "MOUSE_SCROLL",
         "KEY_PRESS", "KEY_RELEASE", "FOCUS_GAINED", "FOCUS_LOST",
         "WINDOW_RESIZE", "TOUCH_DOWN", "TOUCH_UP", "TOUCH_MOVE",
-        "CUSTOM", "BACK_PRESS", "UNKNOWN"
-    };
+        "CUSTOM", "BACK_PRESS", "UNKNOWN"};
     if ((int)event_type < 0)
         return "UNKNOWN";
-    if (event_type < EVENT_TYPE_COUNT) return names[event_type];
+    if (event_type < EVENT_TYPE_COUNT)
+        return names[event_type];
     return names[EVENT_TYPE_COUNT];
 }

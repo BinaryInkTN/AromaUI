@@ -380,6 +380,27 @@ bool aroma_card_is_card(AromaNode *node)
         return false;
     return card_registry_get(node->node_id) != NULL;
 }
+
+bool aroma_card_get_fill_color(AromaNode *card_node, uint32_t *out_color)
+{
+    if (!card_node || !out_color)
+        return false;
+    AromaCard *card = card_registry_get(card_node->node_id);
+    if (!card)
+        return false;
+    if (card->use_theme_colors) {
+        AromaTheme theme = aroma_theme_get_global();
+        if (card->type == CARD_TYPE_FILLED)
+            *out_color = aroma_color_blend(theme.colors.surface,
+                                           theme.colors.primary, 0.2f);
+        else
+            *out_color = theme.colors.surface;
+    } else {
+        *out_color = card->bg_color;
+    }
+    return true;
+}
+
 void aroma_card_destroy(AromaNode *card_node)
 {
     if (!card_node)

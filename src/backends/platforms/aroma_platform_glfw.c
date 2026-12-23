@@ -246,28 +246,52 @@ static void shutdown_egl_surfaceless(void)
     LOG_INFO("EGL surfaceless shutdown complete");
 }
 
+static uint64_t s_mouse_capture_id;
+
 static bool queue_mouse_event(AromaEventType type, double mouse_x, double mouse_y, uint8_t button)
 {
-    int win_idx = find_window_index_at_point((int)mouse_x, (int)mouse_y);
-    AromaNode *root = NULL;
-    if (win_idx >= 0)
+    AromaEvent *event = NULL;
+    if (s_mouse_capture_id &&
+        (type == EVENT_TYPE_MOUSE_MOVE || type == EVENT_TYPE_MOUSE_RELEASE))
     {
-        root = g_windows[win_idx].root_node;
-        aroma_ui_activate_window(g_windows[win_idx].window_id);
+        event = aroma_event_create_mouse(type, s_mouse_capture_id,
+                                         (int)mouse_x, (int)mouse_y, button);
+        if (event && aroma_node_is_hidden(event->target_node))
+        {
+            aroma_event_destroy(event);
+            event = NULL;
+        }
+        if (!event)
+            s_mouse_capture_id = 0;
     }
-    else
-    {
-        root = aroma_event_get_root();
-    }
-    if (!root)
-        return false;
 
-    AromaNode *target = aroma_event_hit_test(root, (int)mouse_x, (int)mouse_y);
-    uint64_t target_id = target ? target->node_id : root->node_id;
-
-    AromaEvent *event = aroma_event_create_mouse(type, target_id, (int)mouse_x, (int)mouse_y, button);
     if (!event)
-        return false;
+    {
+        int win_idx = find_window_index_at_point((int)mouse_x, (int)mouse_y);
+        AromaNode *root = NULL;
+        if (win_idx >= 0)
+        {
+            root = g_windows[win_idx].root_node;
+            aroma_ui_activate_window(g_windows[win_idx].window_id);
+        }
+        else
+        {
+            root = aroma_event_get_root();
+        }
+        if (!root)
+            return false;
+
+        AromaNode *target = aroma_event_hit_test(root, (int)mouse_x, (int)mouse_y);
+        uint64_t target_id = target ? target->node_id : root->node_id;
+        event = aroma_event_create_mouse(type, target_id, (int)mouse_x, (int)mouse_y, button);
+        if (!event)
+            return false;
+    }
+
+    if (type == EVENT_TYPE_MOUSE_CLICK)
+        s_mouse_capture_id = event->target_node_id;
+    else if (type == EVENT_TYPE_MOUSE_RELEASE)
+        s_mouse_capture_id = 0;
 
     event->data.mouse.delta_x = (int)(mouse_x - platform_ctx.last_mouse_x);
     event->data.mouse.delta_y = (int)(mouse_y - platform_ctx.last_mouse_y);

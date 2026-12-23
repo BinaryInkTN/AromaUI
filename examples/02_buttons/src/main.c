@@ -7,6 +7,7 @@
 #include <emscripten.h>
 #endif
 
+
 static AromaFont *g_font;
 static AromaFont *g_icon_font;
 static IncenseRegistry *g_registry;

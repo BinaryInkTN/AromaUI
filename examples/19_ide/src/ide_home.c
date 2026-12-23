@@ -1376,6 +1376,7 @@ void ide_after_mount(IncenseRegistry *registry, IdeAssets *assets)
                             preview_new_note, NULL);
     ide_lsp_refresh_all();
     cache_nodes(registry);
+    ide_plugins_load();
 
     s_tab_count = 0;
     s_active_file = -1;

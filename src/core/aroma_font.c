@@ -141,6 +141,8 @@ struct AromaFont {
     int glyph_count;
     GlyphMetrics glyph_cache[GLYPH_CACHE_SIZE];
     FT_Face face;
+    FT_Face fallback_face;
+    bool fallback_loaded;
 
 };
 
@@ -173,6 +175,71 @@ static void font_refresh_metrics(AromaFont *font)
 }
 
 /* Common tail of the create paths; caller holds no lock. */
+static void font_try_load_fallback(AromaFont *font)
+{
+    if (!font || font->fallback_loaded)
+        return;
+    font->fallback_loaded = true;
+    font->fallback_face = NULL;
+    if (!ft_library || !font->face)
+        return;
+
+    static const char *candidates[] = {
+        "/usr/share/fonts/truetype/noto/NotoEmoji-Regular.ttf",
+        "/usr/share/fonts/noto-emoji/NotoEmoji-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansSymbols-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansSymbols-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
+        "/usr/share/fonts/noto-emoji/NotoColorEmoji.ttf",
+        "/usr/share/fonts/google-noto-color-emoji-fonts/NotoColorEmoji.ttf",
+        "/system/fonts/NotoColorEmoji.ttf",
+        "/system/fonts/SamsungColorEmoji.ttf",
+        NULL
+    };
+
+    int raster = font->raster_px > 0 ? font->raster_px : font->size_px;
+    if (raster < 1) raster = 1;
+
+    for (int i = 0; candidates[i]; i++) {
+        FT_Face face = NULL;
+        if (FT_New_Face(ft_library, candidates[i], 0, &face) != 0)
+            continue;
+
+        FT_Error err = FT_Set_Pixel_Sizes(face, 0, (FT_UInt)raster);
+        if (err != 0) {
+            /* Bitmap strike fonts (e.g. NotoColorEmoji) may not support
+             * arbitrary pixel sizes; pick the closest available strike. */
+            if (face->num_fixed_sizes > 0) {
+                int best = 0;
+                int best_dist = 1000000;
+                for (int sidx = 0; sidx < face->num_fixed_sizes; sidx++) {
+                    int h = face->available_sizes[sidx].height;
+                    int dist = h - raster;
+                    if (dist < 0) dist = -dist;
+                    if (dist < best_dist) {
+                        best_dist = dist;
+                        best = sidx;
+                    }
+                }
+                err = FT_Select_Size(face, best);
+            }
+        }
+
+        if (err == 0) {
+            font->fallback_face = face;
+            LOG_INFO("font: emoji/symbol fallback loaded: %s", candidates[i]);
+            return;
+        }
+
+        FT_Done_Face(face);
+    }
+}
+
 static void font_register(AromaFont *font, int size_px)
 {
     int raster = (int)lroundf((float)size_px * s_raster_scale);
@@ -182,6 +249,8 @@ static void font_register(AromaFont *font, int size_px)
     FT_Set_Pixel_Sizes(font->face, 0, raster);
     font->size_px = size_px;
     font->raster_px = raster;
+    font->fallback_face = NULL;
+    font->fallback_loaded = false;
     font_refresh_metrics(font);
     font->next = s_live_fonts;
     s_live_fonts = font;
@@ -205,6 +274,20 @@ void aroma_font_set_raster_scale(float scale)
         if (raster == f->raster_px)
             continue;
         FT_Set_Pixel_Sizes(f->face, 0, raster);
+        if (f->fallback_face) {
+            FT_Error err = FT_Set_Pixel_Sizes(f->fallback_face, 0, (FT_UInt)raster);
+            if (err != 0 && f->fallback_face->num_fixed_sizes > 0) {
+                int best = 0;
+                int best_dist = 1000000;
+                for (int sidx = 0; sidx < f->fallback_face->num_fixed_sizes; sidx++) {
+                    int h = f->fallback_face->available_sizes[sidx].height;
+                    int dist = h - raster;
+                    if (dist < 0) dist = -dist;
+                    if (dist < best_dist) { best_dist = dist; best = sidx; }
+                }
+                FT_Select_Size(f->fallback_face, best);
+            }
+        }
         f->raster_px = raster;
         font_refresh_metrics(f);
         f->glyph_count = 0; /* per-glyph metric cache is at the old size */
@@ -333,6 +416,7 @@ void aroma_font_destroy(AromaFont* font) {
         pp = &(*pp)->next;
     }
     if (font->face) FT_Done_Face(font->face);
+    if (font->fallback_face) FT_Done_Face(font->fallback_face);
     aroma_font_unlock();
     free(font);
 }
@@ -381,17 +465,34 @@ int aroma_font_get_line_width(AromaFont* font, const char* text) {
     if (!font || !text || !font->face) return 0;
 
     aroma_font_lock();
+    if (!font->fallback_loaded)
+        font_try_load_fallback(font);
+    FT_Face fallback = font->fallback_face;
+
     float width = 0;
     FT_GlyphSlot slot = font->face->glyph;
-
 
     const char *p = text;
     while (*p != '\0') {
         uint32_t cp = aroma_font_utf8_next(&p);
         if (cp == 0)
             continue;
-        if (FT_Load_Char(font->face, cp, FT_LOAD_DEFAULT) == 0) {
+        FT_UInt idx = FT_Get_Char_Index(font->face, cp);
+        if (idx != 0 && FT_Load_Char(font->face, cp, FT_LOAD_DEFAULT) == 0) {
             width += slot->advance.x >> 6;
+        } else if (fallback) {
+            FT_UInt fb_idx = FT_Get_Char_Index(fallback, cp);
+            if (fb_idx != 0 && FT_Load_Char(fallback, cp, FT_LOAD_DEFAULT) == 0) {
+                /* Scale fallback advance to primary raster size when the
+                 * fallback uses a different fixed strike size. */
+                float adv = (float)(fallback->glyph->advance.x >> 6);
+                if (fallback->size && fallback->size->metrics.x_ppem > 0 &&
+                    font->raster_px > 0 &&
+                    (int)fallback->size->metrics.x_ppem != font->raster_px) {
+                    adv *= (float)font->raster_px / (float)fallback->size->metrics.x_ppem;
+                }
+                width += adv;
+            }
         }
     }
     aroma_font_unlock();
@@ -425,6 +526,17 @@ void* aroma_font_get_face(AromaFont* font) {
     if (!font || ((uintptr_t)font & (sizeof(int) - 1)) != 0)
         return NULL;
     return font->face;
+}
+
+void* aroma_font_get_fallback_face(AromaFont* font) {
+    if (!font || ((uintptr_t)font & (sizeof(int) - 1)) != 0)
+        return NULL;
+    aroma_font_lock();
+    if (!font->fallback_loaded)
+        font_try_load_fallback(font);
+    FT_Face face = font->fallback_face;
+    aroma_font_unlock();
+    return face;
 }
 
 #endif

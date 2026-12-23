@@ -1,6 +1,9 @@
 
 Interactive widgets: buttons, checkboxes, switches, sliders, textboxes, and chips.
 
+Material 3 variants for buttons, sliders, text fields, and segmented controls
+are covered in [Material You Widgets](Material-You-Widgets.md).
+
 ## Buttons
 
 ```c
@@ -175,6 +178,57 @@ aroma_chip_set_selected(chip, true);
 
 ```incense-demo toggles
 ```
+
+## Accessibility and Keyboard Use
+
+Interactive nodes that subscribe to mouse click/release or touch-up events are
+automatically included in keyboard focus order. Use Tab and Shift+Tab to move
+through visible controls; Enter or Space activates pointer-driven controls
+through their regular event handlers. Text-entry widgets retain their normal
+key behavior. Focus has a theme-colored outline.
+
+Controls receive a generic `AROMA_ACCESSIBILITY_ROLE_CONTROL` by default.
+Built-in buttons, checkboxes, radio buttons, switches, sliders, dropdowns,
+chips, progress indicators, search bars, and text fields expose their standard
+roles and available labels, values, and states. Other widgets can be given a
+specific role and user-facing text when creating or configuring them so
+accessibility adapters can expose useful semantics:
+
+```c
+aroma_node_set_accessibility_role(button, AROMA_ACCESSIBILITY_ROLE_BUTTON);
+aroma_node_set_accessibility_label(button, "Pay now");
+aroma_node_set_accessibility_description(button, "Submits the order");
+aroma_node_set_accessibility_hint(button, "Confirms the payment");
+aroma_node_set_accessibility_value(button, "10.00 USD");
+```
+
+Metadata strings are copied into the node (up to each `AROMA_ACCESSIBILITY_*_MAX`
+capacity, without splitting UTF-8 characters). `aroma_node_get_accessibility_info()`
+returns a snapshot containing the role, label, description, hint, value,
+placeholder, window-local bounds adjusted for ancestor scrolling,
+focus/hidden/disabled state, orientation, heading level, tab index,
+live-region setting, value range, and node-ID relationships
+(`labelled_by`, `described_by`, `controls`, and `owns`). Use
+`aroma_node_set_accessibility_state()` for states such as disabled, checked,
+selected, expanded, busy, invalid, pressed, and mixed; use
+`aroma_node_set_accessibility_flags()` for required, read-only, multiline,
+password, and modal semantics. The value-range setter rejects non-finite,
+out-of-bounds, or negative-step values.
+
+Controls with pointer event handlers are automatically focusable and receive
+the generic control role unless explicitly configured otherwise. Use
+`aroma_node_set_accessibility_focusable()` to override focusability, and set
+`tab_index` to control traversal order. Focus transitions are centralized:
+the previous node receives focus-lost before the next receives focus-gained,
+and textboxes synchronize their editing and virtual-keyboard state with those
+transitions. Actions can be handled with
+`aroma_node_set_accessibility_action_handler()`; the built-in actions include
+focus and activation, while controls may implement value changes, expansion,
+selection, dismissal, or scrolling. Applications can deliver polite or
+assertive messages through `aroma_accessibility_announce()`.
+
+This shared semantics and action API is adapter-ready, but does not itself
+provide TalkBack or other native screen-reader integration.
 
 ## Next Steps
 

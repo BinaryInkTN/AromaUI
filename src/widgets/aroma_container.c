@@ -39,7 +39,7 @@ static inline int scroll_bottom_padding_px(void)
 }
 
 
-#define FLING_TICK_MS 16
+#define FLING_TICK_MS 8
 #define FLING_FRICTION_COEFF 0.015f
 #define FLING_INFLEXION 0.35f
 #define DECEL_RATE 2.3582f
@@ -989,6 +989,9 @@ void aroma_container_set_rect(AromaNode *container_node, int x, int y, int width
         return;
     }
 
+    int delta_x = x - container->rect.x;
+    int delta_y = y - container->rect.y;
+
     container->rect.x = x;
     container->rect.y = y;
     container->rect.width = width;
@@ -997,13 +1000,57 @@ void aroma_container_set_rect(AromaNode *container_node, int x, int y, int width
     if (container->scrollable)
         clamp_scroll(container);
 
+    bool fixed_layout = !container->scrollable;
     for (uint64_t i = 0; i < container_node->child_count; i++)
     {
         AromaNode *child = container_node->child_nodes[i];
-        if (child && !child->is_hidden)
+        if (!child || child->is_hidden)
+            continue;
+
+        if (fixed_layout && child->layout.type == AROMA_LAYOUT_NONE)
         {
-            aroma_node_update_layout(child, x, y, width, height);
+            /* Fixed-layout children are authored relative to the container
+             * origin.  Containers that become visible after their content was
+             * authored (dialogs, sheets) need those children to follow the
+             * container rect.  First placement is the local->absolute
+             * conversion; later moves follow the container delta. */
+            AromaRect *child_rect = aroma_node_get_rect(child);
+            if (child_rect)
+            {
+                if (!child->layout._placed)
+                {
+                    child_rect->x += x;
+                    child_rect->y += y;
+                    child->layout._placed = true;
+                    child->layout._fit_ox = child_rect->x - x;
+                    child->layout._fit_ow = child_rect->width;
+                    child->layout._fit_has = true;
+                }
+                else if (delta_x || delta_y)
+                {
+                    child_rect->x += delta_x;
+                    child_rect->y += delta_y;
+                }
+            }
         }
+        /* Re-run the child's own layout from its new absolute position so its
+         * descendants follow too.  Its layout cache is deliberately left
+         * stale: aroma_node_update_layout() consumes the delta once. */
+        aroma_node_update_layout(child, x, y, width, height);
+    }
+
+    /* Keep this node's layout cache in sync with the rect we just forced.
+     * Otherwise the next window layout pass computes the same delta again and
+     * shifts the fixed-layout children a second time. */
+    container_node->layout._cache_x = x;
+    container_node->layout._cache_y = y;
+    container_node->layout._fit_has = false;
+    if (container_node->parent_node &&
+        container_node->parent_node->node_type != NODE_TYPE_ROOT)
+    {
+        /* Let shrink-to-fit re-measure this container at its new position
+         * instead of snapping it back to the authored origin. */
+        container_node->layout._fit_ow = width;
     }
 
     aroma_node_invalidate(container_node);
@@ -1167,6 +1214,24 @@ void aroma_container_get_scroll(AromaNode *node, int *scroll_x, int *scroll_y)
         *scroll_x = scroll_x_int(c);
     if (scroll_y)
         *scroll_y = scroll_y_int(c);
+}
+
+void aroma_container_get_effective_scroll(AromaNode *node, int *scroll_x,
+                                          int *scroll_y)
+{
+    AromaContainer *c = aroma_container_get(node);
+    if (!c)
+    {
+        if (scroll_x)
+            *scroll_x = 0;
+        if (scroll_y)
+            *scroll_y = 0;
+        return;
+    }
+    if (scroll_x)
+        *scroll_x = effective_scroll_x(c);
+    if (scroll_y)
+        *scroll_y = effective_scroll_y(c);
 }
 
 void aroma_container_set_scroll(AromaNode *node, int scroll_x, int scroll_y)

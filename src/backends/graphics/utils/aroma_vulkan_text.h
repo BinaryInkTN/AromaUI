@@ -35,10 +35,12 @@ typedef struct {
     int         glyphCount;
     int         fontHeight;
     FT_Face     face;
+    FT_Face     fallback_face;
 } VulkanTextRenderer;
 
 int  vulkan_text_renderer_init(VulkanTextRenderer* renderer);
 void vulkan_text_renderer_load_font(VulkanTextRenderer* renderer, FT_Face face);
+void vulkan_text_renderer_set_fallback_face(VulkanTextRenderer* renderer, FT_Face face);
 void vulkan_text_render_text(VulkanTextRenderer* renderer, const char* text,
                              float x, float y, float scale, uint32_t color,
                              size_t window_id);

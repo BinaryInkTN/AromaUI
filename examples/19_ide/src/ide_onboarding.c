@@ -986,8 +986,6 @@ static const char k_onboarding_sample[] =
     "\n"
     "int main(void) {\n"
     "    aroma_ui_init();\n"
-    "    
-    "    
     "    return 0;\n"
     "}\n";
 

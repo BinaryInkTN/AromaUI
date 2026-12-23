@@ -7,16 +7,16 @@ python3 bin/aroma create <Name>
 ```
 
 and keeps the standard project layout (`src/main.c`, `CMakeLists.txt`,
-`aroma.json`, `android/`). The UI of every example lives in `ui/app.aroma`
-and is loaded with Incense; `src/main.c` only registers callbacks and runs
-the main loop.
+`aroma.json`, `android/`). Most examples load their UI from `ui/app.aroma`
+with Incense; programmatic galleries and demos build their interface in
+`src/main.c`.
 
 Build and run any example on Linux/Android:
 
 ```bash
-cd <example_name> 
-python3 ../bin/aroma build linux/android
-python3 ../bin/aroma run linux/android
+cd examples/<example_name>
+python3 ../../bin/aroma build linux/android
+python3 ../../bin/aroma run linux/android
 ```
 
 The binary name always matches the directory. Each example also builds
@@ -42,5 +42,8 @@ with `aroma build linux` and runs with `aroma run linux`.
 | `16_loud_dashboard` | Build production level UIs |
 | `17_travel_dashboard` | Build production level UIs |
 | `18_fitness_dashboard` | Build production level UIs |
-| `19_code_editor` | Build production level UIs |
+| `19_ide` | Native code editor and IDE |
+| `20_material_you` | Responsive Material 3 gallery with searchable widgets and overlays |
+| `21_payment` | Modern checkout flow with Android biometric confirmation |
+| `22_community_chat` | Responsive community chat with rooms, direct messages, reactions, and overlays |
 | `14_python_bindings` | Build production level UIs |

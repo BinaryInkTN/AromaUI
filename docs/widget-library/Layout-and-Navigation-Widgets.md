@@ -1,6 +1,9 @@
 
 Structural widgets that arrange children, handle scrolling, and provide navigation patterns.
 
+Material 3 navigation bars, rails, drawers, and sheets are covered in
+[Material You Widgets](Material-You-Widgets.md).
+
 ## Container
 
 ```c

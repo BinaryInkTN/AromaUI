@@ -1,387 +1,449 @@
 #include "widgets/aroma_segmented.h"
-#include "core/aroma_common.h"
-#include "core/aroma_event.h"
-#include "core/aroma_logger.h"
-#include "core/aroma_node.h"
-#include "core/aroma_slab_alloc.h"
-#include "core/aroma_style.h"
+#include "aroma_m3_common.h"
+
 #include "aroma_ui.h"
 #include "backends/aroma_abi.h"
-#include "backends/graphics/aroma_graphics_interface.h"
+#include "core/aroma_slab_alloc.h"
+
+#include <stdio.h>
 #include <string.h>
-#ifdef __ANDROID__
-#include "aroma_android.h"
-#endif
 
-struct AromaSegmented {
+typedef struct AromaSegmented {
     AromaRect rect;
-    char labels[AROMA_SEGMENTED_MAX][AROMA_SEGMENT_LABEL_MAX];
+    char labels[AROMA_SEGMENTED_MAX][AROMA_M3_LABEL_MAX];
+    char icons[AROMA_SEGMENTED_MAX][24];
+    AromaFont *item_icon_font[AROMA_SEGMENTED_MAX];
+    bool selected[AROMA_SEGMENTED_MAX];
+    float hover_mix[AROMA_SEGMENTED_MAX];
+    float press_mix[AROMA_SEGMENTED_MAX];
+    float select_mix[AROMA_SEGMENTED_MAX];
     int count;
-    int selected_index;
-    uint32_t track_color;
-    uint32_t thumb_color;
-    uint32_t text_color;
-    uint32_t text_selected_color;
-    uint32_t border_color;
-    bool use_theme_colors;
-    AromaFont* font;
-    float corner_radius;
-    float text_scale;
-    void (*on_change)(AromaNode*, int, void*);
-    void* user_data;
-    int active_pointer_id;
-    int down_x;
-    int down_y;
-};
-static void __segmented_request_redraw(void* user_data)
+    bool multi_select;
+    int hovered;
+    int pressed;
+    int active_pointer;
+    AromaFont *font;
+    AromaFont *icon_font;
+    AromaNavigationSelectCallback on_change;
+    void *user_data;
+    uint64_t last_ms;
+    AromaM3Ticker ticker;
+} AromaSegmented;
+
+static void segmented_cleanup(AromaNode *node)
 {
-    if (!user_data) return;
-    void (*on_redraw)(void*) = (void (*)(void*))user_data;
-    on_redraw(NULL);
+    if (!node || !node->node_widget_ptr)
+        return;
+    AromaSegmented *button =
+        (AromaSegmented *)node->node_widget_ptr;
+    m3_ticker_cancel(&button->ticker);
 }
 
-static int __segmented_index_from_x(AromaSegmented* seg, int x)
+static void segment_fill(AromaGraphicsInterface *gfx, size_t window_id, int x,
+                         int y, int w, int h, uint32_t color, bool left_round,
+                         bool right_round)
 {
-    if (!seg || seg->count <= 0) return -1;
-    if (x < seg->rect.x || x >= (seg->rect.x + seg->rect.width)) return -1;
-
-    int base_width = seg->rect.width / seg->count;
-    if (base_width <= 0) base_width = 1;
-
-    int start_x = seg->rect.x;
-    for (int i = 0; i < seg->count; i++) {
-        int w = (i == seg->count - 1)
-            ? (seg->rect.x + seg->rect.width - start_x)
-            : base_width;
-        if (w <= 0) w = 1;
-        if (x < start_x + w) {
-            return i;
-        }
-        start_x += w;
+    if (w <= 0 || h <= 0)
+        return;
+    float radius = h * 0.5f;
+    if (left_round && right_round) {
+        gfx->fill_rectangle(window_id, x, y, w, h, color, true, radius);
+    } else if (left_round) {
+        int cap = h;
+        if (cap > w)
+            cap = w;
+        gfx->fill_rectangle(window_id, x, y, cap, h, color, true, radius);
+        if (w > cap)
+            gfx->fill_rectangle(window_id, x + cap / 2, y, w - cap / 2, h,
+                                color, false, 0.0f);
+    } else if (right_round) {
+        int cap = h;
+        if (cap > w)
+            cap = w;
+        gfx->fill_rectangle(window_id, x + w - cap, y, cap, h, color, true,
+                            radius);
+        if (w > cap)
+            gfx->fill_rectangle(window_id, x, y, w - cap / 2, h, color, false,
+                                0.0f);
+    } else {
+        gfx->fill_rectangle(window_id, x, y, w, h, color, false, 0.0f);
     }
-
-    return -1;
 }
 
-static bool __segmented_handle_event(AromaEvent* event, void* user_data)
+AromaNode *aroma_segmented_create_ex(AromaNode *parent, int x, int y,
+                                         int width, int height,
+                                         const char *const *labels, int count,
+                                         bool multi_select)
 {
-    if (!event || !event->target_node) return false;
-    AromaSegmented* seg = (AromaSegmented*)event->target_node->node_widget_ptr;
-    if (!seg) return false;
+    if (!parent || !labels || count <= 0)
+        return NULL;
+    if (count > AROMA_SEGMENTED_MAX)
+        count = AROMA_SEGMENTED_MAX;
 
-    int adjusted_x = event->data.mouse.x;
-    int adjusted_y = event->data.mouse.y;
-    if (event->event_type == EVENT_TYPE_TOUCH_DOWN ||
-        event->event_type == EVENT_TYPE_TOUCH_UP ||
-        event->event_type == EVENT_TYPE_TOUCH_MOVE) {
-        adjusted_x = event->data.touch.x;
-        adjusted_y = event->data.touch.y;
-    }
-    AromaNode *cur = event->target_node->parent_node;
-    while (cur) {
-        if (aroma_container_is_scrollable(cur)) {
-            int scroll_x, scroll_y;
-            aroma_container_get_scroll(cur, &scroll_x, &scroll_y);
-            adjusted_x += scroll_x;
-            adjusted_y += scroll_y;
-        }
-        cur = cur->parent_node;
-    }
-
-    bool in_bounds = (adjusted_x >= seg->rect.x &&
-                      adjusted_x <= seg->rect.x + seg->rect.width &&
-                      adjusted_y >= seg->rect.y &&
-                      adjusted_y <= seg->rect.y + seg->rect.height);
-
-    switch (event->event_type) {
-        case EVENT_TYPE_MOUSE_MOVE:
-            return in_bounds;
-        case EVENT_TYPE_MOUSE_EXIT:
-            return false;
-        case EVENT_TYPE_TOUCH_DOWN: {
-            bool in_b = adjusted_x >= seg->rect.x &&
-                adjusted_x <= seg->rect.x + seg->rect.width &&
-                adjusted_y >= seg->rect.y &&
-                adjusted_y <= seg->rect.y + seg->rect.height;
-            if (in_b && seg->active_pointer_id == -1) {
-                seg->active_pointer_id = event->data.touch.id;
-                seg->down_x = adjusted_x;
-                seg->down_y = adjusted_y;
-                aroma_node_invalidate(event->target_node);
-                return true;
-            }
-            return false;
-        }
-        case EVENT_TYPE_TOUCH_UP: {
-            if (seg->active_pointer_id != event->data.touch.id)
-                return false;
-            seg->active_pointer_id = -1;
-            bool in_b = adjusted_x >= seg->rect.x &&
-                adjusted_x <= seg->rect.x + seg->rect.width &&
-                adjusted_y >= seg->rect.y &&
-                adjusted_y <= seg->rect.y + seg->rect.height;
-            if (in_b) {
-                int index = __segmented_index_from_x(seg, adjusted_x);
-                if (index >= 0 && index < seg->count && index != seg->selected_index) {
-                    seg->selected_index = index;
-                    if (seg->on_change) {
-                        seg->on_change(event->target_node, index, seg->user_data);
-                    }
-                    aroma_node_invalidate(event->target_node);
-                    __segmented_request_redraw(user_data);
-                }
-                return true;
-            }
-            return true;
-        }
-        case EVENT_TYPE_TOUCH_MOVE:
-            return seg->active_pointer_id != -1;
-        case EVENT_TYPE_MOUSE_CLICK:
-            if (seg->active_pointer_id != -1)
-                return false;
-            if (in_bounds) {
-                int index = __segmented_index_from_x(seg, adjusted_x);
-                if (index >= 0 && index < seg->count && index != seg->selected_index) {
-                    seg->selected_index = index;
-                    if (seg->on_change) {
-                        seg->on_change(event->target_node, index, seg->user_data);
-                    }
-                    aroma_node_invalidate(event->target_node);
-                    __segmented_request_redraw(user_data);
-                }
-                return true;
-            }
-            break;
-        default:
-            break;
+    AromaSegmented *button =
+        (AromaSegmented *)aroma_widget_alloc(sizeof(AromaSegmented));
+    if (!button)
+        return NULL;
+    memset(button, 0, sizeof(*button));
+    button->rect.x = m3_dp(x);
+    button->rect.y = m3_dp(y);
+    button->rect.width = width > 0 ? m3_dp(width) : m3_dp(360);
+    button->rect.height = height > 0 ? m3_dp(height) : m3_dp(40);
+    button->count = count;
+    button->multi_select = multi_select;
+    button->hovered = -1;
+    button->pressed = -1;
+    button->active_pointer = -1;
+    button->last_ms = aroma_time_now_ms();
+    for (int i = 0; i < count; ++i)
+        snprintf(button->labels[i], sizeof(button->labels[i]), "%s",
+                 labels[i] ? labels[i] : "");
+    if (!multi_select) {
+        button->selected[0] = true;
+        button->select_mix[0] = 1.0f;
     }
 
-    return false;
-}
-
-AromaNode* aroma_segmented_create(AromaNode* parent, int x, int y, int width, int height,
-                                  const char** labels, int count)
-{
-    if (!parent || !labels || count <= 0) return NULL;
-
-#ifdef __ANDROID__
-    x = aroma_android_dp_to_px(x);
-    y = aroma_android_dp_to_px(y);
-    width = aroma_android_dp_to_px(width);
-    height = aroma_android_dp_to_px(height);
-#endif
-
-    AromaSegmented* seg = (AromaSegmented*)aroma_widget_alloc(sizeof(AromaSegmented));
-    if (!seg) return NULL;
-
-    memset(seg, 0, sizeof(AromaSegmented));
-    seg->rect.x = x;
-    seg->rect.y = y;
-    seg->rect.width = width;
-    seg->rect.height = height;
-    seg->count = (count > AROMA_SEGMENTED_MAX) ? AROMA_SEGMENTED_MAX : count;
-    seg->selected_index = 0;
-    seg->active_pointer_id = -1;
-    seg->down_x = 0;
-    seg->down_y = 0;
-
-    AromaTheme theme = aroma_theme_get_global();
-    seg->track_color = theme.colors.surface;
-    seg->thumb_color = theme.colors.primary;
-    seg->text_color = theme.colors.text_primary;
-    seg->text_selected_color = theme.colors.surface;
-    seg->border_color = theme.colors.border;
-    seg->use_theme_colors = true;
-    seg->corner_radius = 8.0f;
-    seg->text_scale = 1.0f;
-
-    for (int i = 0; i < seg->count; i++) {
-        if (labels[i]) {
-            strncpy(seg->labels[i], labels[i], AROMA_SEGMENT_LABEL_MAX - 1);
-            seg->labels[i][AROMA_SEGMENT_LABEL_MAX - 1] = '\0';
-        } else {
-            seg->labels[i][0] = '\0';
-        }
-    }
-
-    AromaNode* node = __add_child_node(NODE_TYPE_WIDGET, parent, seg);
+    AromaNode *node = __add_child_node(NODE_TYPE_WIDGET, parent, button);
     if (!node) {
-        aroma_widget_free(seg);
+        aroma_widget_free(button);
         return NULL;
     }
-
+    node->destroy_cb = segmented_cleanup;
     aroma_node_set_draw_cb(node, aroma_segmented_draw);
-
-    if (!seg->font) {
-        AromaNode* root_node = parent;
-        while (root_node && root_node->parent_node) {
-            root_node = root_node->parent_node;
-        }
-        if (root_node && root_node->node_widget_ptr) {
-            struct AromaWindow* window_data = (struct AromaWindow*)root_node->node_widget_ptr;
-            for (int i = 0; i < g_window_count; ++i) {
-                if (g_windows[i].is_active && g_windows[i].window_id == window_data->window_id) {
-                    if (g_windows[i].default_font) {
-                        seg->font = g_windows[i].default_font;
-                    }
-                    break;
-                }
-            }
-        }
-    }
-
     aroma_node_invalidate(node);
-
     return node;
 }
 
-void aroma_segmented_set_selected(AromaNode* seg_node, int index)
+void aroma_segmented_set_icon(AromaNode *node, int index,
+                                     const char *icon, AromaFont *icon_font)
 {
-    if (!seg_node || !seg_node->node_widget_ptr) return;
-    AromaSegmented* seg = (AromaSegmented*)seg_node->node_widget_ptr;
+    if (!node || !node->node_widget_ptr)
+        return;
+    AromaSegmented *button = (AromaSegmented *)node->node_widget_ptr;
+    if (index < 0 || index >= button->count)
+        return;
+    snprintf(button->icons[index], sizeof(button->icons[index]), "%s",
+             icon ? icon : "");
+    button->item_icon_font[index] = icon_font;
+    aroma_node_invalidate(node);
+}
 
-    if (index < 0 || index >= seg->count || index >= AROMA_SEGMENTED_MAX) return;
+void aroma_segmented_set_item_selected(AromaNode *node, int index,
+                                         bool selected)
+{
+    if (!node || !node->node_widget_ptr)
+        return;
+    AromaSegmented *button = (AromaSegmented *)node->node_widget_ptr;
+    if (index < 0 || index >= button->count)
+        return;
+    if (!button->multi_select) {
+        if (selected) {
+            for (int i = 0; i < button->count; ++i)
+                button->selected[i] = i == index;
+        } else {
+            button->selected[index] = false;
+        }
+    } else {
+        button->selected[index] = selected;
+    }
+    button->last_ms = aroma_time_now_ms();
+    aroma_node_invalidate(node);
+}
 
-    if (seg->selected_index != index) {
-        seg->selected_index = index;
-        aroma_node_invalidate(seg_node);
+bool aroma_segmented_is_item_selected(AromaNode *node, int index)
+{
+    if (!node || !node->node_widget_ptr)
+        return false;
+    AromaSegmented *button = (AromaSegmented *)node->node_widget_ptr;
+    if (index < 0 || index >= button->count)
+        return false;
+    return button->selected[index];
+}
+
+int aroma_segmented_get_selected(AromaNode *node)
+{
+    if (!node || !node->node_widget_ptr)
+        return -1;
+    AromaSegmented *button = (AromaSegmented *)node->node_widget_ptr;
+    for (int i = 0; i < button->count; ++i) {
+        if (button->selected[i])
+            return i;
+    }
+    return -1;
+}
+
+void aroma_segmented_set_on_change(AromaNode *node,
+                                          AromaNavigationSelectCallback callback,
+                                          void *user_data)
+{
+    if (!node || !node->node_widget_ptr)
+        return;
+    AromaSegmented *button = (AromaSegmented *)node->node_widget_ptr;
+    button->on_change = callback;
+    button->user_data = user_data;
+}
+
+void aroma_segmented_set_font(AromaNode *node, AromaFont *font)
+{
+    if (!node || !node->node_widget_ptr)
+        return;
+    ((AromaSegmented *)node->node_widget_ptr)->font = font;
+    aroma_node_invalidate(node);
+}
+
+static int segment_index_at(AromaSegmented *button, int x, int y)
+{
+    if (!button || y < button->rect.y || y > button->rect.y + button->rect.height ||
+        x < button->rect.x || x >= button->rect.x + button->rect.width)
+        return -1;
+    int index = (x - button->rect.x) * button->count / button->rect.width;
+    if (index < 0)
+        index = 0;
+    if (index >= button->count)
+        index = button->count - 1;
+    return index;
+}
+
+static void segment_toggle(AromaNode *node, AromaSegmented *button,
+                           int index, void *user_data)
+{
+    if (index < 0 || index >= button->count)
+        return;
+    bool changed = false;
+    if (button->multi_select) {
+        button->selected[index] = !button->selected[index];
+        changed = true;
+    } else {
+        if (!button->selected[index]) {
+            for (int i = 0; i < button->count; ++i)
+                button->selected[i] = i == index;
+            changed = true;
+        }
+    }
+    if (changed) {
+        button->last_ms = aroma_time_now_ms();
+        if (button->on_change)
+            button->on_change(node, index, button->user_data);
+        aroma_node_invalidate(node);
+        m3_request_redraw(user_data);
     }
 }
 
-int aroma_segmented_get_selected(AromaNode* seg_node)
+static bool segmented_event(AromaEvent *event, void *user_data)
 {
-    if (!seg_node || !seg_node->node_widget_ptr) return -1;
-    AromaSegmented* seg = (AromaSegmented*)seg_node->node_widget_ptr;
-    return seg->selected_index;
+    if (!event || !event->target_node || !event->target_node->node_widget_ptr)
+        return false;
+    AromaSegmented *button =
+        (AromaSegmented *)event->target_node->node_widget_ptr;
+    int x = 0, y = 0;
+    if (!m3_event_point(event, &x, &y))
+        return false;
+    m3_adjust_for_scroll(event->target_node, &x, &y);
+    int index = segment_index_at(button, x, y);
+    bool changed = false;
+
+    switch (event->event_type) {
+    case EVENT_TYPE_MOUSE_ENTER:
+    case EVENT_TYPE_MOUSE_MOVE:
+        if (button->hovered != index) { button->hovered = index; changed = true; }
+        break;
+    case EVENT_TYPE_MOUSE_EXIT:
+        if (button->hovered != -1 || button->pressed != -1) {
+            button->hovered = -1;
+            button->pressed = -1;
+            changed = true;
+        }
+        break;
+    case EVENT_TYPE_MOUSE_CLICK:
+        if (index >= 0) { button->pressed = index; changed = true; }
+        break;
+    case EVENT_TYPE_MOUSE_RELEASE:
+        if (button->pressed != -1) {
+            int pressed = button->pressed;
+            button->pressed = -1;
+            changed = true;
+            if (index >= 0 && pressed == index) {
+                segment_toggle(event->target_node, button, index, user_data);
+                return true;
+            }
+        }
+        break;
+    case EVENT_TYPE_TOUCH_DOWN:
+        if (button->active_pointer == -1 && index >= 0) {
+            button->active_pointer = event->data.touch.id;
+            button->pressed = index;
+            button->hovered = index;
+            changed = true;
+        }
+        break;
+    case EVENT_TYPE_TOUCH_MOVE:
+        if (button->active_pointer == event->data.touch.id &&
+            button->hovered != index) {
+            button->hovered = index;
+            changed = true;
+        }
+        break;
+    case EVENT_TYPE_TOUCH_UP:
+        if (button->active_pointer == event->data.touch.id) {
+            button->active_pointer = -1;
+            button->pressed = -1;
+            button->hovered = -1;
+            changed = true;
+            if (index >= 0) {
+                segment_toggle(event->target_node, button, index, user_data);
+                return true;
+            }
+        }
+        break;
+    default:
+        break;
+    }
+
+    if (changed) {
+        aroma_node_invalidate(event->target_node);
+        m3_request_redraw(user_data);
+    }
+    return changed;
 }
 
-void aroma_segmented_set_on_change(AromaNode* seg_node,
-                                   void (*callback)(AromaNode*, int, void*),
-                                   void* user_data)
+bool aroma_segmented_setup_events(AromaNode *node,
+                                         void (*on_redraw_callback)(void *),
+                                         void *user_data)
 {
-    if (!seg_node || !seg_node->node_widget_ptr) return;
-    AromaSegmented* seg = (AromaSegmented*)seg_node->node_widget_ptr;
-    seg->on_change = callback;
-    seg->user_data = user_data;
-}
-
-void aroma_segmented_set_font(AromaNode* seg_node, AromaFont* font)
-{
-    if (!seg_node || !seg_node->node_widget_ptr) return;
-    AromaSegmented* seg = (AromaSegmented*)seg_node->node_widget_ptr;
-    seg->font = font;
-    aroma_node_invalidate(seg_node);
-}
-
-bool aroma_segmented_setup_events(AromaNode* seg_node, void (*on_redraw_callback)(void*), void* user_data)
-{
+    if (!node)
+        return false;
     (void)user_data;
-    if (!seg_node) return false;
-
-    aroma_event_subscribe(seg_node->node_id, EVENT_TYPE_MOUSE_MOVE,
-                          __segmented_handle_event, (void*)on_redraw_callback, 80);
-    aroma_event_subscribe(seg_node->node_id, EVENT_TYPE_MOUSE_EXIT,
-                          __segmented_handle_event, (void*)on_redraw_callback, 80);
-    aroma_event_subscribe(seg_node->node_id, EVENT_TYPE_TOUCH_DOWN,
-                          __segmented_handle_event, (void*)on_redraw_callback, 90);
-    aroma_event_subscribe(seg_node->node_id, EVENT_TYPE_TOUCH_UP,
-                          __segmented_handle_event, (void*)on_redraw_callback, 90);
-    aroma_event_subscribe(seg_node->node_id, EVENT_TYPE_TOUCH_MOVE,
-                          __segmented_handle_event, (void*)on_redraw_callback, 80);
-    aroma_event_subscribe(seg_node->node_id, EVENT_TYPE_MOUSE_CLICK,
-                          __segmented_handle_event, (void*)on_redraw_callback, 90);
+    void *ud = (void *)on_redraw_callback;
+    aroma_event_subscribe(node->node_id, EVENT_TYPE_MOUSE_ENTER, segmented_event, ud, 80);
+    aroma_event_subscribe(node->node_id, EVENT_TYPE_MOUSE_EXIT, segmented_event, ud, 80);
+    aroma_event_subscribe(node->node_id, EVENT_TYPE_MOUSE_MOVE, segmented_event, ud, 80);
+    aroma_event_subscribe(node->node_id, EVENT_TYPE_MOUSE_CLICK, segmented_event, ud, 80);
+    aroma_event_subscribe(node->node_id, EVENT_TYPE_MOUSE_RELEASE, segmented_event, ud, 80);
+    aroma_event_subscribe(node->node_id, EVENT_TYPE_TOUCH_DOWN, segmented_event, ud, 80);
+    aroma_event_subscribe(node->node_id, EVENT_TYPE_TOUCH_UP, segmented_event, ud, 80);
+    aroma_event_subscribe(node->node_id, EVENT_TYPE_TOUCH_MOVE, segmented_event, ud, 80);
     return true;
 }
 
-void aroma_segmented_draw(AromaNode* seg_node, size_t window_id)
+void aroma_segmented_draw(AromaNode *node, size_t window_id)
 {
-    if (!seg_node || !seg_node->node_widget_ptr) return;
-    if (aroma_node_is_hidden(seg_node)) return;
+    if (!node || !node->node_widget_ptr || aroma_node_is_hidden(node) ||
+        !m3_node_is_visible(node))
+        return;
+    AromaSegmented *button =
+        (AromaSegmented *)node->node_widget_ptr;
+    if (button->count <= 0)
+        return;
+    AromaGraphicsInterface *gfx = aroma_backend_abi.get_graphics_interface();
+    if (!gfx || !gfx->fill_rectangle)
+        return;
 
-    AromaSegmented* seg = (AromaSegmented*)seg_node->node_widget_ptr;
+    float dt = m3_frame_dt(&button->last_ms);
+    bool animating = false;
+    for (int i = 0; i < button->count; ++i) {
+        animating |= m3_approach(&button->hover_mix[i],
+                                 button->hovered == i ? 1.0f : 0.0f,
+                                 dt, 20.0f);
+        animating |= m3_approach(&button->press_mix[i],
+                                 button->pressed == i ? 1.0f : 0.0f,
+                                 dt, 24.0f);
+        animating |= m3_approach(&button->select_mix[i],
+                                 button->selected[i] ? 1.0f : 0.0f,
+                                 dt, 18.0f);
+    }
+    m3_ticker_set(&button->ticker, node, animating);
 
-    if (seg->count <= 0 || seg->count > AROMA_SEGMENTED_MAX) return;
+    AromaTheme theme = m3_theme();
+    uint32_t surface = theme.colors.surface;
+    uint32_t selected_bg = m3_secondary_container();
+    uint32_t outline = theme.colors.border;
+    uint32_t text = theme.colors.text_primary;
+    uint32_t text_selected = m3_on_secondary_container();
+    AromaFont *font = button->font ? button->font : m3_default_font(node);
+    AromaFont *icon_font = button->icon_font ? button->icon_font : font;
 
-#ifndef ESP32
-    if (!seg->font) {
-        for (int i = 0; i < g_window_count; ++i) {
-            if (i >= AROMA_MAX_WINDOWS) break;
-            if (g_windows[i].is_active && g_windows[i].window_id == window_id && g_windows[i].default_font) {
-                seg->font = g_windows[i].default_font;
-                break;
-            }
+    segment_fill(gfx, window_id, button->rect.x, button->rect.y,
+                 button->rect.width, button->rect.height, surface, true, true);
+
+    int left = button->rect.x;
+    int h = button->rect.height;
+    for (int i = 0; i < button->count; ++i) {
+        int right = button->rect.x + button->rect.width * (i + 1) / button->count;
+        int w = right - left;
+        bool selected = button->selected[i];
+        float selected_mix = button->select_mix[i];
+        float hover_mix = button->hover_mix[i];
+        float press_mix = button->press_mix[i];
+        uint32_t fill = aroma_color_blend(surface, selected_bg, selected_mix);
+        fill = m3_state_color(fill, selected ? text_selected : text,
+                              0.08f * hover_mix + 0.12f * press_mix);
+        if (selected_mix > 0.002f || hover_mix > 0.002f || press_mix > 0.002f)
+            segment_fill(gfx, window_id, left, button->rect.y, w, h, fill,
+                         i == 0, i == button->count - 1);
+        if (i > 0)
+            gfx->fill_rectangle(window_id, left, button->rect.y,
+                                m3_dp(1), button->rect.height,
+                                m3_outline_variant(), false, 0.0f);
+
+        float scale = 1.0f;
+        if (font) {
+            int fpx = aroma_font_get_px_size(font);
+            if (fpx > 0)
+                scale = (float)m3_dp(14) / (float)fpx;
+            if (scale > 1.0f)
+                scale = 1.0f;
+            if (scale < 0.55f)
+                scale = 0.55f;
         }
-    }
-#endif
 
-    AromaGraphicsInterface* gfx = aroma_backend_abi.get_graphics_interface();
-    if (!gfx || !gfx->fill_rectangle || !gfx->render_text) return;
-
-    if (seg->use_theme_colors) {
-        AromaTheme theme = aroma_theme_get_global();
-        seg->track_color = theme.colors.surface;
-        seg->thumb_color = theme.colors.primary;
-        seg->text_color = theme.colors.text_primary;
-        seg->text_selected_color = theme.colors.surface;
-        seg->border_color = theme.colors.border;
-    }
-
-    gfx->fill_rectangle(window_id, seg->rect.x, seg->rect.y, seg->rect.width,
-                        seg->rect.height, seg->track_color, false, seg->corner_radius);
-    if (gfx->draw_hollow_rectangle) {
-        gfx->draw_hollow_rectangle(window_id, seg->rect.x, seg->rect.y, seg->rect.width,
-                                   seg->rect.height, seg->border_color, 1, false, seg->corner_radius);
-    }
-
-    int seg_width = seg->rect.width / seg->count;
-    if (seg_width <= 0) seg_width = 1;
-
-    for (int i = 0; i < seg->count; i++) {
-        int x = seg->rect.x + i * seg_width;
-        int w = (i == seg->count - 1) ? (seg->rect.x + seg->rect.width - x) : seg_width;
-        if (w <= 0) w = 1;
-
-        bool selected = (i == seg->selected_index);
-
-        if (selected) {
-            int pad = 2;
-            gfx->fill_rectangle(window_id, x + pad, seg->rect.y + pad, w - pad * 2,
-                                seg->rect.height - pad * 2, seg->thumb_color, false,
-                                seg->corner_radius > 2.0f ? seg->corner_radius - 2.0f : 0.0f);
+        int content_x = left;
+        int content_w = w;
+        bool have_leading = button->icons[i][0] != '\0';
+        uint32_t content_color = aroma_color_blend(
+            text, text_selected, selected_mix);
+        if (have_leading) {
+            AromaFont *ifont = button->item_icon_font[i] ? button->item_icon_font[i]
+                                                         : icon_font;
+            int icon_cx = content_x + m3_dp(20);
+            m3_draw_icon(window_id, ifont, button->icons[i], icon_cx,
+                         button->rect.y + h / 2, m3_dp(18), content_color);
+            content_x += m3_dp(32);
+            content_w -= m3_dp(32);
         }
-
-        if (seg->font && gfx->render_text && seg->labels[i][0] != '\0') {
-            uint32_t text_color = selected ? seg->text_selected_color : seg->text_color;
-            int raw_w = aroma_font_get_line_width(seg->font, seg->labels[i]);
-
-
-            float fit_scale = seg->text_scale;
-            int avail = w - 12;
-            if (raw_w > 0 && avail > 0) {
-                float need = (float)raw_w * seg->text_scale;
-                if (need > (float)avail) {
-                    fit_scale = seg->text_scale * ((float)avail / need);
-                    if (fit_scale < seg->text_scale * 0.6f)
-                        fit_scale = seg->text_scale * 0.6f;
-                }
-            }
-            int text_w = (int)(raw_w * fit_scale);
-            int line_height = (int)(aroma_font_get_line_height(seg->font) * fit_scale);
-            int text_x = x + (w - text_w) / 2;
-            int text_y = seg->rect.y + (seg->rect.height - line_height) / 2;
-            gfx->render_text(window_id, seg->font, seg->labels[i],
-                             text_x, text_y, text_color, fit_scale);
-        }
+        m3_draw_text_centered(window_id, font, button->labels[i], content_x,
+                              button->rect.y, content_w, h, content_color,
+                              scale);
+        left = right;
     }
+
+    gfx->draw_hollow_rectangle(window_id, button->rect.x, button->rect.y,
+                               button->rect.width, button->rect.height, outline,
+                               m3_dp(1), true, h * 0.5f);
 }
 
-void aroma_segmented_destroy(AromaNode* seg_node)
+void aroma_segmented_destroy(AromaNode *node)
 {
-    if (!seg_node) return;
+    if (node)
+        __destroy_node(node);
+}
 
-    if (seg_node->node_widget_ptr) {
-        AromaSegmented* seg = (AromaSegmented*)seg_node->node_widget_ptr;
-        aroma_widget_free(seg);
-        seg_node->node_widget_ptr = NULL;
-    }
+/* Original single-select entry point. */
+AromaNode *aroma_segmented_create(AromaNode *parent, int x, int y, int width,
+                                  int height, const char **labels, int count)
+{
+    return aroma_segmented_create_ex(parent, x, y, width, height,
+                                     (const char *const *)labels, count, false);
+}
+
+/* Old API selected by index.  Force exactly one segment for compatibility. */
+void aroma_segmented_set_selected(AromaNode *node, int index)
+{
+    if (!node || !node->node_widget_ptr)
+        return;
+    AromaSegmented *button = (AromaSegmented *)node->node_widget_ptr;
+    if (index < 0 || index >= button->count)
+        return;
+    for (int i = 0; i < button->count; ++i)
+        aroma_segmented_set_item_selected(node, i, i == index);
+    aroma_segmented_set_item_selected(node, index, true);
 }

@@ -50,6 +50,7 @@
 #include "test_aroma_chip.h"
 #include "test_aroma_selection.h"
 #include "test_aroma_segmented.h"
+#include "test_aroma_material3.h"
 #include "test_aroma_3dviewer.h"
 #include "test_aroma_overlays.h"
 #include "test_aroma_display.h"
@@ -139,6 +140,8 @@ int main(void)
     run_selection_tests(&passed, &failed);
     tally(passed, failed);
     run_segmented_tests(&passed, &failed);
+    tally(passed, failed);
+    run_material3_tests(&passed, &failed);
     tally(passed, failed);
     run_3dviewer_tests(&passed, &failed);
     tally(passed, failed);

@@ -1,4 +1,5 @@
 #include "widgets/aroma_chip.h"
+#include "core/aroma_node.h"
 #include "core/aroma_logger.h"
 #include "core/aroma_slab_alloc.h"
 #include "core/aroma_style.h"
@@ -115,8 +116,23 @@ static bool __chip_handle_event(AromaEvent *event, void *user_data)
         return false;
 
     AromaRect r = chip->rect;
-    bool in_bounds = (event->data.mouse.x >= r.x && event->data.mouse.x <= r.x + r.width &&
-                      event->data.mouse.y >= r.y && event->data.mouse.y <= r.y + r.height);
+    int mx = event->data.mouse.x;
+    int my = event->data.mouse.y;
+    AromaNode *ancestor = event->target_node->parent_node;
+    while (ancestor)
+    {
+        if (ancestor->node_type == NODE_TYPE_CONTAINER &&
+            aroma_container_is_scrollable(ancestor))
+        {
+            int scroll_x = 0, scroll_y = 0;
+            aroma_container_get_effective_scroll(ancestor, &scroll_x, &scroll_y);
+            mx += scroll_x;
+            my += scroll_y;
+        }
+        ancestor = ancestor->parent_node;
+    }
+    bool in_bounds = (mx >= r.x && mx <= r.x + r.width &&
+                      my >= r.y && my <= r.y + r.height);
 
     switch (event->event_type)
     {
@@ -153,6 +169,9 @@ static bool __chip_handle_event(AromaEvent *event, void *user_data)
                 {
                     chip->selected = !chip->selected;
                 }
+                aroma_node_set_accessibility_state(
+                    event->target_node, AROMA_ACCESSIBILITY_STATE_SELECTED,
+                    chip->selected);
                 if (chip->callback)
                 {
                     chip->callback(chip->user_data);
@@ -315,6 +334,11 @@ y = aroma_android_dp_to_px(y);
         return NULL;
     }
     aroma_node_set_draw_cb(node, aroma_chip_draw);
+    aroma_node_set_accessibility_role(
+        node, chip->type == CHIP_TYPE_FILTER || chip->type == CHIP_TYPE_INPUT
+                  ? AROMA_ACCESSIBILITY_ROLE_TOGGLE_BUTTON
+                  : AROMA_ACCESSIBILITY_ROLE_BUTTON);
+    aroma_node_set_accessibility_label(node, chip->label);
 
     aroma_event_subscribe(node->node_id, EVENT_TYPE_MOUSE_ENTER, __chip_handle_event, NULL, 60);
     aroma_event_subscribe(node->node_id, EVENT_TYPE_MOUSE_EXIT, __chip_handle_event, NULL, 60);
@@ -347,6 +371,8 @@ void aroma_chip_set_selected(AromaNode *chip_node, bool selected)
     if (!chip)
         return;
     chip->selected = selected;
+    aroma_node_set_accessibility_state(
+        chip_node, AROMA_ACCESSIBILITY_STATE_SELECTED, selected);
     aroma_node_invalidate(chip_node);
 }
 
@@ -358,6 +384,8 @@ void aroma_chip_set_enabled(AromaNode *chip_node, bool enabled)
     if (!chip)
         return;
     chip->is_enabled = enabled;
+    aroma_node_set_accessibility_state(
+        chip_node, AROMA_ACCESSIBILITY_STATE_DISABLED, !enabled);
     chip->state_layer_opacity = 0.0f;
     aroma_node_invalidate(chip_node);
 }

@@ -40,7 +40,6 @@ add_library(aroma
     widgets/aroma_button.c
     widgets/aroma_slider.c
     widgets/aroma_switch.c
-    widgets/aroma_textbox.c
     widgets/aroma_code_editor.c
     widgets/aroma_dropdown.c
     widgets/aroma_checkbox.c
@@ -79,6 +78,19 @@ add_library(aroma
     widgets/aroma_timepicker.c
     widgets/aroma_stepper.c
     widgets/aroma_carousel.c
+    widgets/aroma_m3_common.c
+    widgets/aroma_badge.c
+    widgets/aroma_top_app_bar.c
+    widgets/aroma_navigation_bar.c
+    widgets/aroma_navigation_rail.c
+    widgets/aroma_navigation_drawer.c
+    widgets/aroma_bottom_sheet.c
+    widgets/aroma_search_bar.c
+    widgets/aroma_bottom_app_bar.c
+    widgets/aroma_side_sheet.c
+    widgets/aroma_textbox.c
+    widgets/aroma_pull_to_refresh.c
+    widgets/aroma_search_view.c
 )
 
 target_include_directories(aroma
@@ -305,7 +317,7 @@ elseif(EMSCRIPTEN)
         backends/graphics/aroma_graphics_emscripten_stub.c
     )
     target_compile_definitions(aroma PUBLIC AROMA_USE_EMSCRIPTEN)
-    target_link_options(aroma PUBLIC "-sUSE_WEBGL2=1" "-sASYNCIFY=1")
+    target_link_options(aroma PUBLIC "-sUSE_WEBGL2=1" "-sASYNCIFY=1" "-sFETCH=1" "-sMINIFY_HTML=0")
 elseif(ENABLE_GLFW)
     target_sources(aroma PRIVATE backends/platforms/aroma_platform_glfw.c)
     target_link_libraries(aroma PRIVATE glfw)

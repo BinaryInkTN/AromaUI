@@ -101,7 +101,7 @@ static void dp_adjust(AromaEvent *e, int *x, int *y)
     while (cur) {
         if (aroma_container_is_scrollable(cur)) {
             int sx, sy;
-            aroma_container_get_scroll(cur, &sx, &sy);
+            aroma_container_get_effective_scroll(cur, &sx, &sy);
             *x += sx;
             *y += sy;
         }
@@ -337,7 +337,7 @@ static bool dp_field_screen(AromaNode *node, AromaDatePicker *d,
     while (cur) {
         if (aroma_container_is_scrollable(cur)) {
             int sx = 0, sy = 0;
-            aroma_container_get_scroll(cur, &sx, &sy);
+            aroma_container_get_effective_scroll(cur, &sx, &sy);
             out->x -= sx;
             out->y -= sy;
             AromaRect *viewport = aroma_node_get_rect(cur);

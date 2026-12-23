@@ -1771,6 +1771,7 @@ static bool save_file_ex(int index, bool quiet)
     }
     log_add("workspace/applyEdit", "Saved %s (%zu bytes)", file->path,
             file->text ? strlen(file->text) : 0u);
+    ide_plugins_fire_file_save(file->path);
     draw_tabs();
     draw_sidebar();
     draw_status();
@@ -4622,6 +4623,7 @@ static void ide_open_file(int index, bool force)
 
     s_active_file = index;
     IdeFile *file = &ide_files[index];
+    ide_plugins_fire_file_open(file->path);
 
     markdown_preview_destroy();
 

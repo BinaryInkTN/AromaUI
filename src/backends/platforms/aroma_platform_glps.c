@@ -9,6 +9,9 @@
 #include "glps_window_manager.h"
 #include <stdbool.h>
 #include <ctype.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
 #include "core/aroma_logger.h"
 #include "aroma_abi.h"
 #include "backends/graphics/aroma_graphics_interface.h"
@@ -18,6 +21,7 @@
 #ifdef GLPS_USE_X11
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/Xatom.h>
 #include <X11/cursorfont.h>
 #endif
 
@@ -103,6 +107,10 @@ static int glps_window_resize_edges_at(size_t window_id, int x, int y);
 static bool glps_begin_window_resize(size_t window_id, int edges);
 static void glps_update_window_resize(size_t window_id);
 static void glps_end_window_resize(void);
+#ifdef GLPS_USE_X11
+static void glps_x11_clipboard_pump(void);
+static void glps_x11_clipboard_shutdown(void);
+#endif
 
 static void glps_window_close_callback(size_t window_id, void *data)
 {
@@ -334,6 +342,8 @@ static void shift_window_input_state(size_t removed_id)
     platform_ctx.mapped_cursor[AROMA_MAX_WINDOWS - 1] = -1;
 }
 
+static uint64_t s_mouse_capture_id[AROMA_MAX_WINDOWS];
+
 static bool queue_mouse_event(size_t window_id, AromaEventType type,
                               double mouse_x, double mouse_y, uint8_t button)
 {
@@ -347,12 +357,48 @@ static bool queue_mouse_event(size_t window_id, AromaEventType type,
         return false;
     }
 
-    AromaNode *target = aroma_event_hit_test(root, (int)mouse_x, (int)mouse_y);
-    uint64_t target_id = target ? target->node_id : root->node_id;
-    AromaEvent *event = aroma_event_create_mouse(type, target_id, (int)mouse_x, (int)mouse_y, button);
+    uint64_t capture_id = 0;
+    if (window_id < AROMA_MAX_WINDOWS &&
+        (type == EVENT_TYPE_MOUSE_MOVE || type == EVENT_TYPE_MOUSE_RELEASE))
+        capture_id = s_mouse_capture_id[window_id];
+
+    AromaEvent *event = NULL;
+    uint64_t target_id = 0;
+    if (capture_id)
+    {
+        event = aroma_event_create_mouse(type, capture_id,
+                                         (int)mouse_x, (int)mouse_y, button);
+        if (event && aroma_node_is_hidden(event->target_node))
+        {
+            aroma_event_destroy(event);
+            event = NULL;
+        }
+        if (!event && window_id < AROMA_MAX_WINDOWS)
+            s_mouse_capture_id[window_id] = 0;
+    }
+
+    if (!event)
+    {
+        AromaNode *target = aroma_event_hit_test(root, (int)mouse_x, (int)mouse_y);
+        target_id = target ? target->node_id : root->node_id;
+        event = aroma_event_create_mouse(type, target_id,
+                                         (int)mouse_x, (int)mouse_y, button);
+    }
     if (!event)
     {
         return false;
+    }
+
+    /* Keep delivering moves and the release to the node that received the
+     * press.  Without this, leaving a widget mid-drag (pull-to-refresh,
+     * sliders, scroll containers) hands the gesture to whatever happens to
+     * be under the pointer, so the original widget never sees its release. */
+    if (window_id < AROMA_MAX_WINDOWS)
+    {
+        if (type == EVENT_TYPE_MOUSE_CLICK)
+            s_mouse_capture_id[window_id] = event->target_node_id;
+        else if (type == EVENT_TYPE_MOUSE_RELEASE)
+            s_mouse_capture_id[window_id] = 0;
     }
 
     event->data.mouse.delta_x = (int)(mouse_x - window_mouse_x(window_id));
@@ -912,6 +958,15 @@ static bool ensure_glps_initialized(void)
     if (platform_ctx.glps_initialized)
         return true;
 
+#ifdef GLPS_USE_X11
+    /* Mesa can infer Wayland from the desktop session even though GLPS uses X11. */
+    if (setenv("EGL_PLATFORM", "x11", 1) != 0)
+    {
+        LOG_CRITICAL("Failed to select the X11 EGL platform");
+        return false;
+    }
+#endif
+
     platform_ctx.wm = glps_wm_init();
     if (!platform_ctx.wm)
     {
@@ -1049,6 +1104,11 @@ bool run_event_loop()
     if (win_count == 0)
         return false;
 
+    /* Serve clipboard selection requests on our own X11 connection. */
+#ifdef GLPS_USE_X11
+    glps_x11_clipboard_pump();
+#endif
+
     /* glps_wm_should_close() calls wl_display_dispatch internally and can
      * return true transiently while a window swap is in progress (the old
      * window was just destroyed but a new one already exists in GLPS).
@@ -1082,6 +1142,9 @@ void swap_buffers(size_t window_id)
 
 void shutdown()
 {
+#ifdef GLPS_USE_X11
+    glps_x11_clipboard_shutdown();
+#endif
     if (!platform_ctx.wm)
     {
         LOG_ERROR("Window manager not initialized. Cannot shutdown.");
@@ -1163,10 +1226,233 @@ static void *glps_get_display()
     return glps_wm_get_display(platform_ctx.wm);
 }
 
+#ifdef GLPS_USE_X11
+/* GLPS's X11 clipboard only uses CUT_BUFFER0, which modern toolkits do not
+ * read or write.  Keep a tiny private X11 connection for the CLIPBOARD
+ * selection so copy/paste works with browsers, editors, and terminals too. */
+static Display *g_clip_display = NULL;
+static Window g_clip_window = None;
+static Atom g_clip_clipboard = None;
+static Atom g_clip_utf8 = None;
+static Atom g_clip_targets = None;
+static Atom g_clip_text_plain = None;
+static char *g_clip_text = NULL;
+static size_t g_clip_text_len = 0;
+
+static void glps_x11_clipboard_clear_text(void)
+{
+    free(g_clip_text);
+    g_clip_text = NULL;
+    g_clip_text_len = 0;
+}
+
+static bool glps_x11_clipboard_init(void)
+{
+    if (g_clip_display)
+        return true;
+    Display *display = XOpenDisplay(NULL);
+    if (!display)
+        return false;
+    g_clip_clipboard = XInternAtom(display, "CLIPBOARD", False);
+    g_clip_utf8 = XInternAtom(display, "UTF8_STRING", False);
+    g_clip_targets = XInternAtom(display, "TARGETS", False);
+    g_clip_text_plain =
+        XInternAtom(display, "text/plain;charset=utf-8", False);
+    g_clip_window = XCreateSimpleWindow(display, DefaultRootWindow(display), 0,
+                                        0, 1, 1, 0, 0, 0);
+    if (g_clip_window == None) {
+        XCloseDisplay(display);
+        return false;
+    }
+    g_clip_display = display;
+    return true;
+}
+
+static void glps_x11_clipboard_handle_request(
+    const XSelectionRequestEvent *request)
+{
+    if (!g_clip_display || !request || request->requestor == None)
+        return;
+    Display *display = g_clip_display;
+    XSelectionEvent reply;
+    memset(&reply, 0, sizeof(reply));
+    reply.type = SelectionNotify;
+    reply.display = request->display;
+    reply.requestor = request->requestor;
+    reply.selection = request->selection;
+    reply.target = request->target;
+    reply.time = request->time;
+    reply.property = None;
+
+    Atom property =
+        request->property != None ? request->property : request->target;
+    if (request->selection == g_clip_clipboard && request->target != None) {
+        if (request->target == g_clip_targets) {
+            Atom supported[4] = {g_clip_targets, g_clip_utf8, XA_STRING,
+                                 g_clip_text_plain};
+            XChangeProperty(display, request->requestor, property, XA_ATOM, 32,
+                            PropModeReplace, (unsigned char *)supported, 4);
+            reply.property = property;
+        } else if (g_clip_text &&
+                   (request->target == g_clip_utf8 ||
+                    request->target == g_clip_text_plain ||
+                    request->target == XA_STRING)) {
+            Atom type = request->target == XA_STRING ? XA_STRING : g_clip_utf8;
+            XChangeProperty(display, request->requestor, property, type, 8,
+                            PropModeReplace, (unsigned char *)g_clip_text,
+                            (int)g_clip_text_len);
+            reply.property = property;
+        }
+    }
+    XSendEvent(display, request->requestor, False, NoEventMask,
+               (XEvent *)&reply);
+    XFlush(display);
+}
+
+static void glps_x11_clipboard_pump(void)
+{
+    if (!g_clip_display)
+        return;
+    while (XPending(g_clip_display) > 0) {
+        XEvent event;
+        XNextEvent(g_clip_display, &event);
+        if (event.type == SelectionRequest) {
+            glps_x11_clipboard_handle_request(&event.xselectionrequest);
+        } else if (event.type == SelectionClear &&
+                   event.xselectionclear.window == g_clip_window &&
+                   event.xselectionclear.selection == g_clip_clipboard) {
+            glps_x11_clipboard_clear_text();
+        }
+    }
+}
+
+static bool glps_x11_clipboard_get_cut_buffer(char *buffer,
+                                              size_t buffer_size)
+{
+    Display *display = g_clip_display;
+    Atom cut_buffer = XInternAtom(display, "CUT_BUFFER0", False);
+    if (cut_buffer == None)
+        return false;
+    Atom type = None;
+    int format = 0;
+    unsigned long nitems = 0, bytes_after = 0;
+    unsigned char *prop = NULL;
+    if (XGetWindowProperty(display, DefaultRootWindow(display), cut_buffer, 0,
+                           (long)((buffer_size + 3) / 4), False,
+                           AnyPropertyType, &type, &format, &nitems,
+                           &bytes_after, &prop) != Success ||
+        !prop)
+        return false;
+    bool ok = false;
+    if (format == 8 && nitems > 0) {
+        size_t copy = (size_t)nitems < buffer_size - 1 ? (size_t)nitems
+                                                       : buffer_size - 1;
+        memcpy(buffer, prop, copy);
+        buffer[copy] = '\0';
+        ok = copy > 0;
+    }
+    XFree(prop);
+    return ok;
+}
+
+/* Returns true when the owner answered (even with empty text). */
+static bool glps_x11_clipboard_request(Atom target, char *buffer,
+                                       size_t buffer_size)
+{
+    Display *display = g_clip_display;
+    Atom property = g_clip_clipboard;
+    XDeleteProperty(display, g_clip_window, property);
+    XConvertSelection(display, g_clip_clipboard, target, property,
+                      g_clip_window, CurrentTime);
+    XFlush(display);
+    for (int attempt = 0; attempt < 300; ++attempt) {
+        while (XPending(display) > 0) {
+            XEvent event;
+            XNextEvent(display, &event);
+            if (event.type == SelectionRequest) {
+                glps_x11_clipboard_handle_request(&event.xselectionrequest);
+            } else if (event.type == SelectionNotify &&
+                       event.xselection.requestor == g_clip_window &&
+                       event.xselection.selection == g_clip_clipboard &&
+                       event.xselection.target == target) {
+                if (event.xselection.property == None)
+                    return false;
+                Atom type = None;
+                int format = 0;
+                unsigned long nitems = 0, bytes_after = 0;
+                unsigned char *prop = NULL;
+                if (XGetWindowProperty(
+                        display, g_clip_window, event.xselection.property, 0,
+                        (long)((buffer_size + 3) / 4), False, AnyPropertyType,
+                        &type, &format, &nitems, &bytes_after,
+                        &prop) == Success &&
+                    prop) {
+                    if (format == 8 && nitems > 0) {
+                        size_t copy =
+                            (size_t)nitems < buffer_size - 1
+                                ? (size_t)nitems
+                                : buffer_size - 1;
+                        memcpy(buffer, prop, copy);
+                        buffer[copy] = '\0';
+                    }
+                    XFree(prop);
+                }
+                XDeleteProperty(display, g_clip_window,
+                                event.xselection.property);
+                return true;
+            }
+        }
+        struct timespec pause = {0, 1000000}; /* 1 ms */
+        nanosleep(&pause, NULL);
+    }
+    return false;
+}
+
+static void glps_x11_clipboard_shutdown(void)
+{
+    if (g_clip_display) {
+        if (g_clip_window != None) {
+            if (XGetSelectionOwner(g_clip_display, g_clip_clipboard) ==
+                g_clip_window)
+                XSetSelectionOwner(g_clip_display, g_clip_clipboard, None,
+                                   CurrentTime);
+            XDestroyWindow(g_clip_display, g_clip_window);
+            XSync(g_clip_display, False);
+        }
+        XCloseDisplay(g_clip_display);
+    }
+    g_clip_display = NULL;
+    g_clip_window = None;
+    g_clip_clipboard = None;
+    g_clip_utf8 = None;
+    g_clip_targets = None;
+    g_clip_text_plain = None;
+    glps_x11_clipboard_clear_text();
+}
+#endif
+
 static void glps_set_clipboard_text(const char *text)
 {
     if (!platform_ctx.wm || !text)
         return;
+#ifdef GLPS_USE_X11
+    if (glps_x11_clipboard_init()) {
+        glps_x11_clipboard_pump();
+        size_t len = strlen(text);
+        char *copy = (char *)malloc(len + 1);
+        if (!copy)
+            return;
+        memcpy(copy, text, len + 1);
+        glps_x11_clipboard_clear_text();
+        g_clip_text = copy;
+        g_clip_text_len = len;
+        XSetSelectionOwner(g_clip_display, g_clip_clipboard, g_clip_window,
+                           CurrentTime);
+        XStoreBytes(g_clip_display, text, (int)len);
+        XSync(g_clip_display, False);
+        return;
+    }
+#endif
     glps_wm_attach_to_clipboard(platform_ctx.wm, "text/plain", (char *)text);
 }
 
@@ -1174,6 +1460,27 @@ static bool glps_get_clipboard_text(char *buffer, size_t buffer_size)
 {
     if (!platform_ctx.wm || !buffer || buffer_size == 0)
         return false;
+    buffer[0] = '\0';
+#ifdef GLPS_USE_X11
+    if (glps_x11_clipboard_init()) {
+        Display *display = g_clip_display;
+        glps_x11_clipboard_pump();
+        Atom owner = XGetSelectionOwner(display, g_clip_clipboard);
+        if (owner == None)
+            return glps_x11_clipboard_get_cut_buffer(buffer, buffer_size);
+        if (owner == g_clip_window && g_clip_text) {
+            size_t copy = g_clip_text_len < buffer_size - 1
+                              ? g_clip_text_len
+                              : buffer_size - 1;
+            memcpy(buffer, g_clip_text, copy);
+            buffer[copy] = '\0';
+            return buffer[0] != '\0';
+        }
+        if (!glps_x11_clipboard_request(g_clip_utf8, buffer, buffer_size))
+            glps_x11_clipboard_request(XA_STRING, buffer, buffer_size);
+        return buffer[0] != '\0';
+    }
+#endif
     glps_wm_get_from_clipboard(platform_ctx.wm, buffer, buffer_size);
     return buffer[0] != '\0';
 }

@@ -1,4 +1,5 @@
 #include "aroma_ui.h"
+#include "aroma_animation.h"
 #include "core/aroma_common.h"
 #include "core/aroma_node.h"
 #include "core/aroma_event.h"
@@ -17,10 +18,13 @@
 #include "backends/platforms/aroma_platform_interface.h"
 #include "aroma_ubuntu_font.h"
 #include <stdlib.h>
+#include <stdio.h>
 #include <stdbool.h>
+#include <inttypes.h>
 #include <string.h>
 #include <limits.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include <math.h>
 
 #ifdef __EMSCRIPTEN__
@@ -68,6 +72,11 @@ static void *g_back_callback_data = NULL;
 static AromaWindowCloseCallback g_window_close_callback = NULL;
 static void *g_window_close_callback_data = NULL;
 static bool g_custom_titlebar_default = true;
+static bool g_focus_transition_active = false;
+static bool g_focus_transition_pending = false;
+static AromaNode *g_pending_focus_node = NULL;
+
+static inline bool node_hidden_including_ancestors(const AromaNode *node);
 
 static void window_update_callback(size_t window_id, void *data);
 static void render_dirty_window_internal(size_t window_id, uint32_t clear_color);
@@ -79,6 +88,7 @@ static void collect_draw_tasks(struct AromaNode *node, AromaDrawTask *tasks,
                                const AromaRect *clip);
 
 extern AromaNodeDrawFn aroma_3d_viewer_get_draw_cb(void);
+extern void aroma_animation_commit_pending_no_frame(void);
 
 static int draw_task_compare(const void *a, const void *b);
 
@@ -110,6 +120,155 @@ static bool node_belongs_to_root(const AromaNode *node, const AromaNode *root)
         current = current->parent_node;
     }
     return false;
+}
+
+static void dispatch_node_focus_event(AromaNode *node, AromaEventType type)
+{
+    if (!node || !aroma_event_get_root())
+        return;
+    AromaEvent *event = aroma_event_create(type, node->node_id);
+    if (!event)
+    {
+        LOG_WARNING("Failed to create focus event for node %" PRIu64 ".",
+                    node->node_id);
+        return;
+    }
+    aroma_event_dispatch(event);
+    aroma_event_destroy(event);
+}
+
+static void scroll_node_into_view(AromaNode *node)
+{
+    AromaRect *node_bounds = aroma_node_get_rect(node);
+    if (!node_bounds || node_bounds->width <= 0 || node_bounds->height <= 0)
+        return;
+
+    for (AromaNode *ancestor = node->parent_node; ancestor;
+         ancestor = ancestor->parent_node)
+    {
+        if (!aroma_container_is_scrollable(ancestor))
+            continue;
+        AromaRect *viewport = aroma_node_get_rect(ancestor);
+        if (!viewport || viewport->width <= 0 || viewport->height <= 0)
+            continue;
+
+        AromaRect content_bounds = *node_bounds;
+        for (AromaNode *inner = node->parent_node;
+             inner && inner != ancestor; inner = inner->parent_node)
+        {
+            if (!aroma_container_is_scrollable(inner))
+                continue;
+            int inner_x = 0;
+            int inner_y = 0;
+            aroma_container_get_effective_scroll(inner, &inner_x, &inner_y);
+            content_bounds.x -= inner_x;
+            content_bounds.y -= inner_y;
+        }
+
+        int scroll_x = 0;
+        int scroll_y = 0;
+        aroma_container_get_scroll(ancestor, &scroll_x, &scroll_y);
+        int visible_left = viewport->x + scroll_x;
+        int visible_top = viewport->y + scroll_y;
+        if (content_bounds.x < visible_left)
+            scroll_x = content_bounds.x - viewport->x;
+        else if (content_bounds.x + content_bounds.width >
+                 visible_left + viewport->width)
+            scroll_x = content_bounds.x + content_bounds.width -
+                       viewport->x - viewport->width;
+        if (content_bounds.y < visible_top)
+            scroll_y = content_bounds.y - viewport->y;
+        else if (content_bounds.y + content_bounds.height >
+                 visible_top + viewport->height)
+            scroll_y = content_bounds.y + content_bounds.height -
+                       viewport->y - viewport->height;
+
+        aroma_container_set_scroll(ancestor, scroll_x, scroll_y);
+    }
+}
+
+void aroma_ui_set_focused_node(AromaNode *node)
+{
+    if (node &&
+        ((node->accessibility_state & AROMA_ACCESSIBILITY_STATE_DISABLED) ||
+         node_hidden_including_ancestors(node)))
+        return;
+    if (g_focus_transition_active)
+    {
+        g_pending_focus_node = node;
+        g_focus_transition_pending = true;
+        return;
+    }
+
+    g_focus_transition_active = true;
+    AromaNode *target = node;
+    unsigned int transitions = 0;
+    do
+    {
+        g_focus_transition_pending = false;
+        AromaNode *previous = g_focused_node;
+        if (target)
+            scroll_node_into_view(target);
+        if (previous != target)
+        {
+            g_focused_node = target;
+            if (previous)
+            {
+                aroma_node_invalidate(previous);
+                aroma_node_notify_focus_changed(previous, false);
+                dispatch_node_focus_event(previous, EVENT_TYPE_FOCUS_LOST);
+            }
+            if (target && !g_focus_transition_pending &&
+                g_focused_node == target)
+            {
+                aroma_node_invalidate(target);
+                aroma_node_notify_focus_changed(target, true);
+                if (!g_focus_transition_pending && g_focused_node == target)
+                    dispatch_node_focus_event(target, EVENT_TYPE_FOCUS_GAINED);
+            }
+        }
+
+        if (!g_focus_transition_pending)
+            break;
+        target = g_pending_focus_node;
+        transitions++;
+    } while (transitions < 32);
+
+    if (g_focus_transition_pending)
+    {
+        LOG_WARNING("Focus callbacks exceeded the transition limit.");
+        g_focus_transition_pending = false;
+        g_pending_focus_node = NULL;
+    }
+    g_focus_transition_active = false;
+}
+
+void aroma_ui_clear_focused_node(AromaNode *node)
+{
+    if (g_focused_node == node)
+        aroma_ui_set_focused_node(NULL);
+}
+
+bool aroma_node_get_render_bounds(const AromaNode *node, AromaRect *bounds)
+{
+    if (!node || !node->node_widget_ptr || !bounds ||
+        node->node_type == NODE_TYPE_ROOT)
+        return false;
+
+    *bounds = *(AromaRect *)node->node_widget_ptr;
+    unsigned int depth = 0;
+    for (AromaNode *ancestor = node->parent_node;
+         ancestor && depth++ < 4096; ancestor = ancestor->parent_node)
+    {
+        if (!aroma_container_is_scrollable(ancestor))
+            continue;
+        int scroll_x = 0;
+        int scroll_y = 0;
+        aroma_container_get_effective_scroll(ancestor, &scroll_x, &scroll_y);
+        bounds->x -= scroll_x;
+        bounds->y -= scroll_y;
+    }
+    return true;
 }
 
 
@@ -242,6 +401,8 @@ void aroma_ui_android_intent_impl(int action, const char *uri, const char *type,
     g_running = true;
     g_ui_initialized = true;
     g_frame_active = false;
+    aroma_animation_manager_init();
+    aroma_animation_set_multithreaded(true);
     LOG_INFO("Aroma UI initialized successfully (mode: %s)",
              g_immediate_mode ? "immediate" : "batched");
     return true;
@@ -282,6 +443,7 @@ void aroma_ui_request_frame(void)
 
 bool aroma_ui_consume_redraw(void)
 {
+    aroma_animation_commit_pending_no_frame();
     if (g_immediate_mode)
         return true;
     return aroma_dirty_list_has_entries();
@@ -291,6 +453,14 @@ void aroma_ui_shutdown_impl(void)
 {
     if (!g_ui_initialized)
         return;
+
+    aroma_animation_manager_shutdown();
+
+    /* Release GPU resources while the platform context is still current;
+     * some platforms (Android) destroy the EGL context in shutdown(). */
+    AromaGraphicsInterface *gfx = aroma_backend_abi.get_graphics_interface();
+    if (gfx && gfx->shutdown)
+        gfx->shutdown();
 
     AromaPlatformInterface *platform = aroma_backend_abi.get_platform_interface();
     if (platform && platform->shutdown)
@@ -342,10 +512,27 @@ void aroma_ui_render_impl(struct AromaWindow *window_data)
     if (!window_data)
         return;
 
+    aroma_animation_commit_pending_no_frame();
+    if (!g_immediate_mode && !aroma_dirty_list_has_entries())
+        return;
+
+    /* Prefer the platform's frame scheduler.  GLFW/GLPS/Emscripten invoke
+     * the update callback synchronously here; Android posts it to the
+     * choreographer so the present lands on vsync.  Drawing directly from
+     * the caller's loop on Android bypasses that pacing and makes the
+     * frame rate depend on how long the previous draw took. */
+    AromaPlatformInterface *platform = aroma_backend_abi.get_platform_interface();
+    if (platform && platform->request_window_update)
+    {
+        aroma_ui_request_frame();
+        return;
+    }
+
     aroma_ui_render_all_windows_impl();
 }
 void aroma_ui_render_all_windows_impl(void)
 {
+    aroma_animation_commit_pending_no_frame();
     if (!aroma_dirty_list_has_entries() && !g_immediate_mode)
         return;
 
@@ -366,6 +553,7 @@ void aroma_ui_render_all_windows_impl(void)
 
 void aroma_ui_process_events_impl(void)
 {
+    aroma_animation_commit_pending();
     AromaPlatformInterface *platform = aroma_backend_abi.get_platform_interface();
 
     if (platform && platform->run_event_loop)
@@ -378,6 +566,7 @@ void aroma_ui_process_events_impl(void)
 
     aroma_event_process_queue();
     aroma_timer_tick(aroma_time_now_ms());
+    aroma_animation_commit_pending();
 }
 
 AromaNode *aroma_ui_window_root_for_id(size_t window_id)
@@ -399,7 +588,7 @@ void aroma_ui_activate_window(size_t window_id)
     /* Keyboard focus is process-global in the current event API.  Drop focus
      * that belongs to another window so keys cannot leak across windows. */
     if (g_focused_node && !node_belongs_to_root(g_focused_node, root))
-        g_focused_node = NULL;
+        aroma_ui_set_focused_node(NULL);
 }
 
 void aroma_ui_set_window_close_callback(AromaWindowCloseCallback callback,
@@ -800,6 +989,37 @@ void aroma_ui_end_frame(size_t window_id)
         return;
     }
 
+    AromaNode *focused = aroma_ui_get_focused_node();
+    AromaNode *root = g_windows[draw_idx].root_node;
+    if (focused && node_belongs_to_root(focused, root) &&
+        aroma_node_is_accessibility_focusable(focused) &&
+        focused->accessibility_role != AROMA_ACCESSIBILITY_ROLE_NONE &&
+        !(focused->accessibility_state & AROMA_ACCESSIBILITY_STATE_DISABLED))
+    {
+        bool visible = true;
+        for (AromaNode *ancestor = focused; ancestor;
+             ancestor = ancestor->parent_node)
+        {
+            if (ancestor->is_hidden)
+            {
+                visible = false;
+                break;
+            }
+        }
+
+        AromaRect rect;
+        if (visible && aroma_node_get_render_bounds(focused, &rect) &&
+            rect.width > 0 && rect.height > 0)
+        {
+            //const AromaTheme *override =
+              //  aroma_node_get_theme_override(focused);
+          //  AromaTheme theme = override ? *override : aroma_theme_get_global();
+           // aroma_drawlist_cmd_hollow_rect(
+                //list, rect.x - 2, rect.y - 2, rect.width + 4,
+                //rect.height + 4, theme.colors.primary, 2, false, 0.0f);
+        }
+    }
+
     aroma_drawlist_end();
 
 #ifdef ESP32
@@ -831,8 +1051,8 @@ void aroma_ui_end_frame(size_t window_id)
 
 static void render_dirty_window_internal(size_t window_id, uint32_t clear_color)
 {
-    size_t dirty_count = 0;
-    AromaNode **dirty_nodes = aroma_dirty_list_get(&dirty_count);
+    AromaNode *dirty_nodes[AROMA_MAX_DIRTY_NODES];
+    size_t dirty_count = aroma_dirty_list_copy(dirty_nodes, AROMA_MAX_DIRTY_NODES);
 
     if (dirty_count == 0 && !g_immediate_mode)
         return;
@@ -1176,16 +1396,50 @@ static void window_update_callback(size_t window_id, void *data)
     {
         platform->get_window_size(window_id, &width, &height);
     }
+    int prev_width = g_windows[win_idx].window_width;
+    int prev_height = g_windows[win_idx].window_height;
     g_windows[win_idx].window_width = width;
     g_windows[win_idx].window_height = height;
+    bool size_changed =
+        prev_width != width || prev_height != height || prev_width <= 0;
+    AromaNode *root = g_windows[win_idx].root_node;
 
-    if (g_windows[win_idx].root_node)
+    if (root)
     {
-        aroma_node_update_layout(g_windows[win_idx].root_node, 0, 0, width, height);
+        /* Layout is only required when geometry inputs can have changed.
+         * A frame dirtied solely by scroll containers (wheel, fling,
+         * scrollbar fade) keeps every rect exactly where it was, so skip
+         * the full-tree layout pass.  Any other dirty node may have
+         * changed a size, font, child list or layout property, so let the
+         * regular layout pass run as before. */
+        bool needs_layout = size_changed;
+        if (!needs_layout)
+        {
+            AromaNode *layout_dirty[AROMA_MAX_DIRTY_NODES];
+            size_t layout_dirty_count =
+                aroma_dirty_list_copy(layout_dirty, AROMA_MAX_DIRTY_NODES);
+            for (size_t i = 0; i < layout_dirty_count; i++)
+            {
+                if (!aroma_container_is_scrollable(layout_dirty[i]))
+                {
+                    needs_layout = true;
+                    break;
+                }
+            }
+        }
+        if (needs_layout)
+        {
+            aroma_node_update_layout(root, 0, 0, width, height);
+        }
 
-        AromaNode *root = g_windows[win_idx].root_node;
+        /* A resize can leave every node's rect unchanged while still
+         * exposing or destroying surface area, so force one full scene
+         * pass instead of swapping a cleared buffer. */
+        if (size_changed)
+            aroma_node_invalidate(root);
+
         AromaWindow *window_data =
-            root && root->node_widget_ptr
+            root->node_widget_ptr
                 ? (AromaWindow *)root->node_widget_ptr
                 : NULL;
         if (window_data && window_data->custom_titlebar &&
@@ -1204,9 +1458,10 @@ static void window_update_callback(size_t window_id, void *data)
 
     AromaTheme theme = aroma_theme_get_global();
 
+    bool has_own_dirty = false;
     {
-        size_t dirty_count = 0;
-        AromaNode **dirty_nodes = aroma_dirty_list_get(&dirty_count);
+        AromaNode *dirty_nodes[AROMA_MAX_DIRTY_NODES];
+        size_t dirty_count = aroma_dirty_list_copy(dirty_nodes, AROMA_MAX_DIRTY_NODES);
         if (dirty_count > 0)
         {
             int min_x = INT32_MAX, min_y = INT32_MAX;
@@ -1216,8 +1471,9 @@ static void window_update_callback(size_t window_id, void *data)
                 AromaNode *node = dirty_nodes[i];
                 if (!is_valid_node_ptr(node))
                     continue;
-                if (!node_belongs_to_root(node, g_windows[win_idx].root_node))
+                if (!node_belongs_to_root(node, root))
                     continue;
+                has_own_dirty = true;
                 AromaRect *r = aroma_node_get_rect(node);
                 if (!r || r->width <= 0 || r->height <= 0)
                     continue;
@@ -1242,6 +1498,17 @@ static void window_update_callback(size_t window_id, void *data)
         }
     }
 
+    /* The platform may invoke this callback after the main loop has
+     * already consumed the dirty nodes (Android's choreographer is
+     * asynchronous).  Beginning a frame in that state would clear and
+     * swap an empty buffer, which is visible as flicker.  Leave the last
+     * presented frame untouched when there is nothing for this window. */
+    if (!has_own_dirty && !g_immediate_mode)
+    {
+        s_in_update = false;
+        return;
+    }
+
     AromaDrawList *drawlist = aroma_ui_begin_frame(window_id);
     if (!drawlist)
     {
@@ -1260,6 +1527,11 @@ static void window_update_callback(size_t window_id, void *data)
     aroma_timepicker_render_overlays(window_id);
 
     aroma_ui_end_frame(window_id);
+
+    /* Consume this window's dirty nodes here.  The same callback is used
+     * by platform frame schedulers and by the main render loop; without
+     * clearing here the second caller redraws an identical frame. */
+    aroma_dirty_list_clear_for_root(root);
 
     s_in_update = false;
 }
@@ -1435,6 +1707,29 @@ bool aroma_ui_has_back_callback(void)
     return g_back_callback != NULL;
 }
 
+extern bool aroma_event_node_has_listener(uint64_t node_id, AromaEventType type);
+
+static void find_back_press_target(AromaNode *node, AromaNode **best,
+                                   int32_t *best_z)
+{
+    if (!node || node->is_hidden)
+        return;
+    if (node->node_id &&
+        aroma_event_node_has_listener(node->node_id, EVENT_TYPE_BACK_PRESS))
+    {
+        if (!*best || node->z_index > *best_z ||
+            (node->z_index == *best_z && node->node_id > (*best)->node_id))
+        {
+            *best = node;
+            *best_z = node->z_index;
+        }
+    }
+    if (node->child_count > AROMA_MAX_CHILD_NODES)
+        return;
+    for (uint64_t i = 0; i < node->child_count; ++i)
+        find_back_press_target(node->child_nodes[i], best, best_z);
+}
+
 bool aroma_ui_handle_back_press(void)
 {
     bool consumed = false;
@@ -1442,7 +1737,16 @@ bool aroma_ui_handle_back_press(void)
     AromaNode *root = aroma_event_get_root();
     if (root)
     {
-        AromaEvent *ev = aroma_event_create_back(root->node_id);
+        /* Modal overlays subscribe to BACK_PRESS on their own nodes.  Route
+         * Android's back gesture to the topmost visible listener so an open
+         * drawer/sheet/search view/tooltip closes before the activity exits. */
+        AromaNode *target = NULL;
+        int32_t target_z = INT32_MIN;
+        find_back_press_target(root, &target, &target_z);
+        if (!target)
+            target = root;
+
+        AromaEvent *ev = aroma_event_create_back(target->node_id);
         if (ev)
         {
             consumed = aroma_event_dispatch(ev);

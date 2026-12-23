@@ -29,6 +29,7 @@ add_executable(aroma_tests
     widgets/test_aroma_chip.c
     widgets/test_aroma_selection.c
     widgets/test_aroma_segmented.c
+    widgets/test_aroma_material3.c
     widgets/test_aroma_3dviewer.c
     widgets/test_aroma_overlays.c
     widgets/test_aroma_display.c

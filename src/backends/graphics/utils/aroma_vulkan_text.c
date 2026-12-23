@@ -202,6 +202,60 @@ static void destroy_glyph_texture(VulkanGlyph *glyph)
     glyph->valid = false;
 }
 
+static unsigned char *vk_bitmap_to_gray(const FT_Bitmap *bm, unsigned char **owned)
+{
+    *owned = NULL;
+    if (!bm || !bm->buffer || bm->width == 0 || bm->rows == 0)
+        return NULL;
+
+    if (bm->pixel_mode == FT_PIXEL_MODE_GRAY) {
+        if ((int)bm->pitch == (int)bm->width)
+            return bm->buffer;
+        unsigned char *buf = (unsigned char *)malloc((size_t)bm->width * (size_t)bm->rows);
+        if (!buf) return NULL;
+        for (unsigned int row = 0; row < bm->rows; row++) {
+            const unsigned char *src = bm->buffer + (size_t)row * (size_t)bm->pitch;
+            memcpy(buf + (size_t)row * (size_t)bm->width, src, bm->width);
+        }
+        *owned = buf;
+        return buf;
+    }
+
+    if (bm->pixel_mode == FT_PIXEL_MODE_MONO) {
+        unsigned char *buf = (unsigned char *)malloc((size_t)bm->width * (size_t)bm->rows);
+        if (!buf) return NULL;
+        for (unsigned int row = 0; row < bm->rows; row++) {
+            const unsigned char *src = bm->buffer + (size_t)row * (size_t)bm->pitch;
+            for (unsigned int col = 0; col < bm->width; col++) {
+                unsigned char bit = (src[col >> 3] >> (7 - (col & 7))) & 1;
+                buf[(size_t)row * (size_t)bm->width + col] = bit ? 255 : 0;
+            }
+        }
+        *owned = buf;
+        return buf;
+    }
+
+    if (bm->pixel_mode == FT_PIXEL_MODE_BGRA) {
+        unsigned char *buf = (unsigned char *)malloc((size_t)bm->width * (size_t)bm->rows);
+        if (!buf) return NULL;
+        for (unsigned int row = 0; row < bm->rows; row++) {
+            const unsigned char *src = bm->buffer + (size_t)row * (size_t)bm->pitch;
+            for (unsigned int col = 0; col < bm->width; col++) {
+                const unsigned char *px = src + col * 4;
+                unsigned char b = px[0], g = px[1], r = px[2], a = px[3];
+                unsigned int lum = (unsigned int)(0.2126f * r + 0.7152f * g + 0.0722f * b);
+                unsigned int val = (lum * (unsigned int)a) / 255u;
+                if (val > 255u) val = 255u;
+                buf[(size_t)row * (size_t)bm->width + col] = (unsigned char)val;
+            }
+        }
+        *owned = buf;
+        return buf;
+    }
+
+    return NULL;
+}
+
 static void __init_glyph_from_slot(VulkanGlyph *glyph, uint32_t codepoint, FT_GlyphSlot g)
 {
     memset(glyph, 0, sizeof(VulkanGlyph));
@@ -213,9 +267,14 @@ static void __init_glyph_from_slot(VulkanGlyph *glyph, uint32_t codepoint, FT_Gl
     glyph->advance   = (int)(g->advance.x >> 6);
     glyph->valid     = false;
 
-    if (g->bitmap.width > 0 && g->bitmap.rows > 0 && g->bitmap.buffer)
-        create_glyph_texture(glyph, g->bitmap.buffer,
-                             (int)g->bitmap.width, (int)g->bitmap.rows);
+    if (g->bitmap.width > 0 && g->bitmap.rows > 0 && g->bitmap.buffer) {
+        unsigned char *owned = NULL;
+        unsigned char *pixels = vk_bitmap_to_gray(&g->bitmap, &owned);
+        if (pixels) {
+            create_glyph_texture(glyph, pixels, (int)g->bitmap.width, (int)g->bitmap.rows);
+            if (owned) free(owned);
+        }
+    }
 }
 
 static VulkanGlyph *vk_get_glyph(VulkanTextRenderer *renderer, uint32_t codepoint)
@@ -231,14 +290,40 @@ static VulkanGlyph *vk_get_glyph(VulkanTextRenderer *renderer, uint32_t codepoin
 
 
     aroma_font_lock();
-    FT_Error error = FT_Load_Char(renderer->face, codepoint, FT_LOAD_RENDER);
+    FT_Face face = renderer->face;
+    FT_Int32 load_flags = FT_LOAD_RENDER;
+    FT_UInt idx = FT_Get_Char_Index(face, codepoint);
+    bool used_fallback = false;
+
+    if (idx == 0 && renderer->fallback_face) {
+        FT_UInt fb_idx = FT_Get_Char_Index(renderer->fallback_face, codepoint);
+        if (fb_idx != 0) {
+            face = renderer->fallback_face;
+            idx = fb_idx;
+            load_flags = FT_LOAD_RENDER | FT_LOAD_COLOR;
+            used_fallback = true;
+        }
+    }
+
+    FT_Error error = (idx == 0) ? 1 : FT_Load_Char(face, codepoint, load_flags);
+    if (error && !used_fallback && renderer->fallback_face) {
+        FT_UInt fb_idx = FT_Get_Char_Index(renderer->fallback_face, codepoint);
+        if (fb_idx != 0) {
+            error = FT_Load_Char(renderer->fallback_face, codepoint, FT_LOAD_RENDER | FT_LOAD_COLOR);
+            if (!error) {
+                face = renderer->fallback_face;
+                used_fallback = true;
+            }
+        }
+    }
+
     if (error)
     {
         aroma_font_unlock();
         return NULL;
     }
 
-    FT_GlyphSlot g = renderer->face->glyph;
+    FT_GlyphSlot g = face->glyph;
     if (!g)
     {
         aroma_font_unlock();
@@ -247,6 +332,16 @@ static VulkanGlyph *vk_get_glyph(VulkanTextRenderer *renderer, uint32_t codepoin
 
     VulkanGlyph *glyph = &renderer->glyphs[renderer->glyphCount];
     __init_glyph_from_slot(glyph, codepoint, g);
+    if (used_fallback && face->size && face->size->metrics.x_ppem > 0 &&
+        renderer->face && renderer->face->size &&
+        renderer->face->size->metrics.x_ppem > 0 &&
+        face->size->metrics.x_ppem != renderer->face->size->metrics.x_ppem) {
+        float scale = (float)renderer->face->size->metrics.x_ppem /
+                      (float)face->size->metrics.x_ppem;
+        glyph->advance = (int)((float)glyph->advance * scale + 0.5f);
+        glyph->bearingX = (int)((float)glyph->bearingX * scale + 0.5f);
+        glyph->bearingY = (int)((float)glyph->bearingY * scale + 0.5f);
+    }
     renderer->glyphCount++;
     aroma_font_unlock();
     return glyph;
@@ -258,6 +353,12 @@ int vulkan_text_renderer_init(VulkanTextRenderer *renderer)
         return 0;
     memset(renderer, 0, sizeof(VulkanTextRenderer));
     return 1;
+}
+
+void vulkan_text_renderer_set_fallback_face(VulkanTextRenderer *renderer, FT_Face face)
+{
+    if (!renderer) return;
+    renderer->fallback_face = face;
 }
 
 void vulkan_text_renderer_load_font(VulkanTextRenderer *renderer, FT_Face face)

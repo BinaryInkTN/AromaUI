@@ -3314,7 +3314,7 @@ static bool __map_event_handler(AromaEvent *event, void *user_data)
         if (aroma_container_is_scrollable(cur))
         {
             int scroll_x, scroll_y;
-            aroma_container_get_scroll(cur, &scroll_x, &scroll_y);
+            aroma_container_get_effective_scroll(cur, &scroll_x, &scroll_y);
             adjusted_x += scroll_x;
             adjusted_y += scroll_y;
         }
@@ -3332,7 +3332,7 @@ static bool __map_event_handler(AromaEvent *event, void *user_data)
             if (aroma_container_is_scrollable(cc))
             {
                 int sx = 0, sy = 0;
-                aroma_container_get_scroll(cc, &sx, &sy);
+                aroma_container_get_effective_scroll(cc, &sx, &sy);
                 tx += sx;
                 ty += sy;
             }
@@ -3375,7 +3375,7 @@ static bool __map_event_handler(AromaEvent *event, void *user_data)
             if (aroma_container_is_scrollable(cc))
             {
                 int sx = 0, sy = 0;
-                aroma_container_get_scroll(cc, &sx, &sy);
+                aroma_container_get_effective_scroll(cc, &sx, &sy);
                 tx += sx;
                 ty += sy;
             }

@@ -14,6 +14,7 @@
 #include "aroma_drawlist.h"
 #include "aroma_material_font.h"
 #include "aroma_chrome_icon_font.h"
+#include "aroma_clipboard.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
@@ -123,20 +124,8 @@ extern "C"
         return g_focused_node;
     }
 
-
-    static inline void aroma_ui_set_focused_node(AromaNode *node)
-    {
-        g_focused_node = node;
-    }
-
-
-    static inline void aroma_ui_clear_focused_node(AromaNode *node)
-    {
-        if (g_focused_node == node)
-        {
-            g_focused_node = NULL;
-        }
-    }
+    extern void aroma_ui_set_focused_node(AromaNode *node);
+    extern void aroma_ui_clear_focused_node(AromaNode *node);
 
 
     static inline AromaNode *aroma_ui_loading(
@@ -254,9 +243,7 @@ extern "C"
         if (!window_data)
             return;
 
-        size_t dirty_count = 0;
-        aroma_dirty_list_get(&dirty_count);
-        if (dirty_count == 0 && !aroma_ui_is_immediate_mode())
+        if (!aroma_ui_consume_redraw())
             return;
 
         aroma_ui_render_impl(window_data);

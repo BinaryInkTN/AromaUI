@@ -12,9 +12,68 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
+
+#ifdef AROMA_THREAD_SAFE
+#include <pthread.h>
+static pthread_mutex_t s_dirty_mutex;
+static pthread_once_t s_dirty_once = PTHREAD_ONCE_INIT;
+
+static void init_dirty_mutex(void)
+{
+    pthread_mutexattr_t attr;
+    pthread_mutexattr_init(&attr);
+    pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&s_dirty_mutex, &attr);
+    pthread_mutexattr_destroy(&attr);
+}
+
+static inline void dirty_lock(void)
+{
+    pthread_once(&s_dirty_once, init_dirty_mutex);
+    pthread_mutex_lock(&s_dirty_mutex);
+}
+
+static inline void dirty_unlock(void)
+{
+    pthread_mutex_unlock(&s_dirty_mutex);
+}
+#else
+static inline void dirty_lock(void) {}
+static inline void dirty_unlock(void) {}
+#endif
+
+struct AromaAccessibilityData {
+    char label[AROMA_ACCESSIBILITY_LABEL_MAX];
+    char description[AROMA_ACCESSIBILITY_DESCRIPTION_MAX];
+    char hint[AROMA_ACCESSIBILITY_HINT_MAX];
+    char value[AROMA_ACCESSIBILITY_VALUE_MAX];
+    char placeholder[AROMA_ACCESSIBILITY_PLACEHOLDER_MAX];
+    uint32_t flags;
+    int32_t heading_level;
+    int32_t tab_index;
+    AromaAccessibilityOrientation orientation;
+    AromaAccessibilityLiveRegion live_region;
+    bool value_range_valid;
+    double range_min;
+    double range_max;
+    double range_value;
+    double range_step;
+    uint64_t labelled_by;
+    uint64_t described_by;
+    uint64_t controls;
+    uint64_t owns;
+    AromaNodeFocusChangedHandler focus_changed_handler;
+    void *focus_changed_user_data;
+    AromaAccessibilityActionHandler action_handler;
+    void *action_user_data;
+};
 
 static atomic_uint_fast64_t s_node_id_counter = 1;
-static uint64_t s_frame_number = 0;
+static atomic_uint_fast64_t s_frame_number = 0;
+extern AromaNode *g_focused_node;
+static AromaAccessibilityAnnouncementHandler s_announcement_handler = NULL;
+static void *s_announcement_user_data = NULL;
 
 static AromaNode *s_dirty_nodes[AROMA_MAX_DIRTY_NODES];
 static size_t s_dirty_count = 0;
@@ -94,15 +153,18 @@ static void dirty_list_remove(AromaNode *node)
 {
     if (!node)
         return;
+    dirty_lock();
     for (size_t i = 0; i < s_dirty_count; i++)
     {
         if (s_dirty_nodes[i] == node)
         {
             s_dirty_nodes[i] = s_dirty_nodes[--s_dirty_count];
             s_dirty_nodes[s_dirty_count] = NULL;
+            dirty_unlock();
             return;
         }
     }
+    dirty_unlock();
 }
 
 static const char *node_type_str(AromaNodeType t)
@@ -186,6 +248,7 @@ AromaNode *__create_node(AromaNodeType node_type,
     n->node_type = node_type;
     n->parent_node = parent_node;
     n->node_widget_ptr = node_widget_ptr;
+    n->z_index = parent_node ? parent_node->z_index : 0;
     n->opacity = 1.0f;
     n->propagate_dirty = true;
 
@@ -288,6 +351,9 @@ void __destroy_node(AromaNode *node)
     if (!node)
         return;
 
+    if (g_focused_node == node)
+        g_focused_node = NULL;
+
     if (node->destroy_cb)
     {
         void (*cb)(struct AromaNode *) = node->destroy_cb;
@@ -308,6 +374,8 @@ void __destroy_node(AromaNode *node)
         __destroy_node(child);
     }
 
+    aroma_animation_cleanup_node(node);
+
     if (node->node_widget_ptr)
         aroma_widget_free(node->node_widget_ptr);
 
@@ -321,10 +389,8 @@ void __destroy_node(AromaNode *node)
 
     aroma_event_forget_node(node->node_id);
 
-
-    aroma_animation_cleanup_node(node);
-
     uint64_t id = node->node_id;
+    free(node->accessibility_data);
     free_node(node);
     LOG_INFO("Destroyed node %" PRIu64 ".", id);
 }
@@ -427,79 +493,632 @@ void aroma_node_set_hidden(AromaNode *node, bool hidden)
     if (!node || node->is_hidden == hidden)
         return;
     node->is_hidden = hidden;
+    if (hidden)
+    {
+        AromaNode *focused = g_focused_node;
+        unsigned int depth = 0;
+        for (AromaNode *current = focused; current && depth++ < 4096;
+             current = current->parent_node)
+        {
+            if (current == node)
+            {
+                aroma_ui_clear_focused_node(focused);
+                break;
+            }
+        }
+    }
     if (node->parent_node)
         aroma_node_invalidate(node->parent_node);
 }
 
 bool aroma_node_is_hidden(AromaNode *node) { return node ? node->is_hidden : true; }
 
+static void copy_accessibility_text(char *destination, size_t capacity,
+                                    const char *source)
+{
+    if (!source)
+    {
+        destination[0] = '\0';
+        return;
+    }
+
+    size_t source_length = strlen(source);
+    size_t copy_length = source_length < capacity ? source_length : capacity - 1;
+    if (copy_length < source_length)
+    {
+        while (copy_length > 0 &&
+               ((unsigned char)source[copy_length] & 0xC0u) == 0x80u)
+            copy_length--;
+    }
+    memcpy(destination, source, copy_length);
+    destination[copy_length] = '\0';
+}
+
+static AromaAccessibilityData *ensure_accessibility_data(AromaNode *node)
+{
+    if (!node->accessibility_data)
+    {
+        node->accessibility_data =
+            (AromaAccessibilityData *)calloc(1, sizeof(*node->accessibility_data));
+        if (!node->accessibility_data)
+            LOG_ERROR("Failed to allocate accessibility data for node %" PRIu64 ".",
+                      node->node_id);
+    }
+    return node->accessibility_data;
+}
+
+void aroma_node_set_accessibility_role(AromaNode *node,
+                                       AromaAccessibilityRole role)
+{
+    if (!node)
+        return;
+    if ((unsigned)role > AROMA_ACCESSIBILITY_ROLE_FORM)
+    {
+        LOG_WARNING("Invalid accessibility role: %d", (int)role);
+        return;
+    }
+    if (node->accessibility_role == role)
+        return;
+    node->accessibility_role = role;
+    aroma_node_invalidate(node);
+}
+
+void aroma_node_set_accessibility_label(AromaNode *node, const char *label)
+{
+    if (!node || (!node->accessibility_data && !label))
+        return;
+    AromaAccessibilityData *data = ensure_accessibility_data(node);
+    if (data)
+        copy_accessibility_text(data->label, sizeof(data->label), label);
+}
+
+void aroma_node_set_accessibility_description(AromaNode *node,
+                                              const char *description)
+{
+    if (!node || (!node->accessibility_data && !description))
+        return;
+    AromaAccessibilityData *data = ensure_accessibility_data(node);
+    if (data)
+        copy_accessibility_text(data->description, sizeof(data->description),
+                                description);
+}
+
+void aroma_node_set_accessibility_hint(AromaNode *node, const char *hint)
+{
+    if (!node || (!node->accessibility_data && !hint))
+        return;
+    AromaAccessibilityData *data = ensure_accessibility_data(node);
+    if (data)
+        copy_accessibility_text(data->hint, sizeof(data->hint), hint);
+}
+
+void aroma_node_set_accessibility_value(AromaNode *node, const char *value)
+{
+    if (!node || (!node->accessibility_data && !value))
+        return;
+    AromaAccessibilityData *data = ensure_accessibility_data(node);
+    if (data)
+        copy_accessibility_text(data->value, sizeof(data->value), value);
+}
+
+void aroma_node_set_accessibility_placeholder(AromaNode *node,
+                                              const char *placeholder)
+{
+    if (!node || (!node->accessibility_data && !placeholder))
+        return;
+    AromaAccessibilityData *data = ensure_accessibility_data(node);
+    if (data)
+        copy_accessibility_text(data->placeholder,
+                                sizeof(data->placeholder), placeholder);
+}
+
+void aroma_node_set_accessibility_state(AromaNode *node, uint32_t state,
+                                        bool enabled)
+{
+    if (!node)
+        return;
+    const uint32_t valid_states =
+        AROMA_ACCESSIBILITY_STATE_DISABLED |
+        AROMA_ACCESSIBILITY_STATE_CHECKED |
+        AROMA_ACCESSIBILITY_STATE_SELECTED |
+        AROMA_ACCESSIBILITY_STATE_EXPANDED |
+        AROMA_ACCESSIBILITY_STATE_BUSY |
+        AROMA_ACCESSIBILITY_STATE_INVALID |
+        AROMA_ACCESSIBILITY_STATE_PRESSED |
+        AROMA_ACCESSIBILITY_STATE_MIXED;
+    if (state & ~valid_states)
+        LOG_WARNING("Ignoring unsupported accessibility state bits 0x%08x.",
+                    state & ~valid_states);
+    state &= valid_states;
+    uint32_t previous_state = node->accessibility_state;
+    if (enabled)
+        node->accessibility_state |= state;
+    else
+        node->accessibility_state &= ~state;
+    if (node->accessibility_state != previous_state)
+    {
+        aroma_node_invalidate(node);
+        if (enabled && (state & AROMA_ACCESSIBILITY_STATE_DISABLED))
+            aroma_ui_clear_focused_node(node);
+    }
+}
+
+void aroma_node_set_accessibility_flags(AromaNode *node, uint32_t flags,
+                                        bool enabled)
+{
+    if (!node)
+        return;
+    const uint32_t valid_flags =
+        AROMA_ACCESSIBILITY_FLAG_REQUIRED |
+        AROMA_ACCESSIBILITY_FLAG_READ_ONLY |
+        AROMA_ACCESSIBILITY_FLAG_MULTILINE |
+        AROMA_ACCESSIBILITY_FLAG_PASSWORD |
+        AROMA_ACCESSIBILITY_FLAG_MODAL;
+    if (flags & ~valid_flags)
+        LOG_WARNING("Ignoring unsupported accessibility flags 0x%08x.",
+                    flags & ~valid_flags);
+    flags &= valid_flags;
+    uint32_t previous_flags = node->accessibility_data
+                                  ? node->accessibility_data->flags
+                                  : 0;
+    uint32_t new_flags = enabled ? previous_flags | flags
+                                 : previous_flags & ~flags;
+    if (new_flags == previous_flags)
+        return;
+    AromaAccessibilityData *data = ensure_accessibility_data(node);
+    if (data)
+        data->flags = new_flags;
+}
+
+uint32_t aroma_node_get_accessibility_flags(const AromaNode *node)
+{
+    return node && node->accessibility_data
+               ? node->accessibility_data->flags
+               : 0;
+}
+
+void aroma_node_set_accessibility_orientation(
+    AromaNode *node, AromaAccessibilityOrientation orientation)
+{
+    if (!node)
+        return;
+    if ((unsigned)orientation > AROMA_ACCESSIBILITY_ORIENTATION_VERTICAL)
+    {
+        LOG_WARNING("Invalid accessibility orientation: %d",
+                    (int)orientation);
+        return;
+    }
+    AromaAccessibilityData *data = ensure_accessibility_data(node);
+    if (data)
+        data->orientation = orientation;
+}
+
+void aroma_node_set_accessibility_heading_level(AromaNode *node,
+                                                int32_t level)
+{
+    if (!node)
+        return;
+    if (level < 0 || level > 6)
+    {
+        LOG_WARNING("Invalid accessibility heading level: %d", level);
+        return;
+    }
+    AromaAccessibilityData *data = ensure_accessibility_data(node);
+    if (data)
+        data->heading_level = level;
+}
+
+void aroma_node_set_accessibility_tab_index(AromaNode *node, int32_t index)
+{
+    if (!node)
+        return;
+    AromaAccessibilityData *data = ensure_accessibility_data(node);
+    if (data)
+        data->tab_index = index;
+}
+
+int32_t aroma_node_get_accessibility_tab_index(const AromaNode *node)
+{
+    return node && node->accessibility_data
+               ? node->accessibility_data->tab_index
+               : 0;
+}
+
+void aroma_node_set_accessibility_live_region(
+    AromaNode *node, AromaAccessibilityLiveRegion politeness)
+{
+    if (!node)
+        return;
+    if ((unsigned)politeness > AROMA_ACCESSIBILITY_LIVE_ASSERTIVE)
+    {
+        LOG_WARNING("Invalid accessibility live-region value: %d",
+                    (int)politeness);
+        return;
+    }
+    AromaAccessibilityData *data = ensure_accessibility_data(node);
+    if (data)
+        data->live_region = politeness;
+}
+
+bool aroma_node_set_accessibility_range(AromaNode *node, double minimum,
+                                        double maximum, double value,
+                                        double step)
+{
+    if (!node)
+        return false;
+    if (!isfinite(minimum) || !isfinite(maximum) || !isfinite(value) ||
+        !isfinite(step) || minimum > maximum || value < minimum ||
+        value > maximum || step < 0.0)
+    {
+        LOG_WARNING("Invalid accessibility value range for node %" PRIu64 ".",
+                    node->node_id);
+        return false;
+    }
+    AromaAccessibilityData *data = ensure_accessibility_data(node);
+    if (!data)
+        return false;
+    data->value_range_valid = true;
+    data->range_min = minimum;
+    data->range_max = maximum;
+    data->range_value = value;
+    data->range_step = step;
+    return true;
+}
+
+void aroma_node_clear_accessibility_range(AromaNode *node)
+{
+    if (node && node->accessibility_data)
+        node->accessibility_data->value_range_valid = false;
+}
+
+void aroma_node_set_accessibility_relations(AromaNode *node,
+                                            uint64_t labelled_by,
+                                            uint64_t described_by,
+                                            uint64_t controls,
+                                            uint64_t owns)
+{
+    if (!node)
+        return;
+    if (!node->accessibility_data && !labelled_by && !described_by &&
+        !controls && !owns)
+        return;
+    AromaAccessibilityData *data = ensure_accessibility_data(node);
+    if (!data)
+        return;
+    data->labelled_by = labelled_by;
+    data->described_by = described_by;
+    data->controls = controls;
+    data->owns = owns;
+}
+
+static bool accessibility_node_hidden(const AromaNode *node)
+{
+    unsigned int depth = 0;
+    while (node && depth++ < 4096)
+    {
+        if (node->is_hidden)
+            return true;
+        node = node->parent_node;
+    }
+    return false;
+}
+
+bool aroma_node_get_accessibility_info(const AromaNode *node,
+                                       AromaAccessibilityInfo *info)
+{
+    if (!node || !info)
+        return false;
+    memset(info, 0, sizeof(*info));
+    info->role = node->accessibility_role;
+    info->state = node->accessibility_state;
+    if (g_focused_node == node)
+        info->state |= AROMA_ACCESSIBILITY_STATE_FOCUSED;
+    info->focusable = node->accessibility_focusable;
+    info->hidden = accessibility_node_hidden(node);
+    info->orientation = AROMA_ACCESSIBILITY_ORIENTATION_HORIZONTAL;
+    if (node->node_type != NODE_TYPE_ROOT && node->node_widget_ptr)
+        aroma_node_get_render_bounds(node, &info->bounds);
+    if (node->accessibility_data)
+    {
+        const AromaAccessibilityData *data = node->accessibility_data;
+        info->flags = data->flags;
+        info->heading_level = data->heading_level;
+        info->tab_index = data->tab_index;
+        info->orientation = data->orientation;
+        info->live_region = data->live_region;
+        info->value_range_valid = data->value_range_valid;
+        info->range_min = data->range_min;
+        info->range_max = data->range_max;
+        info->range_value = data->range_value;
+        info->range_step = data->range_step;
+        info->labelled_by = data->labelled_by;
+        info->described_by = data->described_by;
+        info->controls = data->controls;
+        info->owns = data->owns;
+        memcpy(info->label, data->label, sizeof(info->label));
+        memcpy(info->description, data->description,
+               sizeof(info->description));
+        memcpy(info->hint, data->hint, sizeof(info->hint));
+        memcpy(info->value, data->value, sizeof(info->value));
+        memcpy(info->placeholder, data->placeholder,
+               sizeof(info->placeholder));
+    }
+    return true;
+}
+
+void aroma_node_set_accessibility_focusable(AromaNode *node, bool focusable)
+{
+    if (!node)
+        return;
+    if (node->accessibility_focusable == focusable &&
+        node->accessibility_focusable_explicit)
+        return;
+    node->accessibility_focusable = focusable;
+    node->accessibility_focusable_explicit = true;
+    aroma_node_invalidate(node);
+    if (!focusable)
+        aroma_ui_clear_focused_node(node);
+}
+
+bool aroma_node_is_accessibility_focusable(const AromaNode *node)
+{
+    return node && node->accessibility_focusable;
+}
+
+void aroma_node_set_focus_changed_handler(
+    AromaNode *node, AromaNodeFocusChangedHandler handler, void *user_data)
+{
+    if (!node || (!node->accessibility_data && !handler))
+        return;
+    AromaAccessibilityData *data = ensure_accessibility_data(node);
+    if (!data)
+        return;
+    data->focus_changed_handler = handler;
+    data->focus_changed_user_data = user_data;
+}
+
+void aroma_node_notify_focus_changed(AromaNode *node, bool focused)
+{
+    if (!node || !node->accessibility_data ||
+        !node->accessibility_data->focus_changed_handler)
+        return;
+    node->accessibility_data->focus_changed_handler(
+        node, focused, node->accessibility_data->focus_changed_user_data);
+}
+
+void aroma_node_set_accessibility_action_handler(
+    AromaNode *node, AromaAccessibilityActionHandler handler,
+    void *user_data)
+{
+    if (!node)
+        return;
+    if (!node->accessibility_data && !handler)
+        return;
+    AromaAccessibilityData *data = ensure_accessibility_data(node);
+    if (!data)
+        return;
+    data->action_handler = handler;
+    data->action_user_data = user_data;
+}
+
+bool aroma_node_perform_accessibility_action(
+    AromaNode *node, AromaAccessibilityAction action, const char *value)
+{
+    if (!node)
+        return false;
+    if ((unsigned)action > AROMA_ACCESSIBILITY_ACTION_CLEAR_SELECTION)
+    {
+        LOG_WARNING("Invalid accessibility action: %d", (int)action);
+        return false;
+    }
+    if (node->accessibility_state & AROMA_ACCESSIBILITY_STATE_DISABLED ||
+        accessibility_node_hidden(node))
+        return false;
+
+    if (node->accessibility_data && node->accessibility_data->action_handler &&
+        node->accessibility_data->action_handler(
+            node, action, value, node->accessibility_data->action_user_data))
+        return true;
+
+    if (action == AROMA_ACCESSIBILITY_ACTION_FOCUS)
+    {
+        if (node->accessibility_role == AROMA_ACCESSIBILITY_ROLE_NONE)
+            return false;
+        aroma_ui_set_focused_node(node);
+        return aroma_ui_get_focused_node() == node;
+    }
+    if (action == AROMA_ACCESSIBILITY_ACTION_ACTIVATE)
+        return aroma_event_activate_node(node);
+    return false;
+}
+
+void aroma_accessibility_set_announcement_handler(
+    AromaAccessibilityAnnouncementHandler handler, void *user_data)
+{
+    s_announcement_handler = handler;
+    s_announcement_user_data = user_data;
+}
+
+bool aroma_accessibility_announce(const char *text,
+                                  AromaAccessibilityLiveRegion politeness)
+{
+    if (!text || !text[0])
+        return false;
+    if ((unsigned)politeness > AROMA_ACCESSIBILITY_LIVE_ASSERTIVE)
+    {
+        LOG_WARNING("Invalid accessibility announcement politeness: %d",
+                    (int)politeness);
+        return false;
+    }
+    if (!s_announcement_handler)
+        return false;
+    s_announcement_handler(text, politeness, s_announcement_user_data);
+    return true;
+}
+
 void aroma_dirty_list_init(void)
 {
+    dirty_lock();
     s_dirty_count = 0;
-    s_frame_number = 0;
+    atomic_store(&s_frame_number, 0);
     memset(s_dirty_nodes, 0, sizeof(s_dirty_nodes));
+    dirty_unlock();
 }
 
 bool aroma_dirty_list_add(AromaNode *node)
 {
     if (!node)
         return false;
+    dirty_lock();
     if (s_dirty_count >= AROMA_MAX_DIRTY_NODES)
     {
+        dirty_unlock();
         LOG_WARNING("Dirty list full — dropping node %" PRIu64 ".", node->node_id);
         return false;
     }
     s_dirty_nodes[s_dirty_count++] = node;
+    dirty_unlock();
     return true;
+}
+
+static void dirty_list_clear_entry(AromaNode *n)
+{
+    if (!n)
+        return;
+
+    n->is_dirty = false;
+    n->subtree_dirty = false;
+
+    AromaNode *p = n->parent_node;
+    while (p)
+    {
+        if (!p->subtree_dirty)
+            break;
+        p->subtree_dirty = false;
+        p = p->parent_node;
+    }
 }
 
 void aroma_dirty_list_clear(void)
 {
+    dirty_lock();
     for (size_t i = 0; i < s_dirty_count; i++)
     {
-        AromaNode *n = s_dirty_nodes[i];
-        if (!n)
-            continue;
-
-        n->is_dirty = false;
-        n->subtree_dirty = false;
-
-        AromaNode *p = n->parent_node;
-        while (p)
-        {
-            if (!p->subtree_dirty)
-                break;
-            p->subtree_dirty = false;
-            p = p->parent_node;
-        }
-
+        dirty_list_clear_entry(s_dirty_nodes[i]);
         s_dirty_nodes[i] = NULL;
     }
     s_dirty_count = 0;
+    dirty_unlock();
+}
+
+
+void aroma_dirty_list_clear_for_root(AromaNode *root)
+{
+    if (!root)
+        return;
+
+    dirty_lock();
+    size_t write = 0;
+    for (size_t i = 0; i < s_dirty_count; i++)
+    {
+        AromaNode *n = s_dirty_nodes[i];
+        bool belongs = false;
+
+        AromaNode *top = NULL;
+        if (n)
+        {
+            AromaNode *cur = n;
+            int guard = 0;
+            while (cur && guard++ < 4096)
+            {
+                if (cur == root)
+                {
+                    belongs = true;
+                    break;
+                }
+                top = cur;
+                cur = cur->parent_node;
+            }
+        }
+
+        if (belongs)
+        {
+            dirty_list_clear_entry(n);
+            continue;
+        }
+
+       
+        if (n && top && top != root && !top->parent_node &&
+            top->node_type != NODE_TYPE_ROOT)
+        {
+            dirty_list_clear_entry(n);
+            continue;
+        }
+
+        s_dirty_nodes[write++] = n;
+    }
+
+    for (size_t i = write; i < s_dirty_count; i++)
+        s_dirty_nodes[i] = NULL;
+    s_dirty_count = write;
+    dirty_unlock();
 }
 
 AromaNode **aroma_dirty_list_get(size_t *count)
 {
+    dirty_lock();
     if (count)
         *count = s_dirty_count;
+    dirty_unlock();
     return s_dirty_nodes;
 }
 
-bool aroma_dirty_list_has_entries(void) { return s_dirty_count > 0; }
+size_t aroma_dirty_list_copy(AromaNode **out_nodes, size_t max_nodes)
+{
+    if (!out_nodes || max_nodes == 0)
+        return 0;
+    dirty_lock();
+    size_t n = s_dirty_count < max_nodes ? s_dirty_count : max_nodes;
+    if (n > 0)
+        memcpy(out_nodes, s_dirty_nodes, n * sizeof(AromaNode *));
+    dirty_unlock();
+    return n;
+}
+
+bool aroma_dirty_list_has_entries(void)
+{
+    dirty_lock();
+    bool has = s_dirty_count > 0;
+    dirty_unlock();
+    return has;
+}
 
 void aroma_node_invalidate(AromaNode *node)
 {
-    if (!node || node->is_dirty)
+    if (!node)
         return;
+
+    dirty_lock();
+    if (node->is_dirty)
+    {
+        dirty_unlock();
+        return;
+    }
 
     if (!aroma_dirty_list_add(node))
+    {
+        dirty_unlock();
         return;
+    }
 
     node->is_dirty = true;
-    node->dirty_frame = s_frame_number;
+    node->dirty_frame = (uint64_t)atomic_load(&s_frame_number);
 
     if (!node->propagate_dirty)
+    {
+        dirty_unlock();
         return;
+    }
     AromaNode *p = node->parent_node;
     while (p)
     {
@@ -508,6 +1127,7 @@ void aroma_node_invalidate(AromaNode *node)
         p->subtree_dirty = true;
         p = p->parent_node;
     }
+    dirty_unlock();
 }
 
 void aroma_node_invalidate_tree(AromaNode *root)
@@ -519,15 +1139,25 @@ void aroma_node_invalidate_tree(AromaNode *root)
         aroma_node_invalidate_tree(root->child_nodes[i]);
 }
 
-bool aroma_node_is_dirty(AromaNode *node) { return node && node->is_dirty; }
+bool aroma_node_is_dirty(AromaNode *node)
+{
+    if (!node)
+        return false;
+    dirty_lock();
+    bool d = node->is_dirty;
+    dirty_unlock();
+    return d;
+}
 
 void aroma_node_mark_clean(AromaNode *node)
 {
     if (!node)
         return;
+    dirty_lock();
     node->is_dirty = false;
-    node->dirty_frame = s_frame_number;
+    node->dirty_frame = (uint64_t)atomic_load(&s_frame_number);
+    dirty_unlock();
 }
 
-uint64_t aroma_frame_number(void) { return s_frame_number; }
-void aroma_frame_advance(void) { s_frame_number++; }
+uint64_t aroma_frame_number(void) { return (uint64_t)atomic_load(&s_frame_number); }
+void aroma_frame_advance(void) { atomic_fetch_add(&s_frame_number, 1); }

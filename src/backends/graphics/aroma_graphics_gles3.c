@@ -9,6 +9,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include <math.h>
+#include <stdlib.h>
 #include <assert.h>
 #define NANOSVG_ALL_COLOR_KEYWORDS
 #define NANOSVG_IMPLEMENTATION
@@ -33,16 +34,7 @@ typedef struct
 {
     GLint projection;
     GLint useTexture;
-    GLint size;
-    GLint radius;
-    GLint borderWidth;
-    GLint isRounded;
-    GLint isHollow;
-    GLint shapeType;
     GLint tex;
-    GLint lineCap;
-    GLint arcAngles;
-    GLint arcRadius;
     GLint blurRadius;
     GLint blurTexel;
     GLint blurLod;
@@ -63,12 +55,8 @@ typedef struct
 typedef enum
 {
     BATCH_MODE_NONE = 0,
-    BATCH_MODE_PLAIN_RECT,
-    BATCH_MODE_ROUNDED_RECT,
-    BATCH_MODE_HOLLOW_RECT,
+    BATCH_MODE_SHAPE,
     BATCH_MODE_IMAGE,
-    BATCH_MODE_LINE,
-    BATCH_MODE_ARC,
 } BatchMode;
 
 typedef struct
@@ -77,20 +65,8 @@ typedef struct
     size_t window_id;
     int count;
     Vertex vertices[MAX_BATCH_VERTICES];
-
-    float u_width;
-    float u_height;
-    float u_radius;
-    float u_border_width;
-    int u_is_rounded;
-    int u_is_hollow;
     GLuint u_texture;
-    float u_arc_start_angle;
-    float u_arc_end_angle;
-    float u_u0;
-    float u_v0;
-    float u_u1;
-    float u_v1;
+    float u_u0, u_v0, u_u1, u_v1;
 } ShapeBatch;
 
 typedef struct
@@ -246,6 +222,7 @@ static GLES3TextRenderer *get_or_load_font_renderer(size_t window_id, AromaFont 
             FT_Face face = (FT_Face)aroma_font_get_face(font);
             if (face)
                 gles3_text_renderer_load_font(&hit->renderer, face);
+            gles3_text_renderer_set_fallback_face(&hit->renderer, (FT_Face)aroma_font_get_fallback_face(font));
             hit->renderer.pixel_scale = aroma_font_design_scale(font);
             hit->raster_generation = gen;
         }
@@ -277,6 +254,7 @@ static GLES3TextRenderer *get_or_load_font_renderer(size_t window_id, AromaFont 
     }
 
     gles3_text_renderer_load_font(&cache->renderer, face);
+    gles3_text_renderer_set_fallback_face(&cache->renderer, (FT_Face)aroma_font_get_fallback_face(font));
     cache->renderer.pixel_scale = aroma_font_design_scale(font);
     cache->raster_generation = aroma_font_raster_generation();
 
@@ -291,8 +269,18 @@ static GLES3TextRenderer *get_or_load_font_renderer(size_t window_id, AromaFont 
     return &cache->renderer;
 }
 
+static void flush_shape_batch(void);
+
+/* Invoked by the text batcher right before it submits.  Keeps the draw
+ * order correct when an atlas switch forces text out between shapes. */
+static void text_flush_shapes_callback(void)
+{
+    flush_shape_batch();
+}
+
 static void init_shared_resources(void)
 {
+    gles3_text_set_flush_shapes_callback(text_flush_shapes_callback);
     if (ctx.shared_resources_initialized)
         return;
 
@@ -363,16 +351,7 @@ static void init_shared_resources(void)
 
     ctx.shape_uniforms.projection = glGetUniformLocation(ctx.shape_program, "projection");
     ctx.shape_uniforms.useTexture = glGetUniformLocation(ctx.shape_program, "useTexture");
-    ctx.shape_uniforms.size = glGetUniformLocation(ctx.shape_program, "size");
-    ctx.shape_uniforms.radius = glGetUniformLocation(ctx.shape_program, "radius");
-    ctx.shape_uniforms.borderWidth = glGetUniformLocation(ctx.shape_program, "borderWidth");
-    ctx.shape_uniforms.isRounded = glGetUniformLocation(ctx.shape_program, "isRounded");
-    ctx.shape_uniforms.isHollow = glGetUniformLocation(ctx.shape_program, "isHollow");
-    ctx.shape_uniforms.shapeType = glGetUniformLocation(ctx.shape_program, "shapeType");
     ctx.shape_uniforms.tex = glGetUniformLocation(ctx.shape_program, "tex");
-    ctx.shape_uniforms.lineCap = glGetUniformLocation(ctx.shape_program, "lineCap");
-    ctx.shape_uniforms.arcAngles = glGetUniformLocation(ctx.shape_program, "arcAngles");
-    ctx.shape_uniforms.arcRadius = glGetUniformLocation(ctx.shape_program, "arcRadius");
     ctx.shape_uniforms.blurRadius = glGetUniformLocation(ctx.shape_program, "blurRadius");
     ctx.shape_uniforms.blurTexel = glGetUniformLocation(ctx.shape_program, "blurTexel");
     ctx.shape_uniforms.blurLod = glGetUniformLocation(ctx.shape_program, "blurLod");
@@ -478,6 +457,20 @@ int setup_separate_window_resources(size_t window_id)
         glVertexAttribPointer((GLuint)tex_attrib, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void *)offsetof(Vertex, texCoord));
     }
 
+    GLint shape_attrib = glGetAttribLocation(ctx.shape_program, "shape");
+    if (shape_attrib >= 0)
+    {
+        glEnableVertexAttribArray((GLuint)shape_attrib);
+        glVertexAttribPointer((GLuint)shape_attrib, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void *)offsetof(Vertex, shape));
+    }
+
+    GLint shape_params_attrib = glGetAttribLocation(ctx.shape_program, "shapeParams");
+    if (shape_params_attrib >= 0)
+    {
+        glEnableVertexAttribArray((GLuint)shape_params_attrib);
+        glVertexAttribPointer((GLuint)shape_params_attrib, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void *)offsetof(Vertex, shapeParams));
+    }
+
     glBindVertexArray(0);
 
     win->font_cache_count = 0;
@@ -558,19 +551,7 @@ static void flush_shape_batch(void)
         ctx.batch.mode = BATCH_MODE_NONE;
         return;
     }
-
     size_t wid = ctx.batch.window_id;
-
-    GLint prev_array_buffer;
-    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prev_array_buffer);
-    GLint prev_program;
-    glGetIntegerv(GL_CURRENT_PROGRAM, &prev_program);
-    GLboolean blend_enabled = glIsEnabled(GL_BLEND);
-    GLint blend_src_rgb, blend_dst_rgb, blend_src_a, blend_dst_a;
-    glGetIntegerv(GL_BLEND_SRC_RGB, &blend_src_rgb);
-    glGetIntegerv(GL_BLEND_DST_RGB, &blend_dst_rgb);
-    glGetIntegerv(GL_BLEND_SRC_ALPHA, &blend_src_a);
-    glGetIntegerv(GL_BLEND_DST_ALPHA, &blend_dst_a);
 
     glBindBuffer(GL_ARRAY_BUFFER, ctx.shape_vbo);
     glBufferData(GL_ARRAY_BUFFER,
@@ -580,87 +561,20 @@ static void flush_shape_batch(void)
     glUseProgram(ctx.shape_program);
     glUniformMatrix4fv(ctx.shape_uniforms.projection, 1, GL_FALSE,
                        (const GLfloat *)ctx.frame_cache.projection);
-
-
+    glUniform1i(ctx.shape_uniforms.useTexture,
+                ctx.batch.mode == BATCH_MODE_IMAGE ? 1 : 0);
+    glUniform1i(ctx.shape_uniforms.tex, 0);
     glUniform1f(ctx.shape_uniforms.blurRadius, 0.0f);
     glUniform2f(ctx.shape_uniforms.blurTexel, 0.0f, 0.0f);
     glUniform1f(ctx.shape_uniforms.blurLod, 0.0f);
-    glUniform4f(ctx.shape_uniforms.uvRect, 0.0f, 0.0f, 1.0f, 1.0f);
-
-    switch (ctx.batch.mode)
+    glUniform4f(ctx.shape_uniforms.uvRect,
+                ctx.batch.u_u0, ctx.batch.u_v0,
+                ctx.batch.u_u1 - ctx.batch.u_u0,
+                ctx.batch.u_v1 - ctx.batch.u_v0);
+    if (ctx.batch.mode == BATCH_MODE_IMAGE)
     {
-    case BATCH_MODE_PLAIN_RECT:
-        glUniform1i(ctx.shape_uniforms.useTexture, 0);
-        glUniform1i(ctx.shape_uniforms.isRounded, 0);
-        glUniform1i(ctx.shape_uniforms.isHollow, 0);
-        glUniform1i(ctx.shape_uniforms.shapeType, 0);
-        glUniform2f(ctx.shape_uniforms.size, 2.0f, 2.0f);
-        glUniform1f(ctx.shape_uniforms.radius, 0.0f);
-        glUniform1f(ctx.shape_uniforms.borderWidth, 0.0f);
-        break;
-
-    case BATCH_MODE_ROUNDED_RECT:
-        glUniform1i(ctx.shape_uniforms.useTexture, 0);
-        glUniform2f(ctx.shape_uniforms.size, ctx.batch.u_width, ctx.batch.u_height);
-        glUniform1f(ctx.shape_uniforms.radius, ctx.batch.u_radius);
-        glUniform1f(ctx.shape_uniforms.borderWidth, 1.0f);
-        glUniform1i(ctx.shape_uniforms.isRounded, 1);
-        glUniform1i(ctx.shape_uniforms.isHollow, 0);
-        glUniform1i(ctx.shape_uniforms.shapeType, 0);
-        break;
-
-    case BATCH_MODE_HOLLOW_RECT:
-        glUniform1i(ctx.shape_uniforms.useTexture, 0);
-        glUniform2f(ctx.shape_uniforms.size, ctx.batch.u_width, ctx.batch.u_height);
-        glUniform1f(ctx.shape_uniforms.radius, ctx.batch.u_radius);
-        glUniform1f(ctx.shape_uniforms.borderWidth, ctx.batch.u_border_width);
-        glUniform1i(ctx.shape_uniforms.isRounded, ctx.batch.u_is_rounded);
-        glUniform1i(ctx.shape_uniforms.isHollow, 1);
-        glUniform1i(ctx.shape_uniforms.shapeType, 0);
-        break;
-
-    case BATCH_MODE_IMAGE:
-        glUniform1i(ctx.shape_uniforms.useTexture, GL_TRUE);
-        glUniform2f(ctx.shape_uniforms.size, ctx.batch.u_width, ctx.batch.u_height);
-        glUniform1f(ctx.shape_uniforms.radius, ctx.batch.u_radius);
-        glUniform1f(ctx.shape_uniforms.borderWidth, 0.0f);
-        glUniform1i(ctx.shape_uniforms.isRounded, ctx.batch.u_is_rounded);
-        glUniform1i(ctx.shape_uniforms.isHollow, GL_FALSE);
-        glUniform1i(ctx.shape_uniforms.shapeType, 0);
-        glUniform4f(ctx.shape_uniforms.uvRect, ctx.batch.u_u0, ctx.batch.u_v0,
-                    ctx.batch.u_u1 - ctx.batch.u_u0, ctx.batch.u_v1 - ctx.batch.u_v0);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, ctx.batch.u_texture);
-        glUniform1i(ctx.shape_uniforms.tex, 0);
-        break;
-
-    case BATCH_MODE_LINE:
-        glUniform1i(ctx.shape_uniforms.useTexture, 0);
-        glUniform2f(ctx.shape_uniforms.size, ctx.batch.u_width, ctx.batch.u_height);
-        glUniform1f(ctx.shape_uniforms.radius, 0.0f);
-        glUniform1f(ctx.shape_uniforms.borderWidth, 0.0f);
-        glUniform1i(ctx.shape_uniforms.isRounded, 0);
-        glUniform1i(ctx.shape_uniforms.isHollow, 0);
-        glUniform1i(ctx.shape_uniforms.shapeType, 1);
-        glUniform1i(ctx.shape_uniforms.lineCap, ctx.batch.u_is_rounded);
-        break;
-
-    case BATCH_MODE_ARC:
-        glUniform1i(ctx.shape_uniforms.useTexture, 0);
-        glUniform2f(ctx.shape_uniforms.size, ctx.batch.u_width, ctx.batch.u_height);
-        glUniform1f(ctx.shape_uniforms.radius, 0.0f);
-        glUniform1f(ctx.shape_uniforms.borderWidth, ctx.batch.u_border_width);
-        glUniform1i(ctx.shape_uniforms.isRounded, 0);
-        glUniform1i(ctx.shape_uniforms.isHollow, 0);
-        glUniform1i(ctx.shape_uniforms.shapeType, 2);
-        glUniform1f(ctx.shape_uniforms.arcRadius, ctx.batch.u_radius);
-        glUniform2f(ctx.shape_uniforms.arcAngles,
-                   ctx.batch.u_arc_start_angle, ctx.batch.u_arc_end_angle);
-        break;
-
-    case BATCH_MODE_NONE:
-    default:
-        break;
     }
 
     if (wid < MAX_WINDOWS)
@@ -671,16 +585,22 @@ static void flush_shape_batch(void)
     if (ctx.batch.mode == BATCH_MODE_IMAGE)
         glBindTexture(GL_TEXTURE_2D, 0);
 
-    glBindBuffer(GL_ARRAY_BUFFER, prev_array_buffer);
     glBindVertexArray(0);
-    glUseProgram(prev_program);
-
-    if (!blend_enabled) glDisable(GL_BLEND);
-    glBlendFuncSeparate((GLenum)blend_src_rgb, (GLenum)blend_dst_rgb,
-                        (GLenum)blend_src_a, (GLenum)blend_dst_a);
 
     ctx.batch.count = 0;
     ctx.batch.mode = BATCH_MODE_NONE;
+}
+
+/* A deferred label must be submitted before any later shape that overlaps
+ * it.  Earlier shapes still sit in the shape batch, so flush them first:
+ * the ordering then is previous shapes -> pending text -> new shape. */
+static void text_flush_before_shape(size_t window_id, int x, int y, int w, int h)
+{
+    if (gles3_text_pending_overlaps(window_id, x, y, w, h))
+    {
+        flush_shape_batch();
+        gles3_text_flush();
+    }
 }
 
 static inline void fill_quad_vertices(Vertex *v, float x0, float y0, float x1, float y1,
@@ -758,21 +678,57 @@ static float widen_hairline(float extent, float scale)
     return (extent < min_extent) ? min_extent : extent;
 }
 
+static inline void fill_shape_params(Vertex *v, float w, float h,
+                                     float radius, float border,
+                                     int flags, float arc_start,
+                                     float arc_end)
+{
+    for (int i = 0; i < VERTS_PER_QUAD; i++)
+    {
+        v[i].shape[0] = w;
+        v[i].shape[1] = h;
+        v[i].shape[2] = radius;
+        v[i].shape[3] = border;
+        v[i].shapeParams[0] = (float)flags;
+        v[i].shapeParams[1] = arc_start;
+        v[i].shapeParams[2] = arc_end;
+        v[i].shapeParams[3] = 0.0f;
+    }
+}
+
+/* Reserves the next quad in the current batch and returns its vertices.
+ * Shapes differing only in size/radius/type share one draw call because
+ * those values travel in the vertex stream; images additionally key on
+ * their texture. */
+static Vertex *batch_begin_quad(size_t window_id, BatchMode mode, GLuint texture)
+{
+    if (ctx.batch.count > 0 &&
+        (ctx.batch.window_id != window_id ||
+         ctx.batch.mode != mode ||
+         mode == BATCH_MODE_IMAGE))
+        flush_shape_batch();
+    if (ctx.batch.count + VERTS_PER_QUAD > MAX_BATCH_VERTICES)
+        flush_shape_batch();
+
+    ctx.batch.window_id = window_id;
+    ctx.batch.mode = mode;
+    ctx.batch.u_texture = texture;
+    ctx.batch.u_u0 = 0.0f;
+    ctx.batch.u_v0 = 0.0f;
+    ctx.batch.u_u1 = 1.0f;
+    ctx.batch.u_v1 = 1.0f;
+
+    Vertex *v = &ctx.batch.vertices[ctx.batch.count];
+    ctx.batch.count += VERTS_PER_QUAD;
+    return v;
+}
+
 static void batch_add_rect(size_t window_id,
                            float x, float y, float w, float h,
                            uint32_t color)
 {
     if (w <= 0.0f || h <= 0.0f)
         return;
-
-    if (ctx.batch.count > 0 &&
-        (ctx.batch.window_id != window_id || ctx.batch.mode != BATCH_MODE_PLAIN_RECT))
-        flush_shape_batch();
-    if (ctx.batch.count + VERTS_PER_QUAD > MAX_BATCH_VERTICES)
-        flush_shape_batch();
-
-    ctx.batch.window_id = window_id;
-    ctx.batch.mode = BATCH_MODE_PLAIN_RECT;
 
     vec3 rgb;
     convert_hex_to_rgb(&rgb, color);
@@ -783,55 +739,10 @@ static void batch_add_rect(size_t window_id,
     float x0 = x, y0 = y;
     float x1 = x0 + w, y1 = y0 + h;
 
-    Vertex *v = &ctx.batch.vertices[ctx.batch.count];
+    text_flush_before_shape(window_id, (int)x, (int)y, (int)w, (int)h);
+    Vertex *v = batch_begin_quad(window_id, BATCH_MODE_SHAPE, 0);
     fill_quad_vertices(v, x0, y0, x1, y1, rgb[0], rgb[1], rgb[2], alpha);
-
-    ctx.batch.count += VERTS_PER_QUAD;
-}
-
-static bool batch_try_append(size_t window_id, BatchMode mode,
-                             float uw, float uh, float radius, float border,
-                             int is_rounded, int is_hollow, GLuint texture,
-                             float u0, float v0, float u1, float v1)
-{
-    bool same_group =
-        ctx.batch.count > 0 &&
-        ctx.batch.mode == mode &&
-        ctx.batch.window_id == window_id &&
-        ctx.batch.u_width == uw &&
-        ctx.batch.u_height == uh &&
-        ctx.batch.u_radius == radius &&
-        ctx.batch.u_border_width == border &&
-        ctx.batch.u_is_rounded == is_rounded &&
-        ctx.batch.u_is_hollow == is_hollow &&
-        ctx.batch.u_texture == texture &&
-        ctx.batch.u_u0 == u0 &&
-        ctx.batch.u_v0 == v0 &&
-        ctx.batch.u_u1 == u1 &&
-        ctx.batch.u_v1 == v1 &&
-        mode != BATCH_MODE_ARC;
-
-    if (ctx.batch.count > 0 && !same_group)
-        flush_shape_batch();
-
-    if (ctx.batch.count + VERTS_PER_QUAD > MAX_BATCH_VERTICES)
-        flush_shape_batch();
-
-    ctx.batch.window_id = window_id;
-    ctx.batch.mode = mode;
-    ctx.batch.u_width = uw;
-    ctx.batch.u_height = uh;
-    ctx.batch.u_radius = radius;
-    ctx.batch.u_border_width = border;
-    ctx.batch.u_is_rounded = is_rounded;
-    ctx.batch.u_is_hollow = is_hollow;
-    ctx.batch.u_texture = texture;
-    ctx.batch.u_u0 = u0;
-    ctx.batch.u_v0 = v0;
-    ctx.batch.u_u1 = u1;
-    ctx.batch.u_v1 = v1;
-
-    return true;
+    fill_shape_params(v, w, h, 0.0f, 0.0f, 0, 0.0f, 0.0f);
 }
 
 void draw_rectangle(size_t window_id, int x, int y, int width, int height)
@@ -873,20 +784,31 @@ void fill_rectangle(size_t window_id, int x, int y, int width, int height,
     uint8_t alpha_byte = (uint8_t)((color >> 24) & 0xFFu);
     float alpha = (alpha_byte == 0u) ? 1.0f : (float)alpha_byte / 255.0f;
 
-    batch_try_append(window_id, BATCH_MODE_ROUNDED_RECT,
-                     fw, fh, cornerRadius, 1.0f,
-                     1, 0, 0, 0.0f, 0.0f, 1.0f, 1.0f);
-
     float x0 = fx, y0 = fy;
     float x1 = fx + fw, y1 = fy + fh;
 
-    Vertex *v = &ctx.batch.vertices[ctx.batch.count];
+    text_flush_before_shape(window_id, (int)fx, (int)fy, (int)fw, (int)fh);
+    Vertex *v = batch_begin_quad(window_id, BATCH_MODE_SHAPE, 0);
     fill_quad_vertices(v, x0, y0, x1, y1, color_rgb[0], color_rgb[1], color_rgb[2], alpha);
-    ctx.batch.count += VERTS_PER_QUAD;
+    fill_shape_params(v, fw, fh, cornerRadius, 1.0f, 1, 0.0f, 0.0f);
 }
 
 static void shutdown(void)
 {
+    bool has_state = ctx.gpu_initialized || ctx.shared_resources_initialized ||
+                     ctx.shape_program || ctx.text_vertex_shader ||
+                     ctx.text_fragment_shader || ctx.shape_vbo ||
+                     ctx.quad_texcoord_vbo || ctx.snap_tex;
+    for (int w = 0; w < MAX_WINDOWS && !has_state; w++)
+    {
+        WindowResources *win = &ctx.windows[w];
+        if (win->text_program || win->shape_vao || win->font_cache_count > 0 ||
+            win->resources_initialized)
+            has_state = true;
+    }
+    if (!has_state)
+        return;
+
     for (int w = 0; w < MAX_WINDOWS; w++)
     {
         WindowResources *win = &ctx.windows[w];
@@ -923,6 +845,7 @@ static void clear(size_t window_id, uint32_t color)
     if (window_id >= MAX_WINDOWS)
         return;
 
+    gles3_text_flush();
     ctx.batch.count = 0;
     ctx.batch.mode = BATCH_MODE_NONE;
     ctx.frame_cache.valid = false;
@@ -955,14 +878,6 @@ static void render_text(size_t window_id, AromaFont *font, const char *text,
 {
     if (!font || !text || window_id >= MAX_WINDOWS || scale <= 0.0f)
         return;
-
-    flush_shape_batch();
-
-    AromaPlatformInterface *platform = aroma_backend_abi.get_platform_interface();
-    if (platform && platform->make_context_current)
-    {
-        platform->make_context_current(window_id);
-    }
 
     GLES3TextRenderer *renderer = get_or_load_font_renderer(window_id, font);
     if (!renderer)
@@ -1016,16 +931,14 @@ static void draw_hollow_rectangle(size_t window_id, int x, int y, int width, int
     uint8_t alpha_byte = (uint8_t)((color >> 24) & 0xFFu);
     float alpha = (alpha_byte == 0u) ? 1.0f : (float)alpha_byte / 255.0f;
 
-    batch_try_append(window_id, BATCH_MODE_HOLLOW_RECT,
-                     (float)width, (float)height, cornerRadius, border,
-                     isRounded ? 1 : 0, 1, 0, 0.0f, 0.0f, 1.0f, 1.0f);
-
     float x0 = (float)x, y0 = (float)y;
     float x1 = x0 + (float)width, y1 = y0 + (float)height;
 
-    Vertex *v = &ctx.batch.vertices[ctx.batch.count];
+    text_flush_before_shape(window_id, x, y, width, height);
+    Vertex *v = batch_begin_quad(window_id, BATCH_MODE_SHAPE, 0);
     fill_quad_vertices(v, x0, y0, x1, y1, color_rgb[0], color_rgb[1], color_rgb[2], alpha);
-    ctx.batch.count += VERTS_PER_QUAD;
+    fill_shape_params(v, (float)width, (float)height, cornerRadius, border,
+                      (isRounded ? 1 : 0) | 2, 0.0f, 0.0f);
 }
 
 static void draw_line(size_t window_id, int x0, int y0, int x1, int y1,
@@ -1065,11 +978,6 @@ static void draw_line(size_t window_id, int x0, int y0, int x1, int y1,
     float cos_a = cosf(angle);
     float sin_a = sinf(angle);
 
-    batch_try_append(window_id, BATCH_MODE_LINE,
-                     length + line_thickness, line_thickness, 0.0f, 0.0f,
-                     round_cap ? 1 : 0, 0, 0, 0.0f, 0.0f, 1.0f, 1.0f);
-
-
     float local_corners[4][2] = {
         {-half_len, -half_thick},
         { half_len, -half_thick},
@@ -1086,8 +994,21 @@ static void draw_line(size_t window_id, int x0, int y0, int x1, int y1,
         world_corners[i][1] = mid_y + lx * sin_a + ly * cos_a;
     }
 
-    Vertex *v = &ctx.batch.vertices[ctx.batch.count];
+    float bounds_min_x = world_corners[0][0], bounds_max_x = world_corners[0][0];
+    float bounds_min_y = world_corners[0][1], bounds_max_y = world_corners[0][1];
+    for (int i = 1; i < 4; i++)
+    {
+        if (world_corners[i][0] < bounds_min_x) bounds_min_x = world_corners[i][0];
+        if (world_corners[i][0] > bounds_max_x) bounds_max_x = world_corners[i][0];
+        if (world_corners[i][1] < bounds_min_y) bounds_min_y = world_corners[i][1];
+        if (world_corners[i][1] > bounds_max_y) bounds_max_y = world_corners[i][1];
+    }
+    text_flush_before_shape(window_id,
+                            (int)floorf(bounds_min_x), (int)floorf(bounds_min_y),
+                            (int)ceilf(bounds_max_x - bounds_min_x) + 1,
+                            (int)ceilf(bounds_max_y - bounds_min_y) + 1);
 
+    Vertex *v = batch_begin_quad(window_id, BATCH_MODE_SHAPE, 0);
 
     static const int corner_index[6] = {0, 1, 2, 1, 3, 2};
     for (int i = 0; i < 6; i++)
@@ -1102,8 +1023,8 @@ static void draw_line(size_t window_id, int x0, int y0, int x1, int y1,
         v[i].texCoord[0] = kUnitQuadTexCoords[i][0];
         v[i].texCoord[1] = kUnitQuadTexCoords[i][1];
     }
-
-    ctx.batch.count += VERTS_PER_QUAD;
+    fill_shape_params(v, length + line_thickness, line_thickness, 0.0f, 0.0f,
+                      (round_cap ? 1 : 0) | 4, 0.0f, 0.0f);
 }
 
 static void draw_arc(size_t window_id, int cx, int cy, int radius,
@@ -1131,24 +1052,17 @@ static void draw_arc(size_t window_id, int cx, int cy, int radius,
     float outer_extent = (float)radius + arc_thickness * 0.5f;
     float box_size = outer_extent * 2.0f;
 
-    batch_try_append(window_id, BATCH_MODE_ARC,
-                     box_size, box_size, (float)radius, arc_thickness,
-                     0, 0, 0, 0.0f, 0.0f, 1.0f, 1.0f);
-
-
-    assert(ctx.batch.count == 0 &&
-           "arc batching must not group with prior geometry; see batch_try_append");
-    ctx.batch.u_arc_start_angle = start_angle;
-    ctx.batch.u_arc_end_angle = end_angle;
-
     float x0 = (float)cx - outer_extent;
     float y0 = (float)cy - outer_extent;
     float x1 = (float)cx + outer_extent;
     float y1 = (float)cy + outer_extent;
 
-    Vertex *v = &ctx.batch.vertices[ctx.batch.count];
+    text_flush_before_shape(window_id, (int)x0, (int)y0,
+                            (int)ceilf(box_size) + 1, (int)ceilf(box_size) + 1);
+    Vertex *v = batch_begin_quad(window_id, BATCH_MODE_SHAPE, 0);
     fill_quad_vertices(v, x0, y0, x1, y1, color_rgb[0], color_rgb[1], color_rgb[2], alpha);
-    ctx.batch.count += VERTS_PER_QUAD;
+    fill_shape_params(v, box_size, box_size, (float)radius, arc_thickness,
+                      8, start_angle, end_angle);
 }
 
 void aroma_gles3_load_font_for_window(size_t window_id, AromaFont *font)
@@ -1621,18 +1535,18 @@ void draw_image_uv(size_t window_id, int x, int y, int width, int height,
         corner_radius = max_radius;
     int is_rounded = corner_radius > 0.5f ? 1 : 0;
 
-    batch_try_append(window_id, BATCH_MODE_IMAGE,
-                     (float)width, (float)height, corner_radius, 0.0f,
-                     is_rounded, 0, texture_id, u0, v0, u1, v1);
-
     float x0 = (float)x, y0 = (float)y;
     float x1 = x0 + (float)width, y1 = y0 + (float)height;
 
-    Vertex *v = &ctx.batch.vertices[ctx.batch.count];
-
-
+    text_flush_before_shape(window_id, x, y, width, height);
+    Vertex *v = batch_begin_quad(window_id, BATCH_MODE_IMAGE, texture_id);
     fill_quad_vertices(v, x0, y0, x1, y1, 1.0f, 1.0f, 1.0f, 1.0f);
-    ctx.batch.count += VERTS_PER_QUAD;
+    ctx.batch.u_u0 = u0;
+    ctx.batch.u_v0 = v0;
+    ctx.batch.u_u1 = u1;
+    ctx.batch.u_v1 = v1;
+    fill_shape_params(v, (float)width, (float)height, corner_radius, 0.0f,
+                      is_rounded ? 1 : 0, 0.0f, 0.0f);
 }
 
 void draw_image(size_t window_id, int x, int y, int width, int height,
@@ -1681,6 +1595,7 @@ static void gles3_apply_scissor_top(void)
 static void gles3_set_clip(int x, int y, int w, int h)
 {
     flush_shape_batch();
+    gles3_text_flush();
 
     int window_height = ctx.frame_cache.height;
     if (window_height <= 0)
@@ -1738,6 +1653,7 @@ static void gles3_set_clip(int x, int y, int w, int h)
 static void gles3_clear_clip(void)
 {
     flush_shape_batch();
+    gles3_text_flush();
     if (ctx.scissor_depth > 0)
         ctx.scissor_depth--;
     gles3_apply_scissor_top();
@@ -1756,6 +1672,7 @@ static void gles3_blur_backdrop(size_t window_id, int x, int y,
         corner_radius = 0.0f;
 
     flush_shape_batch();
+    gles3_text_flush();
 
     if (!ensure_frame_state(window_id))
         return;
@@ -1855,9 +1772,11 @@ static void gles3_blur_backdrop(size_t window_id, int x, int y,
         v[i].col[1] = 1.0f;
         v[i].col[2] = 1.0f;
         v[i].col[3] = 1.0f;
-        v[i].texCoord[0] = u0 + qp[i][0] * (u1 - u0);
-        v[i].texCoord[1] = v_top + qp[i][1] * (v_bot - v_top);
+        v[i].texCoord[0] = qp[i][0];
+        v[i].texCoord[1] = qp[i][1];
     }
+    fill_shape_params(v, (float)cw, (float)ch, corner_radius, 0.0f,
+                      corner_radius > 0.5f ? 1 : 0, 0.0f, 0.0f);
 
     glBindBuffer(GL_ARRAY_BUFFER, ctx.shape_vbo);
     glBufferData(GL_ARRAY_BUFFER, sizeof(v), v, GL_DYNAMIC_DRAW);
@@ -1866,12 +1785,6 @@ static void gles3_blur_backdrop(size_t window_id, int x, int y,
     glUniformMatrix4fv(ctx.shape_uniforms.projection, 1, GL_FALSE,
                        (const GLfloat *)ctx.frame_cache.projection);
     glUniform1i(ctx.shape_uniforms.useTexture, 1);
-    glUniform2f(ctx.shape_uniforms.size, (float)cw, (float)ch);
-    glUniform1f(ctx.shape_uniforms.radius, corner_radius);
-    glUniform1f(ctx.shape_uniforms.borderWidth, 0.0f);
-    glUniform1i(ctx.shape_uniforms.isRounded, corner_radius > 0.5f ? 1 : 0);
-    glUniform1i(ctx.shape_uniforms.isHollow, 0);
-    glUniform1i(ctx.shape_uniforms.shapeType, 0);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, ctx.snap_tex);
     glUniform1i(ctx.shape_uniforms.tex, 0);
@@ -1881,7 +1794,7 @@ static void gles3_blur_backdrop(size_t window_id, int x, int y,
     glUniform2f(ctx.shape_uniforms.blurTexel,
                 1.0f / (float)snap_w, 1.0f / (float)snap_h);
     glUniform1f(ctx.shape_uniforms.blurLod, 1.0f);
-    glUniform4f(ctx.shape_uniforms.uvRect, 0.0f, 0.0f, 1.0f, 1.0f);
+    glUniform4f(ctx.shape_uniforms.uvRect, u0, v_bot, u1 - u0, v_top - v_bot);
     if (!blend_enabled)
         glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
@@ -1906,6 +1819,7 @@ static void gles3_blur_backdrop(size_t window_id, int x, int y,
 static void gles3_flush(void)
 {
     flush_shape_batch();
+    gles3_text_flush();
 
     ctx.snap_valid = false;
     ctx.current_frame++;

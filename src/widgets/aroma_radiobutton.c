@@ -1,5 +1,6 @@
 #include "widgets/aroma_radiobutton.h"
 #include "core/aroma_common.h"
+#include "core/aroma_node.h"
 #include "core/aroma_event.h"
 #include "core/aroma_logger.h"
 #include "core/aroma_slab_alloc.h"
@@ -41,6 +42,7 @@ typedef struct   AromaRadioGroup {
 
 struct AromaRadioButton {
     AromaRect rect;
+    AromaNode *node;
     bool is_selected;
     bool is_hovered;
     bool is_pressed;
@@ -148,6 +150,9 @@ static void __radio_group_deselect_others(AromaRadioGroup* group, AromaRadioButt
         if (!item) continue;
         if (item != current && item->is_selected) {
             item->is_selected = false;
+            if (item->node)
+                aroma_node_set_accessibility_state(
+                    item->node, AROMA_ACCESSIBILITY_STATE_CHECKED, false);
         }
         if (item == current) {
             group->selected_index = (int)i;
@@ -242,6 +247,9 @@ height = aroma_android_dp_to_px(height);
         return NULL;
     }
     aroma_node_set_draw_cb(node, aroma_radiobutton_draw);
+    data->node = node;
+    aroma_node_set_accessibility_role(node, AROMA_ACCESSIBILITY_ROLE_RADIO);
+    aroma_node_set_accessibility_label(node, data->label);
 
     if (group) {
         __radio_group_add(group, data);
@@ -251,6 +259,9 @@ height = aroma_android_dp_to_px(height);
             __radio_group_deselect_others(group, data);
         }
     }
+    aroma_node_set_accessibility_state(node,
+                                       AROMA_ACCESSIBILITY_STATE_CHECKED,
+                                       data->is_selected);
 
     LOG_INFO("Radio button created: label='%s'", data->label);
     __radiobutton_update_layout(data);
@@ -319,6 +330,9 @@ void aroma_radio_button_set_selected(AromaNode* node, bool selected)
             data->group->selected_index = -1;
         }
     }
+    aroma_node_set_accessibility_state(node,
+                                       AROMA_ACCESSIBILITY_STATE_CHECKED,
+                                       selected);
     aroma_node_invalidate(node);
     if (selected && data->on_selected) {
         data->on_selected(data->user_data);
@@ -411,7 +425,7 @@ static bool __radio_handle_event(AromaEvent* event, void* user_data)
     while (cur) {
         if (aroma_container_is_scrollable(cur)) {
             int scroll_x, scroll_y;
-            aroma_container_get_scroll(cur, &scroll_x, &scroll_y);
+            aroma_container_get_effective_scroll(cur, &scroll_x, &scroll_y);
             adjusted_x += scroll_x;
             adjusted_y += scroll_y;
         }

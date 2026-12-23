@@ -17,6 +17,7 @@ typedef enum {
 
 typedef struct  AromaCard AromaCard;
 bool aroma_card_is_card(AromaNode *node);
+bool aroma_card_get_fill_color(AromaNode *card_node, uint32_t *out_color);
 
 AromaNode* aroma_card_create(AromaNode* parent, int x, int y, int width, int height, AromaCardType type);
 

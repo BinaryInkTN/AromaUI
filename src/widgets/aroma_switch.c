@@ -1,5 +1,6 @@
 #include "widgets/aroma_switch.h"
 #include "core/aroma_common.h"
+#include "core/aroma_node.h"
 #include "core/aroma_event.h"
 #include "core/aroma_logger.h"
 #include "core/aroma_slab_alloc.h"
@@ -77,6 +78,10 @@ AromaNode *aroma_switch_create(AromaNode *parent, int x, int y, int width, int h
         return NULL;
     }
     aroma_node_set_draw_cb(node, aroma_switch_draw);
+    aroma_node_set_accessibility_role(node, AROMA_ACCESSIBILITY_ROLE_SWITCH);
+    aroma_node_set_accessibility_state(node,
+                                       AROMA_ACCESSIBILITY_STATE_CHECKED,
+                                       data->state);
 
     LOG_INFO("Switch created: x=%d, y=%d, w=%d, h=%d, state=%s\n",
              x, y, width, height, initial_state ? "ON" : "OFF");
@@ -96,6 +101,8 @@ void aroma_switch_set_state(AromaNode *node, bool state)
     if (data->state != state)
     {
         data->state = state;
+        aroma_node_set_accessibility_state(
+            node, AROMA_ACCESSIBILITY_STATE_CHECKED, state);
         data->toggle_x = data->state ? (data->rect.x + data->rect.width - data->toggle_size - sw_dp(AROMA_SWITCH_INSET_DP)) : (data->rect.x + sw_dp(AROMA_SWITCH_INSET_DP));
         aroma_node_invalidate(node);
         if (data->on_change)
@@ -191,7 +198,7 @@ static bool __switch_default_mouse_handler(AromaEvent *event, void *user_data)
     while (cur) {
         if (aroma_container_is_scrollable(cur)) {
             int scroll_x, scroll_y;
-            aroma_container_get_scroll(cur, &scroll_x, &scroll_y);
+            aroma_container_get_effective_scroll(cur, &scroll_x, &scroll_y);
             adjusted_x += scroll_x;
             adjusted_y += scroll_y;
         }

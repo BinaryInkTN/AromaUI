@@ -45,6 +45,7 @@ typedef struct {
     int atlas_height;
     int font_height;
     FT_Face face;
+    FT_Face fallback_face;
     GLuint vao;
     GLuint vbo;
     int ascender;
@@ -58,9 +59,19 @@ typedef struct {
 
 int gles3_text_renderer_init(GLES3TextRenderer* renderer);
 void gles3_text_renderer_load_font(GLES3TextRenderer* renderer, FT_Face face);
+void gles3_text_renderer_set_fallback_face(GLES3TextRenderer* renderer, FT_Face face);
 void gles3_text_render_text(GLES3TextRenderer* renderer, GLuint program,
                             const char* text, float x, float y, float scale,
                             uint32_t color, size_t window_id);
+/* Deferred labels are submitted by the graphics backend at clip/overlap
+ * boundaries.  Flush before changing clip state or destroying an atlas.
+ * The backend registers a callback so a text flush always first submits
+ * any pending shape geometry that was queued before the labels; without
+ * it a deferred atlas switch would paint text underneath its background. */
+typedef void (*GLES3TextFlushShapesCallback)(void);
+void gles3_text_set_flush_shapes_callback(GLES3TextFlushShapesCallback cb);
+void gles3_text_flush(void);
+bool gles3_text_pending_overlaps(size_t window_id, int x, int y, int w, int h);
 float gles3_text_measure_text(const GLES3TextRenderer* renderer, const char* text, float scale);
 void gles3_text_renderer_cleanup(GLES3TextRenderer* renderer);
 int gles3_text_get_atlas_count(const GLES3TextRenderer* renderer);
