@@ -395,6 +395,7 @@ typedef struct AromaPlatformInterface {
     int (*android_sysbar_status_px)(void);
     int (*android_sysbar_nav_px)(void);
     bool (*android_keyboard_visible)(void);
+    int (*android_keyboard_height)(void);
     bool (*android_app_installed)(const char* pkg);
     bool (*android_app_open)(const char* pkg);
     void (*android_contacts_pick)(void (*cb)(const char* info));

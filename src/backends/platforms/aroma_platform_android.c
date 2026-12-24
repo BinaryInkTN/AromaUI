@@ -273,6 +273,7 @@ typedef struct
     jmethodID sysbar_status_px;
     jmethodID sysbar_nav_px;
     jmethodID kb_visible;
+    jmethodID kb_height;
     jmethodID app_installed;
     jmethodID app_open;
     jmethodID contacts_pick;
@@ -1307,6 +1308,7 @@ static bool ensure_aroma_helper_initialized(JNIEnv *env)
     g_helper_cache.sysbar_status_px = (*env)->GetStaticMethodID(env, helper, "sysbarStatusPx", "(Landroid/app/Activity;)I");
     g_helper_cache.sysbar_nav_px = (*env)->GetStaticMethodID(env, helper, "sysbarNavPx", "(Landroid/app/Activity;)I");
     g_helper_cache.kb_visible = (*env)->GetStaticMethodID(env, helper, "kbVisible", "(Landroid/app/Activity;)Z");
+    g_helper_cache.kb_height = (*env)->GetStaticMethodID(env, helper, "kbHeight", "(Landroid/app/Activity;)I");
     g_helper_cache.app_installed = (*env)->GetStaticMethodID(env, helper, "appInstalled", "(Ljava/lang/String;)Z");
     g_helper_cache.app_open = (*env)->GetStaticMethodID(env, helper, "appOpen", "(Ljava/lang/String;)Z");
     g_helper_cache.contacts_pick = (*env)->GetStaticMethodID(env, helper, "contactsPick", "(Landroid/app/Activity;I)V");
@@ -1368,6 +1370,8 @@ static bool ensure_aroma_helper_initialized(JNIEnv *env)
     if (!g_helper_cache.sysbar_nav_px)
         (*env)->ExceptionClear(env);
     if (!g_helper_cache.kb_visible)
+        (*env)->ExceptionClear(env);
+    if (!g_helper_cache.kb_height)
         (*env)->ExceptionClear(env);
     if (!g_helper_cache.app_installed)
         (*env)->ExceptionClear(env);
@@ -7335,6 +7339,34 @@ static bool impl_android_kb_visible_new(void)
     return res == JNI_TRUE;
 }
 
+static int impl_android_kb_height_new(void)
+{
+    int attach = 0;
+    JNIEnv *env = get_jni_env(&attach);
+    if (!env)
+        return 0;
+    if (!ensure_aroma_helper_initialized(env) || !g_helper_cache.kb_height)
+    {
+        detach_jni_env(attach);
+        return 0;
+    }
+    jobject activity = aroma_android_get_activity();
+    if (!activity)
+    {
+        detach_jni_env(attach);
+        return 0;
+    }
+    jint res = (*env)->CallStaticIntMethod(env, g_helper_cache.helper_class,
+                                           g_helper_cache.kb_height, activity);
+    if ((*env)->ExceptionCheck(env))
+    {
+        (*env)->ExceptionClear(env);
+        res = 0;
+    }
+    detach_jni_env(attach);
+    return res > 0 ? (int)res : 0;
+}
+
 static bool impl_android_app_installed_new(const char *pkg)
 {
     int attach = 0;
@@ -8134,6 +8166,7 @@ AromaPlatformInterface aroma_platform_android = {
     .android_sysbar_status_px = impl_android_sysbar_status_new,
     .android_sysbar_nav_px = impl_android_sysbar_nav_new,
     .android_keyboard_visible = impl_android_kb_visible_new,
+    .android_keyboard_height = impl_android_kb_height_new,
     .android_app_installed = impl_android_app_installed_new,
     .android_app_open = impl_android_app_open_new,
     .android_contacts_pick = impl_android_contacts_pick,

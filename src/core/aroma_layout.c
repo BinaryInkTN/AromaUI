@@ -540,7 +540,7 @@ void aroma_node_update_layout(AromaNode* start_node, int parent_x, int parent_y,
         widget->width  = parent_width;
         widget->height = parent_height;
         new_x = parent_x;
-        new_y = parent_y + content_inset;
+        new_y = parent_y + content_inset + start_node->content_offset_y;
         new_w = parent_width;
         new_h = parent_height - content_inset;
         if (new_h < 1)

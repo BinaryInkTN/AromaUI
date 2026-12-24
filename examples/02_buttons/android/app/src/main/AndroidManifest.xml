@@ -29,6 +29,7 @@
         android:label="Buttons"
         android:hasCode="true">
         <activity android:name=".AromaActivity"
+                  android:windowSoftInputMode="adjustNothing"
                   android:label="Buttons"
                   android:exported="true"
                   android:supportsPictureInPicture="true"

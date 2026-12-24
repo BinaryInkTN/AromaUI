@@ -5,6 +5,7 @@
         android:label="Aroma Pay"
         android:hasCode="true">
         <activity android:name=".AromaActivity"
+                  android:windowSoftInputMode="adjustNothing"
                   android:label="Aroma Pay"
                   android:exported="true"
                   android:supportsPictureInPicture="true"

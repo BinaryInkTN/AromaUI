@@ -29,6 +29,7 @@
         android:label="Viewer3D"
         android:hasCode="true">
         <activity android:name=".AromaActivity"
+                  android:windowSoftInputMode="adjustNothing"
                   android:label="Viewer3D"
                   android:exported="true"
                   android:supportsPictureInPicture="true"

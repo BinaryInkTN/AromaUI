@@ -29,6 +29,7 @@
         android:label="Gestures"
         android:hasCode="true">
         <activity android:name=".AromaActivity"
+                  android:windowSoftInputMode="adjustNothing"
                   android:label="Gestures"
                   android:exported="true"
                   android:supportsPictureInPicture="true"

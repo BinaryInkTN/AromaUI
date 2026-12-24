@@ -263,7 +263,9 @@ struct  AromaNode
    
     int32_t content_inset_top;
 
-    uint8_t _padding[4];
+    /* Vertical content pan applied by keyboard avoidance.  A negative value
+     * shifts the root's children upward without moving the root itself. */
+    int32_t content_offset_y;
 
     AromaLayout layout;
 

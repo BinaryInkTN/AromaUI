@@ -3205,6 +3205,27 @@ public class AromaHelper {
         }
     }
 
+    public static int kbHeight(Activity activity) {
+        if (activity == null) return 0;
+        try {
+            View decor = activity.getWindow().getDecorView();
+            if (decor == null) return 0;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.view.WindowInsets insets = decor.getRootWindowInsets();
+                if (insets == null) return 0;
+                int h = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+                return h > 0 ? h : 0;
+            }
+            android.graphics.Rect rect = new android.graphics.Rect();
+            decor.getWindowVisibleDisplayFrame(rect);
+            int screenH = decor.getRootView().getHeight();
+            int h = screenH - rect.bottom;
+            return h > screenH * 0.15 ? h : 0;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     public static boolean kbVisible(Activity activity) {
         if (activity == null) return false;
         try {

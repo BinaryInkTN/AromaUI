@@ -1276,6 +1276,10 @@ bool aroma_textbox_is_focused(AromaNode *node)
 
 AromaNode *aroma_textbox_get_focused(void)
 {
+    if (!g_focused_node || !g_focused_node->node_widget_ptr)
+        return NULL;
+    if (g_focused_node->draw_cb != aroma_textbox_draw)
+        return NULL;
     return g_focused_node;
 }
 

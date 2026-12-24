@@ -29,6 +29,7 @@
         android:label="{{PROJECT_NAME}}"
         android:hasCode="true">
         <activity android:name=".AromaActivity"
+                  android:windowSoftInputMode="adjustNothing"
                   android:label="{{PROJECT_NAME}}"
                   android:exported="true"
                   android:supportsPictureInPicture="true"

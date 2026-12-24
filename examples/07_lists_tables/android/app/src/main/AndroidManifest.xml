@@ -29,6 +29,7 @@
         android:label="ListsTables"
         android:hasCode="true">
         <activity android:name=".AromaActivity"
+                  android:windowSoftInputMode="adjustNothing"
                   android:label="ListsTables"
                   android:exported="true"
                   android:supportsPictureInPicture="true"

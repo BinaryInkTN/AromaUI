@@ -5,6 +5,7 @@
         android:label="Material You"
         android:hasCode="true">
         <activity android:name=".AromaActivity"
+                  android:windowSoftInputMode="adjustNothing"
                   android:label="Material You"
                   android:exported="true"
                   android:screenOrientation="portrait"

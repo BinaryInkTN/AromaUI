@@ -29,6 +29,7 @@
         android:label="Theming"
         android:hasCode="true">
         <activity android:name=".AromaActivity"
+                  android:windowSoftInputMode="adjustNothing"
                   android:label="Theming"
                   android:exported="true"
                   android:supportsPictureInPicture="true"

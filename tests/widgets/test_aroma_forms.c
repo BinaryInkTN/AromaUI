@@ -31,6 +31,8 @@
 #include "aroma_node.h"
 #include "aroma_slab_alloc.h"
 #include "aroma_ui.h"
+#include "backends/aroma_abi.h"
+#include "backends/platforms/aroma_platform_interface.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -52,6 +54,62 @@ static AromaNode *make_root(void)
 {
     void *w = aroma_widget_alloc(32);
     return __create_node(NODE_TYPE_ROOT, NULL, w);
+}
+
+static AromaPlatformInterface s_mock_platform;
+static int s_mock_keyboard_height = 0;
+static int s_mock_keyboard_hides = 0;
+static int s_mock_window_width = 400;
+static int s_mock_window_height = 800;
+
+static void mock_get_window_size(size_t window_id, int *width, int *height)
+{
+    (void)window_id;
+    if (width)
+        *width = s_mock_window_width;
+    if (height)
+        *height = s_mock_window_height;
+}
+
+static int mock_keyboard_height(void)
+{
+    return s_mock_keyboard_height;
+}
+
+static bool mock_keyboard_visible(void)
+{
+    return s_mock_keyboard_height > 0;
+}
+
+static void mock_hide_keyboard(void)
+{
+    s_mock_keyboard_hides++;
+    s_mock_keyboard_height = 0;
+}
+
+static int s_back_callback_calls = 0;
+static bool s_back_callback_result = false;
+static int s_back_listener_calls = 0;
+static bool s_back_listener_result = false;
+
+static bool mock_back_callback(void *user_data)
+{
+    (void)user_data;
+    s_back_callback_calls++;
+    return s_back_callback_result;
+}
+
+static bool mock_back_listener(AromaEvent *event, void *user_data)
+{
+    (void)event;
+    (void)user_data;
+    s_back_listener_calls++;
+    return s_back_listener_result;
+}
+
+static AromaPlatformInterface *mock_get_platform_interface(void)
+{
+    return &s_mock_platform;
 }
 
 static void test_textbox(void)
@@ -269,6 +327,229 @@ static void test_scrolled_textbox_bounds(void)
     __node_system_destroy();
 }
 
+static void test_keyboard_avoidance(void)
+{
+    __node_system_init();
+    AromaPlatformInterface *(*saved_getter)(void) =
+        aroma_backend_abi.get_platform_interface;
+    memset(&s_mock_platform, 0, sizeof(s_mock_platform));
+    s_mock_platform.get_window_size = mock_get_window_size;
+    s_mock_platform.android_keyboard_height = mock_keyboard_height;
+    s_mock_platform.android_keyboard_visible = mock_keyboard_visible;
+    aroma_backend_abi.get_platform_interface = mock_get_platform_interface;
+    s_mock_window_width = 400;
+    s_mock_window_height = 800;
+    s_mock_keyboard_height = 300;
+
+    AromaNode *root = make_root();
+    AromaRect *root_rect = aroma_node_get_rect(root);
+    CHECK(root_rect != NULL, "root rect available");
+    if (root_rect)
+    {
+        root_rect->x = 0;
+        root_rect->y = 0;
+        root_rect->width = 400;
+        root_rect->height = 800;
+    }
+    AromaNode *field = aroma_textbox_create(root, 20, 700, 200, 48);
+    CHECK(field != NULL, "textbox created for keyboard avoidance");
+    if (field)
+    {
+        AromaRect *field_rect = aroma_node_get_rect(field);
+        int initial_y = field_rect ? field_rect->y : 0;
+        int field_h = field_rect ? field_rect->height : 0;
+        int visible_bottom = s_mock_window_height - s_mock_keyboard_height;
+        int expected_pan = initial_y + field_h - visible_bottom;
+        if (expected_pan < 0)
+            expected_pan = 0;
+
+        aroma_ui_set_focused_node(field);
+        CHECK(field_rect && field_rect->y == initial_y - expected_pan,
+              "focused field shifts above on-screen keyboard");
+        CHECK(field_rect && field_rect->y + field_rect->height <= visible_bottom,
+              "focused field remains within keyboard-reduced viewport");
+
+        aroma_ui_set_focused_node(NULL);
+        CHECK(field_rect && field_rect->y == initial_y,
+              "losing focus restores root content position");
+
+        aroma_ui_set_focused_node(field);
+        s_mock_keyboard_height = 0;
+        aroma_ui_set_focused_node(field);
+        CHECK(field_rect && field_rect->y == initial_y,
+              "keyboard dismissal restores root content position");
+
+        aroma_ui_set_focused_node(NULL);
+    }
+
+    __destroy_node(root);
+    aroma_backend_abi.get_platform_interface = saved_getter;
+    __node_system_destroy();
+}
+
+static void test_keyboard_avoidance_scrollable(void)
+{
+    __node_system_init();
+    AromaPlatformInterface *(*saved_getter)(void) =
+        aroma_backend_abi.get_platform_interface;
+    memset(&s_mock_platform, 0, sizeof(s_mock_platform));
+    s_mock_platform.get_window_size = mock_get_window_size;
+    s_mock_platform.android_keyboard_height = mock_keyboard_height;
+    s_mock_platform.android_keyboard_visible = mock_keyboard_visible;
+    aroma_backend_abi.get_platform_interface = mock_get_platform_interface;
+    s_mock_window_width = 400;
+    s_mock_window_height = 800;
+    s_mock_keyboard_height = 300;
+
+    AromaNode *root = make_root();
+    AromaRect *root_rect = aroma_node_get_rect(root);
+    if (root_rect)
+    {
+        root_rect->x = 0;
+        root_rect->y = 0;
+        root_rect->width = 400;
+        root_rect->height = 800;
+    }
+    AromaNode *viewport = aroma_container_create(root, 0, 0, 400, 500);
+    CHECK(viewport != NULL, "scroll viewport created for keyboard avoidance");
+    if (viewport)
+    {
+        aroma_container_set_scrollable(viewport, true);
+        aroma_container_set_content_size(viewport, 400, 1200);
+        aroma_container_set_scroll(viewport, 0, 0);
+        AromaNode *field = aroma_textbox_create(viewport, 20, 650, 200, 48);
+        CHECK(field != NULL, "textbox created in scroll viewport for keyboard");
+        if (field)
+        {
+            AromaRect *field_rect = aroma_node_get_rect(field);
+            int initial_y = field_rect ? field_rect->y : 0;
+            int field_h = field_rect ? field_rect->height : 0;
+            int visible_bottom = s_mock_window_height - s_mock_keyboard_height;
+            int expected_scroll = initial_y + field_h - visible_bottom;
+            aroma_ui_set_focused_node(field);
+            int scroll_y = 0;
+            aroma_container_get_effective_scroll(viewport, NULL, &scroll_y);
+            CHECK(scroll_y == expected_scroll,
+                  "focused field scrolls within keyboard-reduced viewport");
+            CHECK(field_rect && field_rect->y - scroll_y + field_rect->height <=
+                                    visible_bottom,
+                  "scrolled focused field clears on-screen keyboard");
+            CHECK(root->content_offset_y == 0,
+                  "scrollable ancestor avoids unnecessary root pan");
+            aroma_ui_set_focused_node(NULL);
+        }
+    }
+
+    __destroy_node(root);
+    aroma_backend_abi.get_platform_interface = saved_getter;
+    __node_system_destroy();
+}
+
+static void test_back_press_dispatch(void)
+{
+    __node_system_init();
+    aroma_event_system_init();
+    AromaPlatformInterface *(*saved_getter)(void) =
+        aroma_backend_abi.get_platform_interface;
+    memset(&s_mock_platform, 0, sizeof(s_mock_platform));
+    s_mock_platform.get_window_size = mock_get_window_size;
+    s_mock_platform.android_keyboard_height = mock_keyboard_height;
+    s_mock_platform.android_keyboard_visible = mock_keyboard_visible;
+    s_mock_platform.hide_keyboard = mock_hide_keyboard;
+    aroma_backend_abi.get_platform_interface = mock_get_platform_interface;
+    s_mock_window_width = 400;
+    s_mock_window_height = 800;
+    s_mock_keyboard_height = 0;
+    s_mock_keyboard_hides = 0;
+
+    AromaNode *root = make_root();
+    aroma_event_set_root(root);
+    AromaRect *root_rect = aroma_node_get_rect(root);
+    if (root_rect)
+        *root_rect = (AromaRect){0, 0, 400, 800};
+    AromaNode *field = aroma_textbox_create(root, 20, 10, 200, 48);
+    AromaNode *overlay = aroma_container_create(root, 0, 0, 100, 100);
+    CHECK(field && overlay, "back press widgets created");
+    if (field)
+        aroma_textbox_setup_events_ex(field, NULL, NULL);
+
+    aroma_ui_set_back_callback(mock_back_callback, NULL);
+    s_back_callback_result = false;
+    s_back_callback_calls = 0;
+    CHECK(!aroma_ui_handle_back_press(),
+          "back returns callback result when unconsumed");
+    CHECK(s_back_callback_calls == 1,
+          "app back callback fires without overlay listener");
+    s_back_callback_result = true;
+    CHECK(aroma_ui_handle_back_press(),
+          "consumed app back callback returns true");
+    CHECK(s_back_callback_calls == 2,
+          "app back callback fires again on next press");
+
+    if (overlay) {
+        aroma_event_subscribe(overlay->node_id, EVENT_TYPE_BACK_PRESS,
+                              mock_back_listener, NULL, 95);
+        s_back_listener_result = true;
+        s_back_listener_calls = 0;
+        s_back_callback_calls = 0;
+        CHECK(aroma_ui_handle_back_press(),
+              "overlay back listener consumes back press");
+        CHECK(s_back_listener_calls == 1 && s_back_callback_calls == 0,
+              "consumed back press skips app callback");
+
+        s_back_listener_result = false;
+        s_back_listener_calls = 0;
+        s_back_callback_calls = 0;
+        CHECK(aroma_ui_handle_back_press(),
+              "unconsumed overlay falls through to app callback");
+        CHECK(s_back_listener_calls == 1 && s_back_callback_calls == 1,
+              "back press falls through to app callback");
+    }
+
+    if (field) {
+        s_mock_keyboard_height = 300;
+        aroma_ui_set_focused_node(field);
+        CHECK(aroma_ui_get_focused_node() == field,
+              "textbox focused before keyboard back press");
+        s_back_listener_calls = 0;
+        s_back_callback_calls = 0;
+        CHECK(aroma_ui_handle_back_press(),
+              "back press with soft keyboard is consumed");
+        CHECK(aroma_ui_get_focused_node() == NULL,
+              "back press with soft keyboard clears focus");
+        CHECK(s_mock_keyboard_hides >= 1,
+              "back press with soft keyboard hides keyboard");
+        CHECK(s_back_listener_calls == 0 && s_back_callback_calls == 0,
+              "keyboard back press runs before overlays and app callback");
+        aroma_ui_set_focused_node(NULL);
+    }
+
+    AromaNode *sheet = aroma_bottom_sheet_create(root, 300,
+                                                 AROMA_BOTTOM_SHEET_MODAL);
+    CHECK(sheet != NULL, "bottom sheet created for back press test");
+    if (sheet) {
+        aroma_bottom_sheet_setup_events(sheet, NULL, NULL);
+        aroma_bottom_sheet_show(sheet);
+        CHECK(aroma_bottom_sheet_is_open(sheet),
+              "bottom sheet open before back press");
+        s_back_listener_calls = 0;
+        s_back_callback_calls = 0;
+        CHECK(aroma_ui_handle_back_press(),
+              "open bottom sheet consumes back press");
+        CHECK(!aroma_bottom_sheet_is_open(sheet),
+              "open bottom sheet closes on back press");
+        CHECK(s_back_listener_calls == 0 && s_back_callback_calls == 0,
+              "bottom sheet consumes back before other overlays and callback");
+    }
+
+    aroma_ui_clear_back_callback();
+    aroma_event_set_root(NULL);
+    aroma_event_system_shutdown();
+    __destroy_node(root);
+    aroma_backend_abi.get_platform_interface = saved_getter;
+    __node_system_destroy();
+}
+
 void run_forms_tests(int *passed, int *failed)
 {
     s_passed = 0;
@@ -278,6 +559,9 @@ void run_forms_tests(int *passed, int *failed)
     test_dropdown();
     test_builtin_accessibility_semantics();
     test_scrolled_textbox_bounds();
+    test_keyboard_avoidance();
+    test_keyboard_avoidance_scrollable();
+    test_back_press_dispatch();
     printf("Aroma Forms: %d passed, %d failed\n", s_passed, s_failed);
     *passed = s_passed;
     *failed = s_failed;

@@ -29,6 +29,7 @@
         android:label="Navigation"
         android:hasCode="true">
         <activity android:name=".AromaActivity"
+                  android:windowSoftInputMode="adjustNothing"
                   android:label="Navigation"
                   android:exported="true"
                   android:supportsPictureInPicture="true"

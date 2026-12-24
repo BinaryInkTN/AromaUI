@@ -137,7 +137,7 @@ static void dispatch_node_focus_event(AromaNode *node, AromaEventType type)
     aroma_event_destroy(event);
 }
 
-static void scroll_node_into_view(AromaNode *node)
+static void scroll_node_into_view(AromaNode *node, int visible_bottom_limit)
 {
     AromaRect *node_bounds = aroma_node_get_rect(node);
     if (!node_bounds || node_bounds->width <= 0 || node_bounds->height <= 0)
@@ -165,11 +165,21 @@ static void scroll_node_into_view(AromaNode *node)
             content_bounds.y -= inner_y;
         }
 
+        int viewport_top = viewport->y;
+        int viewport_bottom = viewport->y + viewport->height;
+        if (viewport_top < 0)
+            viewport_top = 0;
+        if (visible_bottom_limit > 0 && viewport_bottom > visible_bottom_limit)
+            viewport_bottom = visible_bottom_limit;
+        int viewport_height = viewport_bottom - viewport_top;
+        if (viewport_height <= 0)
+            continue;
+
         int scroll_x = 0;
         int scroll_y = 0;
         aroma_container_get_scroll(ancestor, &scroll_x, &scroll_y);
         int visible_left = viewport->x + scroll_x;
-        int visible_top = viewport->y + scroll_y;
+        int visible_top = viewport_top + scroll_y;
         if (content_bounds.x < visible_left)
             scroll_x = content_bounds.x - viewport->x;
         else if (content_bounds.x + content_bounds.width >
@@ -177,13 +187,217 @@ static void scroll_node_into_view(AromaNode *node)
             scroll_x = content_bounds.x + content_bounds.width -
                        viewport->x - viewport->width;
         if (content_bounds.y < visible_top)
-            scroll_y = content_bounds.y - viewport->y;
+            scroll_y = content_bounds.y - viewport_top;
         else if (content_bounds.y + content_bounds.height >
-                 visible_top + viewport->height)
+                 visible_top + viewport_height)
             scroll_y = content_bounds.y + content_bounds.height -
-                       viewport->y - viewport->height;
+                       viewport_bottom;
 
         aroma_container_set_scroll(ancestor, scroll_x, scroll_y);
+    }
+}
+
+static void node_content_extent(const AromaNode *node, int *max_right,
+                                int *max_bottom)
+{
+    if (!is_valid_node_ptr(node) || node->is_hidden)
+        return;
+    AromaRect *rect = node->node_widget_ptr
+                          ? (AromaRect *)node->node_widget_ptr
+                          : NULL;
+    if (rect && rect->width > 0 && rect->height > 0)
+    {
+        int right = rect->x + rect->width;
+        int bottom = rect->y + rect->height;
+        if (right > *max_right)
+            *max_right = right;
+        if (bottom > *max_bottom)
+            *max_bottom = bottom;
+    }
+    for (uint64_t i = 0; i < node->child_count; ++i)
+        node_content_extent(node->child_nodes[i], max_right, max_bottom);
+}
+
+static bool root_window_size(AromaNode *root, int *width, int *height)
+{
+    if (!root || !width || !height)
+        return false;
+    *width = 0;
+    *height = 0;
+
+    AromaPlatformInterface *platform =
+        aroma_backend_abi.get_platform_interface();
+    size_t window_id = 0;
+    for (int i = 0; i < g_window_count; ++i)
+    {
+        if (g_windows[i].is_active && g_windows[i].root_node == root)
+        {
+            window_id = g_windows[i].window_id;
+            if (g_windows[i].window_width > 0 &&
+                g_windows[i].window_height > 0)
+            {
+                *width = g_windows[i].window_width;
+                *height = g_windows[i].window_height;
+            }
+            break;
+        }
+    }
+
+    if (platform && platform->get_window_size)
+    {
+        int platform_w = 0;
+        int platform_h = 0;
+        platform->get_window_size(window_id, &platform_w, &platform_h);
+        if (platform_w > 0 && platform_h > 0)
+        {
+            *width = platform_w;
+            *height = platform_h;
+            return true;
+        }
+    }
+
+    AromaRect *root_rect = aroma_node_get_rect(root);
+    if (root_rect && root_rect->width > 0 && root_rect->height > 0)
+    {
+        *width = root_rect->width;
+        *height = root_rect->height;
+        return true;
+    }
+
+    if (*width <= 0 || *height <= 0)
+    {
+        int max_right = 0;
+        int max_bottom = 0;
+        for (uint64_t i = 0; i < root->child_count; ++i)
+            node_content_extent(root->child_nodes[i], &max_right, &max_bottom);
+        if (max_right > 0)
+            *width = max_right;
+        if (max_bottom > 0)
+            *height = max_bottom;
+    }
+
+    return *width > 0 && *height > 0;
+}
+
+static int platform_keyboard_height_px(int window_height)
+{
+    AromaPlatformInterface *platform =
+        aroma_backend_abi.get_platform_interface();
+    if (!platform)
+        return 0;
+
+    int height = 0;
+    if (platform->android_keyboard_height)
+        height = platform->android_keyboard_height();
+    if (height <= 0 && window_height > 0 &&
+        platform->android_keyboard_visible &&
+        platform->android_keyboard_visible())
+    {
+        /* Older Android projects may not implement kbHeight() yet.  Keep
+         * keyboard avoidance functional with a conservative height estimate. */
+        height = (window_height * 2) / 5;
+    }
+    return height > 0 ? height : 0;
+}
+
+static void apply_root_keyboard_pan(AromaNode *root, int pan, int width,
+                                    int height)
+{
+    if (!root)
+        return;
+    if (pan < 0)
+        pan = 0;
+    int new_offset = -pan;
+    if (root->content_offset_y == new_offset)
+        return;
+    root->content_offset_y = new_offset;
+    aroma_node_invalidate(root);
+    if (width > 0 && height > 0)
+        aroma_node_update_layout(root, 0, 0, width, height);
+}
+
+static void update_root_keyboard_avoidance(AromaNode *focused, AromaNode *root)
+{
+    if (!root)
+        return;
+    int width = 0;
+    int height = 0;
+    if (!root_window_size(root, &width, &height))
+        return;
+
+    int keyboard_height = platform_keyboard_height_px(height);
+    if (keyboard_height >= height)
+        keyboard_height = height > 1 ? height - 1 : 0;
+    int visible_bottom = height - keyboard_height;
+
+    if (keyboard_height > 0 && focused)
+        scroll_node_into_view(focused, visible_bottom);
+
+    int desired_pan = 0;
+    AromaRect bounds;
+    if (keyboard_height > 0 && focused &&
+        aroma_node_get_render_bounds(focused, &bounds))
+    {
+        int current_pan = root->content_offset_y < 0
+                              ? -root->content_offset_y
+                              : 0;
+        int unpaned_top = bounds.y + current_pan;
+        int unpaned_bottom = unpaned_top + bounds.height;
+        if (unpaned_bottom > visible_bottom)
+            desired_pan = unpaned_bottom - visible_bottom;
+        int top_limit = root->content_inset_top > 0
+                            ? root->content_inset_top
+                            : 0;
+        int max_pan = unpaned_top - top_limit;
+        if (max_pan < 0)
+            max_pan = 0;
+        if (desired_pan > max_pan)
+            desired_pan = max_pan;
+    }
+    apply_root_keyboard_pan(root, desired_pan, width, height);
+}
+
+static bool window_root_is_registered(const AromaNode *root)
+{
+    if (!root)
+        return false;
+    for (int i = 0; i < g_window_count; ++i)
+    {
+        if (g_windows[i].is_active && g_windows[i].root_node == root)
+            return true;
+    }
+    return false;
+}
+
+static void update_keyboard_avoidance(void)
+{
+    AromaNode *focused = g_focused_node;
+    bool focused_handled = false;
+
+    for (int i = 0; i < g_window_count; ++i)
+    {
+        if (!g_windows[i].is_active || !g_windows[i].root_node)
+            continue;
+        AromaNode *root = g_windows[i].root_node;
+        if (focused && node_belongs_to_root(focused, root))
+        {
+            update_root_keyboard_avoidance(focused, root);
+            focused_handled = true;
+        }
+        else if (root->content_offset_y != 0)
+        {
+            int width = 0;
+            int height = 0;
+            if (root_window_size(root, &width, &height))
+                apply_root_keyboard_pan(root, 0, width, height);
+        }
+    }
+
+    if (focused && !focused_handled)
+    {
+        AromaNode *root = aroma_node_get_window(focused);
+        if (root && root->node_type == NODE_TYPE_ROOT)
+            update_root_keyboard_avoidance(focused, root);
     }
 }
 
@@ -208,9 +422,23 @@ void aroma_ui_set_focused_node(AromaNode *node)
         g_focus_transition_pending = false;
         AromaNode *previous = g_focused_node;
         if (target)
-            scroll_node_into_view(target);
+            scroll_node_into_view(target, 0);
         if (previous != target)
         {
+            AromaNode *previous_root =
+                previous ? aroma_node_get_window(previous) : NULL;
+            AromaNode *target_root =
+                target ? aroma_node_get_window(target) : NULL;
+            if (previous_root && previous_root != target_root &&
+                previous_root->node_type == NODE_TYPE_ROOT &&
+                !window_root_is_registered(previous_root) &&
+                previous_root->content_offset_y != 0)
+            {
+                int width = 0;
+                int height = 0;
+                if (root_window_size(previous_root, &width, &height))
+                    apply_root_keyboard_pan(previous_root, 0, width, height);
+            }
             g_focused_node = target;
             if (previous)
             {
@@ -241,6 +469,7 @@ void aroma_ui_set_focused_node(AromaNode *node)
         g_pending_focus_node = NULL;
     }
     g_focus_transition_active = false;
+    update_keyboard_avoidance();
 }
 
 void aroma_ui_clear_focused_node(AromaNode *node)
@@ -443,6 +672,7 @@ void aroma_ui_request_frame(void)
 
 bool aroma_ui_consume_redraw(void)
 {
+    update_keyboard_avoidance();
     aroma_animation_commit_pending_no_frame();
     if (g_immediate_mode)
         return true;
@@ -532,6 +762,7 @@ void aroma_ui_render_impl(struct AromaWindow *window_data)
 }
 void aroma_ui_render_all_windows_impl(void)
 {
+    update_keyboard_avoidance();
     aroma_animation_commit_pending_no_frame();
     if (!aroma_dirty_list_has_entries() && !g_immediate_mode)
         return;
@@ -567,6 +798,7 @@ void aroma_ui_process_events_impl(void)
     aroma_event_process_queue();
     aroma_timer_tick(aroma_time_now_ms());
     aroma_animation_commit_pending();
+    update_keyboard_avoidance();
 }
 
 AromaNode *aroma_ui_window_root_for_id(size_t window_id)
@@ -1400,6 +1632,7 @@ static void window_update_callback(size_t window_id, void *data)
     int prev_height = g_windows[win_idx].window_height;
     g_windows[win_idx].window_width = width;
     g_windows[win_idx].window_height = height;
+    update_keyboard_avoidance();
     bool size_changed =
         prev_width != width || prev_height != height || prev_width <= 0;
     AromaNode *root = g_windows[win_idx].root_node;
@@ -1733,6 +1966,20 @@ static void find_back_press_target(AromaNode *node, AromaNode **best,
 bool aroma_ui_handle_back_press(void)
 {
     bool consumed = false;
+
+    /* The soft keyboard is the topmost layer; Android's back should hide it
+     * before closing overlays or navigating away. */
+    AromaPlatformInterface *platform =
+        aroma_backend_abi.get_platform_interface();
+    if (platform && platform->android_keyboard_visible &&
+        platform->android_keyboard_visible())
+    {
+        aroma_ui_set_focused_node(NULL);
+        if (platform->hide_keyboard)
+            platform->hide_keyboard();
+        aroma_ui_request_redraw(NULL);
+        return true;
+    }
 
     AromaNode *root = aroma_event_get_root();
     if (root)

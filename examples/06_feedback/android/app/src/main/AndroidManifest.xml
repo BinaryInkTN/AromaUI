@@ -29,6 +29,7 @@
         android:label="Feedback"
         android:hasCode="true">
         <activity android:name=".AromaActivity"
+                  android:windowSoftInputMode="adjustNothing"
                   android:label="Feedback"
                   android:exported="true"
                   android:supportsPictureInPicture="true"

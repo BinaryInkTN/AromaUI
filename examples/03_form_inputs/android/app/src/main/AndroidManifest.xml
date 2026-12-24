@@ -29,6 +29,7 @@
         android:label="FormInputs"
         android:hasCode="true">
         <activity android:name=".AromaActivity"
+                  android:windowSoftInputMode="adjustNothing"
                   android:label="FormInputs"
                   android:exported="true"
                   android:supportsPictureInPicture="true"

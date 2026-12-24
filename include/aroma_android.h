@@ -1272,6 +1272,15 @@ static inline bool aroma_android_keyboard_visible(void) {
     return false;
 }
 
+static inline int aroma_android_keyboard_height(void) {
+    AromaPlatformInterface* platform = aroma_get_platform_interface();
+    if (platform && platform->android_keyboard_height) {
+        int height = platform->android_keyboard_height();
+        return height > 0 ? height : 0;
+    }
+    return 0;
+}
+
 static inline bool aroma_android_app_installed(const char* pkg) {
     AromaPlatformInterface* platform = aroma_get_platform_interface();
     if (platform && platform->android_app_installed) {

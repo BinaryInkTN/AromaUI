@@ -798,6 +798,8 @@ static void test_search_bar(void)
           "SearchBar events installed");
     aroma_search_bar_set_focused(search, true);
     CHECK(aroma_search_bar_is_focused(search), "SearchBar focuses");
+    CHECK(aroma_textbox_get_focused() == NULL,
+          "SearchBar focus is not reported as textbox focus");
     inject_key(search, 'a');
     inject_key(search, 'b');
     CHECK(strcmp(aroma_search_bar_get_text(search), "helloab") == 0,
@@ -807,6 +809,12 @@ static void test_search_bar(void)
     inject_key(search, 8);
     CHECK(strcmp(aroma_search_bar_get_text(search), "helloa") == 0,
           "SearchBar backspace");
+    CHECK(inject_text(search, " world"),
+          "SearchBar accepts IME text input");
+    CHECK(strcmp(aroma_search_bar_get_text(search), "helloa world") == 0,
+          "SearchBar IME text is reflected");
+    CHECK(state.count >= 2 && strcmp(state.text, "helloa world") == 0,
+          "SearchBar IME text fires change callback");
     int submits_before = state.count;
     inject_key(search, 13);
     CHECK(state.count == submits_before + 1,

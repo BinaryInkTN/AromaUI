@@ -47,6 +47,10 @@ static void search_bar_cleanup(AromaNode *node)
         return;
     AromaSearchBar *search = (AromaSearchBar *)node->node_widget_ptr;
     m3_ticker_cancel(&search->ticker);
+    if (search->focused) {
+        search->focused = false;
+        m3_set_platform_keyboard(false);
+    }
     if (g_focused_node == node)
         g_focused_node = NULL;
 }
@@ -218,6 +222,17 @@ static void search_notify_change(AromaNode *node, AromaSearchBar *search,
     aroma_node_invalidate(node);
 }
 
+static size_t search_utf8_prev(const char *text, size_t length)
+{
+    if (!text || length == 0)
+        return 0;
+    size_t pos = length - 1;
+    while (pos > 0 &&
+           (((unsigned char)text[pos] & 0xC0u) == 0x80u))
+        --pos;
+    return pos;
+}
+
 static void search_insert_char(AromaNode *node, AromaSearchBar *search, char ch,
                                void *user_data)
 {
@@ -228,12 +243,34 @@ static void search_insert_char(AromaNode *node, AromaSearchBar *search, char ch,
     search_notify_change(node, search, user_data);
 }
 
+static void search_insert_text(AromaNode *node, AromaSearchBar *search,
+                               const char *text, void *user_data)
+{
+    if (!text || !text[0])
+        return;
+    size_t add = strlen(text);
+    size_t room = sizeof(search->text) - search->text_length - 1;
+    if (add > room) {
+        add = room;
+        /* Never truncate a UTF-8 sequence in the middle. */
+        while (add > 0 &&
+               (((unsigned char)text[add] & 0xC0u) == 0x80u))
+            --add;
+    }
+    if (add == 0)
+        return;
+    memcpy(search->text + search->text_length, text, add);
+    search->text_length += add;
+    search->text[search->text_length] = '\0';
+    search_notify_change(node, search, user_data);
+}
+
 static void search_backspace(AromaNode *node, AromaSearchBar *search,
                              void *user_data)
 {
     if (search->text_length == 0)
         return;
-    search->text_length--;
+    search->text_length = search_utf8_prev(search->text, search->text_length);
     search->text[search->text_length] = '\0';
     search_notify_change(node, search, user_data);
 }
@@ -265,6 +302,25 @@ static void search_clear(AromaNode *node, AromaSearchBar *search, void *user_dat
 static void suppress_search_refocus(AromaSearchBar *search, uint64_t now)
 {
     search->suppress_click_until_ms = now + 80u;
+}
+
+static bool search_text_input_event(AromaEvent *event, void *user_data)
+{
+    if (!event || !event->target_node || !event->target_node->node_widget_ptr)
+        return false;
+    if (event->event_type != EVENT_TYPE_CUSTOM ||
+        event->data.custom.custom_type != AROMA_TEXT_INPUT_EVENT ||
+        !event->data.custom.data)
+        return false;
+    AromaSearchBar *search =
+        (AromaSearchBar *)event->target_node->node_widget_ptr;
+    if (!search->focused)
+        return false;
+    search_insert_text(event->target_node, search,
+                       (const char *)event->data.custom.data, user_data);
+    aroma_event_consume(event);
+    m3_request_redraw(user_data);
+    return true;
 }
 
 static bool search_keyboard_event(AromaEvent *event, void *user_data)
@@ -409,6 +465,7 @@ bool aroma_search_bar_setup_events(AromaNode *node,
     aroma_event_subscribe(node->node_id, EVENT_TYPE_MOUSE_CLICK, search_pointer_event, ud, 30);
     aroma_event_subscribe(node->node_id, EVENT_TYPE_TOUCH_DOWN, search_pointer_event, ud, 30);
     aroma_event_subscribe(node->node_id, EVENT_TYPE_KEY_PRESS, search_keyboard_event, ud, 20);
+    aroma_event_subscribe(node->node_id, EVENT_TYPE_CUSTOM, search_text_input_event, ud, 20);
     aroma_event_subscribe(node->node_id, EVENT_TYPE_FOCUS_GAINED, search_focus_event, ud, 20);
     aroma_event_subscribe(node->node_id, EVENT_TYPE_FOCUS_LOST, search_focus_event, ud, 20);
     return true;

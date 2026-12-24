@@ -29,6 +29,7 @@
         android:label="Incense"
         android:hasCode="true">
         <activity android:name=".AromaActivity"
+                  android:windowSoftInputMode="adjustNothing"
                   android:label="Incense"
                   android:exported="true"
                   android:supportsPictureInPicture="true"
