@@ -8,7 +8,7 @@ import sys
 from aroma_constants import PREFERRED_GRADLE_VERSIONS
 from aroma_detector import Detector
 from aroma_output import Colors, Logger
-from aroma_util import find_installed_java
+from aroma_util import find_installed_java, find_mingw_toolchain
 
 def cmd_doctor(args):
     detector = Detector()
@@ -201,6 +201,19 @@ def cmd_doctor(args):
         print_status("Gradle Wrapper", "WARN", "Properties found but no wrapper script")
     else:
         print_status("Gradle Wrapper", "INFO", "Not found")
+
+    print_section("Windows Cross Toolchain (aroma build windows)")
+    mingw = find_mingw_toolchain()
+    if mingw:
+        print_status("MinGW-w64", "OK", mingw["compiler"])
+    else:
+        print_status("MinGW-w64", "WARN",
+                     "Not found (install x86_64-w64-mingw32-gcc or set AROMA_MINGW_BIN)")
+    wine = shutil.which("wine64") or shutil.which("wine")
+    if wine:
+        print_status("Wine (run windows on Linux)", "OK", wine)
+    else:
+        print_status("Wine", "INFO", "Not found (optional; needed for 'aroma run windows' on Linux)")
 
     print_section("Linux Bundling Tools (aroma bundle linux)")
     bundle_tools = {

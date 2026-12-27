@@ -282,12 +282,22 @@ def runtime_resource_entries(cwd: str,
         value = str(item).strip()
         if not value:
             continue
-        src = value if os.path.isabs(value) else os.path.join(cwd, value)
+        src_value, sep, dst_value = value.partition("=>")
+        src_value = src_value.strip()
+        dst_value = dst_value.strip() if sep else ""
+        if not src_value:
+            continue
+        src = src_value if os.path.isabs(src_value) else os.path.join(cwd, src_value)
         if not os.path.exists(src):
             continue
-        rel = os.path.normpath(value)
-        if os.path.isabs(rel) or rel == ".." or rel.startswith("../"):
-            rel = os.path.basename(rel)
+        if sep:
+            rel = os.path.normpath(dst_value)
+            if not dst_value or os.path.isabs(rel) or rel == ".." or rel.startswith("../"):
+                rel = os.path.basename(src)
+        else:
+            rel = os.path.normpath(src_value)
+            if os.path.isabs(rel) or rel == ".." or rel.startswith("../"):
+                rel = os.path.basename(rel)
         if rel.startswith("./"):
             rel = rel[2:]
         if not rel or rel in (".", "..") or rel in seen:

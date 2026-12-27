@@ -25,11 +25,17 @@
 #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !defined(_WIN32)
 #include <curl/curl.h>
+#define AROMA_MAP_USE_CURL 1
 #endif
 #if defined(__ANDROID__)
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
+#ifdef _WIN32
+#include <direct.h>
 #endif
 #include "aroma_http.h"
 #ifdef __ANDROID__
@@ -313,11 +319,11 @@ static pthread_cond_t queue_cond = PTHREAD_COND_INITIALIZER;
 static pthread_t worker_threads[MAX_WORKER_THREADS];
 static int num_active_workers = 2;
 static bool worker_running = false;
-#ifndef __EMSCRIPTEN__
+#if defined(AROMA_MAP_USE_CURL)
 static bool curl_initialized = false;
 #endif
 
-#ifndef __EMSCRIPTEN__
+#if defined(AROMA_MAP_USE_CURL)
 static size_t write_data(void *ptr, size_t size, size_t nmemb, FILE *stream)
 {
     if (!ptr || !stream)
@@ -1456,6 +1462,14 @@ static void *route_fetch_worker(void *arg)
             free(req);
         return NULL;
     }
+#if !defined(AROMA_MAP_USE_CURL)
+    MAP_ROUTE_MUTEX_LOCK(req->extra);
+    req->extra->route_loading = false;
+    req->extra->route_active = false;
+    MAP_ROUTE_MUTEX_UNLOCK(req->extra);
+    free(req);
+    return NULL;
+#else
     struct AromaMapExtra *extra = req->extra;
     char url[512];
     snprintf(url, sizeof(url), "https://routing.openstreetmap.de/routed-car/route/v1/driving/%f,%f;%f,%f?overview=full&geometries=polyline",
@@ -1500,6 +1514,7 @@ static void *route_fetch_worker(void *arg)
     }
     free(req);
     return NULL;
+#endif
 }
 
 static void *geocode_fetch_worker(void *arg)
@@ -1507,6 +1522,12 @@ static void *geocode_fetch_worker(void *arg)
     GeocodeRequest *req = (GeocodeRequest *)arg;
     if (!req)
         return NULL;
+#if !defined(AROMA_MAP_USE_CURL)
+    if (req->callback)
+        req->callback(NULL, 0, req->user_data);
+    free(req);
+    return NULL;
+#else
     CURL *curl = curl_easy_init();
     if (!curl)
     {
@@ -1561,6 +1582,7 @@ static void *geocode_fetch_worker(void *arg)
     free(chunk.memory);
     free(req);
     return NULL;
+#endif
 }
 
 
@@ -1661,7 +1683,7 @@ static void *tile_fetch_worker(void *arg)
             snprintf(url, sizeof(url), "https://tile.openstreetmap.org/%d/%d/%d.png", req.z, req.x, req.y);
             char tmp_path[512];
             snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", req.filepath);
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(_WIN32)
             if (aroma_http_fetch_to_file(url, tmp_path))
             {
                 rename(tmp_path, req.filepath);
@@ -4849,7 +4871,7 @@ AromaNode *aroma_map_create(AromaNode *parent, int x, int y, int width, int heig
     width = aroma_android_dp_to_px(width);
     height = aroma_android_dp_to_px(height);
 #endif
-#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+#if defined(AROMA_MAP_USE_CURL)
     if (!curl_initialized)
     {
         curl_global_init(CURL_GLOBAL_ALL);
@@ -4858,7 +4880,11 @@ AromaNode *aroma_map_create(AromaNode *parent, int x, int y, int width, int heig
 #endif
 #if !defined(__EMSCRIPTEN__)
     {
+#ifdef _WIN32
+        _mkdir(map_tile_cache_dir());
+#else
         mkdir(map_tile_cache_dir(), 0777);
+#endif
 #if defined(_SC_NPROCESSORS_ONLN)
         int cores = sysconf(_SC_NPROCESSORS_ONLN);
         if (cores > 0)

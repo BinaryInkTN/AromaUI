@@ -16,7 +16,7 @@ def main():
         prog="aroma",
         description="AromaUI CLI Tool",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=f"Examples:\n  aroma doctor\n  aroma create myapp\n  aroma create myapp --python\n  aroma create myapp --rust\n  aroma bindings --check\n  aroma build android\n  aroma clean android\n  aroma run android --emu\n  aroma bundle linux deb appimage\n  aroma bundle linux --format deb,rpm,flatpak,snap,tar.gz\n\nPaths:\n  Install: {AROMA_INSTALL_DIR}\n  SDK:     {AROMA_SDK_DIR}"
+        epilog=f"Examples:\n  aroma doctor\n  aroma create myapp\n  aroma create myapp --python\n  aroma create myapp --rust\n  aroma bindings --check\n  aroma build android\n  aroma build windows\n  aroma clean android\n  aroma run android --emu\n  aroma run windows\n  aroma bundle linux deb appimage\n  aroma bundle linux --format deb,rpm,flatpak,snap,tar.gz\n  aroma bundle windows\n  aroma bundle windows zip\n\nPaths:\n  Install: {AROMA_INSTALL_DIR}\n  SDK:     {AROMA_SDK_DIR}"
     )
     
     parser.add_argument("--config", help="Config file path")
@@ -61,7 +61,7 @@ def main():
                    help="Print parse stats only (no files written)")
     
     p = subparsers.add_parser("build", help="Build project")
-    p.add_argument("platform", choices=["linux", "android", "web"], nargs="?", default="linux")
+    p.add_argument("platform", choices=["linux", "android", "web", "windows"], nargs="?", default="linux")
     p.add_argument("--release", action="store_true")
     p.add_argument("--aab", action="store_true")
     p.add_argument("--sdk-version", help="Android SDK version")
@@ -70,32 +70,34 @@ def main():
     p.add_argument("--cmake-version", help="CMake version")
     
     p = subparsers.add_parser("run", help="Run project")
-    p.add_argument("platform", choices=["linux", "android", "web"], nargs="?", default="linux")
+    p.add_argument("platform", choices=["linux", "android", "web", "windows"], nargs="?", default="linux")
     p.add_argument("--emu", action="store_true", help="Start/use emulator for Android")
 
     p = subparsers.add_parser("clean", help="Remove build outputs for a platform")
-    p.add_argument("platform", choices=["linux", "android", "web"], nargs="?",
+    p.add_argument("platform", choices=["linux", "android", "web", "windows"], nargs="?",
                    default=None, help="Platform build to remove")
     p.add_argument("--all", action="store_true",
                    help="Remove build outputs for all platforms")
 
     p = subparsers.add_parser(
         "bundle",
-        help="Package a Linux build (AppImage, deb, rpm, Flatpak, Snap, archives)",
-        description="Build (if needed) and package a Linux desktop app. "
-                    "Formats mirror electron-builder/Tauri/CPack: "
-                    "appimage, deb, rpm, flatpak, snap, tar.gz, tar.xz, tar.bz2, zip, dir.",
+        help="Package a Linux or Windows build",
+        description="Build (if needed) and package a desktop app. "
+                    "Linux formats: appimage, deb, rpm, flatpak, snap, tar.gz, "
+                    "tar.xz, tar.bz2, zip, dir. Windows formats: zip, dir.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="Examples:\n"
                "  aroma bundle linux deb appimage\n"
                "  aroma bundle linux --format deb,rpm,tar.gz\n"
                "  aroma bundle linux --format all --out dist\n"
-               "  aroma bundle linux appimage --appimagetool ./appimagetool.AppImage\n\n"
+               "  aroma bundle linux appimage --appimagetool ./appimagetool.AppImage\n"
+               "  aroma bundle windows\n"
+               "  aroma bundle windows --format zip --out dist\n\n"
                "Metadata comes from aroma.json (project.* and bundle.*) with CLI overrides.",
     )
-    p.add_argument("platform", choices=["linux"], nargs="?", default="linux")
+    p.add_argument("platform", choices=["linux", "windows"], nargs="?", default="linux")
     p.add_argument("bundle_formats", nargs="*", metavar="FORMAT",
-                   help="Formats: appimage, deb, rpm, flatpak, snap, tar.gz, tar.xz, tar.bz2, zip, dir, all")
+                   help="Formats: Linux: appimage, deb, rpm, flatpak, snap, tar.gz, tar.xz, tar.bz2, zip, dir, all. Windows: zip, dir, all")
     p.add_argument("--format", action="append", dest="format", default=None,
                    help="Comma-separated formats (repeatable). Same values as FORMAT.")
     p.add_argument("--out", default="dist", help="Output directory (default: dist)")

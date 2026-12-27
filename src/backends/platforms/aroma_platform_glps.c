@@ -587,24 +587,41 @@ static void glps_keyboard_callback(size_t window_id, bool state, const char *val
     (void)data;
     glps_activate_window(window_id);
 
+    /* GLPS on Windows reports MapVirtualKey() scan codes rather than X11 /
+     * evdev key codes.  Recognize both layouts so Ctrl/Shift/Alt shortcuts
+     * and Caps Lock work there too. */
+#ifdef _WIN32
+    bool key_ctrl = keycode == 29 || keycode == 37 || keycode == 105;
+    bool key_shift = keycode == 42 || keycode == 54 ||
+                     keycode == 50 || keycode == 62;
+    bool key_alt = keycode == 56 || keycode == 60 ||
+                   keycode == 64 || keycode == 108;
+    bool key_caps = keycode == 58 || keycode == 66 || keycode == 0xFFE5;
+#else
+    bool key_ctrl = keycode == 37 || keycode == 105;
+    bool key_shift = keycode == 50 || keycode == 62;
+    bool key_alt = keycode == 64 || keycode == 108;
+    bool key_caps = keycode == 0xFFE5 || keycode == 66;
+#endif
+
     if (!state)
     {
-        if (keycode == 37 || keycode == 105)
+        if (key_ctrl)
         {
             platform_ctx.ctrl_active = false;
         }
-        if (keycode == 50 || keycode == 62)
+        if (key_shift)
         {
             platform_ctx.shift_active = false;
         }
-        if (keycode == 64 || keycode == 108)
+        if (key_alt)
         {
             platform_ctx.alt_active = false;
         }
         return;
     }
 
-    if (keycode == 0xFFE5 || keycode == 66)
+    if (key_caps)
     {
         platform_ctx.capslock_active = !platform_ctx.capslock_active;
 
@@ -618,19 +635,19 @@ static void glps_keyboard_callback(size_t window_id, bool state, const char *val
         return;
     }
 
-    if (keycode == 37 || keycode == 105)
+    if (key_ctrl)
     {
         platform_ctx.ctrl_active = true;
         return;
     }
 
-    if (keycode == 50 || keycode == 62)
+    if (key_shift)
     {
         platform_ctx.shift_active = true;
         return;
     }
 
-    if (keycode == 64 || keycode == 108)
+    if (key_alt)
     {
         platform_ctx.alt_active = true;
         return;
@@ -656,22 +673,22 @@ static void glps_keyboard_callback(size_t window_id, bool state, const char *val
             queue_key_event(EVENT_TYPE_KEY_PRESS, 27, modifiers);
             return;
         }
-        if (strcmp(value, "Left") == 0)
+        if (strcmp(value, "Left") == 0 || strcmp(value, "ArrowLeft") == 0)
         {
             queue_key_event(EVENT_TYPE_KEY_PRESS, 0xFF51, modifiers);
             return;
         }
-        if (strcmp(value, "Right") == 0)
+        if (strcmp(value, "Right") == 0 || strcmp(value, "ArrowRight") == 0)
         {
             queue_key_event(EVENT_TYPE_KEY_PRESS, 0xFF53, modifiers);
             return;
         }
-        if (strcmp(value, "Up") == 0)
+        if (strcmp(value, "Up") == 0 || strcmp(value, "ArrowUp") == 0)
         {
             queue_key_event(EVENT_TYPE_KEY_PRESS, 0xFF52, modifiers);
             return;
         }
-        if (strcmp(value, "Down") == 0)
+        if (strcmp(value, "Down") == 0 || strcmp(value, "ArrowDown") == 0)
         {
             queue_key_event(EVENT_TYPE_KEY_PRESS, 0xFF54, modifiers);
             return;
@@ -743,7 +760,12 @@ static void glps_keyboard_callback(size_t window_id, bool state, const char *val
     /* X11 hands us a physical KeyCode for non-printable keys.  Wayland uses
      * evdev scancodes, but GLPS offsets them by 8 so these common keycodes
      * match on both backends.  Without this map F5/F7/F11/F12 never reach the
-     * event API on X11. */
+     * event API on X11.
+     *
+     * Windows uses MapVirtualKey() scan codes, which collide with printable
+     * letter/number keys (for example scan code 36 is J, not Enter), so none
+     * of these X11/Wayland fallbacks may run there. */
+#ifndef _WIN32
     static const struct
     {
         unsigned long keycode;
@@ -827,6 +849,7 @@ static void glps_keyboard_callback(size_t window_id, bool state, const char *val
         queue_key_event(EVENT_TYPE_KEY_PRESS, (uint32_t)keycode, modifiers);
         return;
     }
+#endif
 
     if (value && value[0] != '\0')
     {
@@ -834,6 +857,7 @@ static void glps_keyboard_callback(size_t window_id, bool state, const char *val
 
         if (strlen(value) == 1)
         {
+#ifndef _WIN32
             if (platform_ctx.capslock_active)
             {
                 if (key_value >= 'a' && key_value <= 'z')
@@ -853,7 +877,18 @@ static void glps_keyboard_callback(size_t window_id, bool state, const char *val
                     key_value = key_value - 'A' + 1;
                 }
             }
-
+#else
+            /* ToUnicode() already applies Caps Lock, Shift and Ctrl on
+             * Windows.  AltGr is reported as Ctrl+Alt; a printable character
+             * arriving while Ctrl is physically held is AltGr text, so send
+             * it without the synthetic Ctrl/Alt chord. */
+            if (key_value >= 32 && platform_ctx.ctrl_active &&
+                (GetKeyState(VK_RMENU) & 0x8000) != 0)
+            {
+                modifiers &= (uint16_t)~(AROMA_KEY_MOD_CTRL |
+                                          AROMA_KEY_MOD_ALT);
+            }
+#endif
             queue_key_event(EVENT_TYPE_KEY_PRESS, key_value, modifiers);
         }
     }
@@ -1113,8 +1148,13 @@ bool run_event_loop()
      * return true transiently while a window swap is in progress (the old
      * window was just destroyed but a new one already exists in GLPS).
      * Only honour it when no windows are actually alive any more. */
+#ifdef GLPS_USE_WIN32
+    if (glps_wm_should_close(platform_ctx.wm))
+        return false;
+#else
     if (glps_wm_should_close(platform_ctx.wm) && win_count == 0)
         return false;
+#endif
 
     return true;
 }
@@ -1140,7 +1180,7 @@ void swap_buffers(size_t window_id)
     glps_wm_swap_buffers(platform_ctx.wm, window_id);
 }
 
-void shutdown()
+static void aroma_glps_shutdown(void)
 {
 #ifdef GLPS_USE_X11
     glps_x11_clipboard_shutdown();
@@ -1151,6 +1191,7 @@ void shutdown()
         return;
     }
 
+#ifndef GLPS_USE_WIN32
     size_t window_count = glps_wm_get_window_count(platform_ctx.wm);
     if (window_count == 0)
     {
@@ -1162,6 +1203,7 @@ void shutdown()
         platform_ctx.window_closed = false;
         return;
     }
+#endif
 
 #ifdef GLPS_USE_X11
     if (platform_ctx.wm)
@@ -1770,7 +1812,7 @@ AromaPlatformInterface aroma_platform_glps = {
     .request_window_update = request_window_update,
     .run_event_loop = run_event_loop,
     .swap_buffers = swap_buffers,
-    .shutdown = shutdown,
+    .shutdown = aroma_glps_shutdown,
     .set_android_app = NULL,
 #ifdef AROMA_HAS_VULKAN
     .create_vulkan_surface = glps_create_vulkan_surface,
@@ -1785,7 +1827,13 @@ AromaPlatformInterface aroma_platform_glps = {
     .set_clipboard_text = glps_set_clipboard_text,
     .get_clipboard_text = glps_get_clipboard_text,
     .set_window_opacity = glps_set_window_opacity,
+#ifdef GLPS_USE_WIN32
+    /* Windows uses the native title bar: custom chrome would duplicate it,
+     * and GLPS' Win32 backend relies on native drag/resize/maximize. */
+    .set_window_decorated = NULL,
+#else
     .set_window_decorated = glps_set_window_decorated,
+#endif
     .begin_window_drag = glps_begin_window_drag,
     .set_window_minimized = glps_set_window_minimized,
     .set_window_maximized = glps_set_window_maximized,

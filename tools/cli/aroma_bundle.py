@@ -27,8 +27,13 @@ from aroma_util import load_config
 def cmd_bundle(args):
     cwd = os.getcwd()
     config = load_config(getattr(args, "config", None))
-    if getattr(args, "platform", "linux") != "linux":
-        Logger.error(f"Bundling for '{args.platform}' is not supported yet. Use 'linux'.")
+    platform = getattr(args, "platform", "linux")
+    if platform == "windows":
+        from aroma_bundle_windows import cmd_bundle_windows
+        cmd_bundle_windows(args, cwd, config)
+        return
+    if platform != "linux":
+        Logger.error(f"Bundling for '{platform}' is not supported yet. Use 'linux' or 'windows'.")
         sys.exit(1)
 
     formats = normalize_bundle_formats(getattr(args, "bundle_formats", None),

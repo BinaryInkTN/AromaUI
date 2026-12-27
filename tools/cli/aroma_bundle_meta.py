@@ -13,6 +13,13 @@ BUNDLE_FORMATS = [
     "tar.gz", "tar.xz", "tar.bz2", "zip", "dir",
 ]
 
+WINDOWS_BUNDLE_FORMATS = ["zip", "dir"]
+
+BUNDLE_PLATFORM_FORMATS = {
+    "linux": BUNDLE_FORMATS,
+    "windows": WINDOWS_BUNDLE_FORMATS,
+}
+
 BUNDLE_ALIASES = {
     "appimg": "appimage",
     "app-image": "appimage",
@@ -59,7 +66,9 @@ def _normalize_resource_list(value: Any) -> List[str]:
 
 
 def normalize_bundle_formats(positional: Optional[List[str]],
-                              opt_formats: Optional[List[str]]) -> List[str]:
+                              opt_formats: Optional[List[str]],
+                              platform: str = "linux") -> List[str]:
+    valid = BUNDLE_PLATFORM_FORMATS.get(platform, BUNDLE_FORMATS)
     raw: List[str] = []
     for src in (positional or []):
         for part in src.split(","):
@@ -74,15 +83,15 @@ def normalize_bundle_formats(positional: Optional[List[str]],
     expanded: List[str] = []
     for item in raw:
         if item == "all":
-            expanded.extend(BUNDLE_FORMATS)
+            expanded.extend(valid)
             continue
         expanded.append(BUNDLE_ALIASES.get(item, item))
     seen = set()
     out: List[str] = []
     for item in expanded:
-        if item not in BUNDLE_FORMATS:
-            Logger.error(f"Unknown bundle format '{item}'. "
-                         f"Valid: {', '.join(BUNDLE_FORMATS)} (+ aliases {', '.join(sorted(BUNDLE_ALIASES))}, all)")
+        if item not in valid:
+            Logger.error(f"Unknown {platform} bundle format '{item}'. "
+                         f"Valid: {', '.join(valid)} (+ aliases {', '.join(sorted(BUNDLE_ALIASES))}, all)")
             sys.exit(1)
         if item not in seen:
             seen.add(item)
@@ -109,6 +118,20 @@ def get_linux_arch(override: Optional[str] = None) -> Dict[str, str]:
     safe = re.sub(r'[^A-Za-z0-9_.-]', '_', machine)
     return {"machine": safe, "deb": safe, "rpm": safe,
             "appimage": safe, "generic": safe, "snap": safe}
+
+
+def get_windows_arch(override: Optional[str] = None) -> Dict[str, str]:
+    machine = (override or platform.machine() or "x86_64").strip()
+    m = machine.lower()
+    if m in ("x86_64", "amd64", "win64"):
+        return {"machine": "x86_64", "generic": "win64", "exe": "x86_64"}
+    if m in ("aarch64", "arm64"):
+        return {"machine": "aarch64", "generic": "win-arm64", "exe": "arm64"}
+    if m in ("i386", "i686", "x86", "win32"):
+        return {"machine": "i686", "generic": "win32", "exe": "x86"}
+    Logger.warning(f"Unknown architecture '{machine}', using it verbatim")
+    safe = re.sub(r'[^A-Za-z0-9_.-]', '_', machine)
+    return {"machine": safe, "generic": f"win-{safe}", "exe": safe}
 
 
 def _sanitize_deb_name(name: str) -> str:
@@ -147,7 +170,8 @@ def _sanitize_file_name(name: str) -> str:
     return s or "aroma-app"
 
 
-def resolve_bundle_meta(cwd: str, config: Dict[str, Any], args: Any) -> Dict[str, Any]:
+def resolve_bundle_meta(cwd: str, config: Dict[str, Any], args: Any,
+                        platform: str = "linux") -> Dict[str, Any]:
     project = config.get("project", {}) if isinstance(config.get("project"), dict) else {}
     bundle_cfg = config.get("bundle", {}) if isinstance(config.get("bundle"), dict) else {}
     base = os.path.basename(os.path.abspath(cwd))
@@ -198,6 +222,20 @@ def resolve_bundle_meta(cwd: str, config: Dict[str, Any], args: Any) -> Dict[str
     resource_override = getattr(args, "bundle_resources", None)
     if resource_override:
         resources = _normalize_resource_list(resource_override)
+    elif platform == "windows":
+        windows_cfg = (bundle_cfg.get("windows")
+                       if isinstance(bundle_cfg.get("windows"), dict) else {})
+        win_resources = (windows_cfg.get("resources")
+                         if windows_cfg.get("resources") is not None
+                         else bundle_cfg.get("windows_resources"))
+        if win_resources is None:
+            win_resources = bundle_cfg.get("resources_windows")
+        if win_resources is not None:
+            resources = _normalize_resource_list(win_resources)
+        elif bundle_cfg.get("resources") is not None:
+            resources = _normalize_resource_list(bundle_cfg.get("resources"))
+        else:
+            resources = list(BUNDLE_DEFAULT_RESOURCES)
     elif bundle_cfg.get("resources") is not None:
         resources = _normalize_resource_list(bundle_cfg.get("resources"))
     else:

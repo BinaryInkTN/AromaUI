@@ -1591,6 +1591,19 @@ static void collect_draw_tasks(struct AromaNode *node, AromaDrawTask *tasks,
     }
 }
 
+static bool node_or_ancestor_hidden(const AromaNode *node)
+{
+    const AromaNode *current = node;
+    unsigned int guard = 0;
+    while (current && guard++ < 4096)
+    {
+        if (current->is_hidden)
+            return true;
+        current = current->parent_node;
+    }
+    return false;
+}
+
 static void window_update_callback(size_t window_id, void *data)
 {
     (void)data;
@@ -1653,7 +1666,9 @@ static void window_update_callback(size_t window_id, void *data)
                 aroma_dirty_list_copy(layout_dirty, AROMA_MAX_DIRTY_NODES);
             for (size_t i = 0; i < layout_dirty_count; i++)
             {
-                if (!aroma_container_is_scrollable(layout_dirty[i]))
+                if (layout_dirty[i] && layout_dirty[i]->layout_dirty &&
+                    !node_or_ancestor_hidden(layout_dirty[i]) &&
+                    !aroma_container_is_scrollable(layout_dirty[i]))
                 {
                     needs_layout = true;
                     break;
@@ -1705,6 +1720,8 @@ static void window_update_callback(size_t window_id, void *data)
                 if (!is_valid_node_ptr(node))
                     continue;
                 if (!node_belongs_to_root(node, root))
+                    continue;
+                if (node_or_ancestor_hidden(node))
                     continue;
                 has_own_dirty = true;
                 AromaRect *r = aroma_node_get_rect(node);

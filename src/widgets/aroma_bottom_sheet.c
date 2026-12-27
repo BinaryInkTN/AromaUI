@@ -916,7 +916,7 @@ void aroma_bottom_sheet_draw(AromaNode *node, size_t window_id)
     m3_ticker_set(&sheet->ticker, node, spring_active || state_animating);
 
     AromaTheme theme = m3_theme();
-    uint32_t panel_bg = m3_surface_container_low();
+    uint32_t panel_bg = m3_alpha(m3_surface_container_low(), 0.86f);
     AromaFont *font = sheet->font ? sheet->font : m3_default_font(node);
 
     if (sheet->variant == AROMA_BOTTOM_SHEET_MODAL &&

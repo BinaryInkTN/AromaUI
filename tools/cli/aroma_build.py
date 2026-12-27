@@ -8,6 +8,7 @@ import stat
 import subprocess
 import sys
 import time
+from typing import List, Optional
 
 import aroma_emu as _emu
 from aroma_bindings import load_bindings_generator
@@ -24,6 +25,7 @@ from aroma_python_deps import ensure_linux_deps, read_python_requirements, sync_
 from aroma_util import (
     find_aroma_root,
     find_emscripten_sdk,
+    find_mingw_toolchain,
     find_package_name,
     get_connected_devices,
     load_config,
@@ -36,9 +38,9 @@ def cmd_build(args):
     cwd = os.getcwd()
     config = load_config()
 
-    if _project_language(cwd) == "rust" and args.platform in ("android", "web"):
+    if _project_language(cwd) == "rust" and args.platform in ("android", "web", "windows"):
         print(f"{Colors.FAIL}ERROR: Rust projects support the Linux desktop target only "
-              f"(Android/Web are not wired for Rust yet).{Colors.ENDC}")
+              f"(Android/Web/Windows are not wired for Rust yet).{Colors.ENDC}")
         sys.exit(1)
     
     if args.platform == "android":
@@ -132,7 +134,19 @@ def cmd_build(args):
             sys.exit(1)
         sdk_label = "system PATH" if emsdk_dir == "system" else emsdk_dir
         print(f"{Colors.OKCYAN}Using Emscripten SDK: {sdk_label}{Colors.ENDC}")
-    
+
+    elif args.platform == "windows":
+        sdk_ver = ndk_ver = bt_ver = cmake_ver = None
+        if _project_language(cwd) == "python":
+            print(f"{Colors.FAIL}ERROR: Python projects support the Linux desktop target only "
+                  f"(Windows is not wired for Python yet).{Colors.ENDC}")
+            sys.exit(1)
+        if not find_mingw_toolchain():
+            print(f"{Colors.FAIL}ERROR: MinGW-w64 cross toolchain not found. Install "
+                  f"x86_64-w64-mingw32-gcc (e.g. under ~/.local/mingw64/usr/bin) "
+                  f"or set AROMA_MINGW_BIN.{Colors.ENDC}")
+            sys.exit(1)
+
     _do_build(args.platform, detector.sdk_root, sdk_ver, bt_ver, ndk_ver, cmake_ver, args.release, args.aab)
 
 
@@ -365,6 +379,139 @@ def _sync_project_assets(cwd: str, android_dir: str):
             shutil.copytree(src, dst, dirs_exist_ok=True)
 
 
+def _is_pe_executable(path: str) -> bool:
+    if not os.path.isfile(path) or not path.lower().endswith(".exe"):
+        return False
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(2) == b"MZ"
+    except OSError:
+        return False
+
+
+def _find_windows_exe(build_dir: str, preferred_base: str = "") -> Optional[str]:
+    if not os.path.isdir(build_dir):
+        return None
+    if preferred_base:
+        preferred = os.path.join(build_dir, f"{preferred_base}.exe")
+        if _is_pe_executable(preferred):
+            return preferred
+    direct: List[str] = []
+    for name in sorted(os.listdir(build_dir)):
+        fp = os.path.join(build_dir, name)
+        if _is_pe_executable(fp):
+            direct.append(fp)
+    if preferred_base:
+        for fp in direct:
+            if os.path.basename(fp).lower() == f"{preferred_base}.exe".lower():
+                return fp
+    if direct:
+        direct.sort(key=lambda p: (len(p), p))
+        return direct[0]
+    skip = {"CMakeFiles", "aroma_sdk", "vendors", "_deps", "libsodium_build",
+            "noise_build", "ffmpeg"}
+    found: List[str] = []
+    for root, dirs, files in os.walk(build_dir):
+        dirs[:] = [d for d in dirs if d not in skip]
+        for name in files:
+            fp = os.path.join(root, name)
+            if _is_pe_executable(fp):
+                found.append(fp)
+    if not found:
+        return None
+    found.sort(key=lambda p: (p.count(os.sep), len(p), p))
+    return found[0]
+
+
+def _write_mingw_toolchain(path: str, tc: dict):
+    def cmake_path(p: str) -> str:
+        return p.replace("\\", "/")
+
+    root = cmake_path(tc["root"])
+    prefix = tc["prefix"]
+    find_roots = [f'"{root}"']
+    sysroot = os.path.join(tc["root"], prefix)
+    if os.path.isdir(sysroot):
+        find_roots.append(f'"{cmake_path(sysroot)}"')
+    lines = [
+        "set(CMAKE_SYSTEM_NAME Windows)",
+        "set(CMAKE_SYSTEM_PROCESSOR x86_64)",
+        "",
+        f'set(CMAKE_C_COMPILER "{cmake_path(tc["compiler"])}")',
+        f'set(CMAKE_CXX_COMPILER "{cmake_path(tc["cxx"])}")',
+    ]
+    if tc.get("windres"):
+        lines.append(f'set(CMAKE_RC_COMPILER "{cmake_path(tc["windres"])}")')
+    for tool, var in (("ar", "CMAKE_AR"), ("ranlib", "CMAKE_RANLIB"),
+                      ("strip", "CMAKE_STRIP")):
+        suffix = ".exe" if platform.system() == "Windows" else ""
+        tool_path = os.path.join(tc["bin_dir"], f"{prefix}-{tool}{suffix}")
+        if os.path.isfile(tool_path):
+            lines.append(f'set({var} "{cmake_path(tool_path)}")')
+    lines.extend([
+        "",
+        f"set(CMAKE_FIND_ROOT_PATH {' '.join(find_roots)})",
+        "set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)",
+        "set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)",
+        "set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)",
+        "set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)",
+        "",
+    ])
+    with open(path, "w") as f:
+        f.write("\n".join(lines))
+
+
+def build_windows_project(cwd: str, release: bool = False) -> Optional[str]:
+    """Cross-compile the project for Windows with MinGW-w64.
+
+    Returns the path to the resulting .exe or None on failure.
+    """
+    tc = find_mingw_toolchain()
+    if not tc:
+        print(f"{Colors.FAIL}ERROR: MinGW-w64 cross toolchain not found. Install "
+              f"x86_64-w64-mingw32-gcc (e.g. under ~/.local/mingw64/usr/bin) "
+              f"or set AROMA_MINGW_BIN.{Colors.ENDC}")
+        return None
+
+    build_dir = os.path.join(cwd, "build_windows")
+    os.makedirs(build_dir, exist_ok=True)
+    toolchain_file = os.path.join(build_dir, "mingw-toolchain.cmake")
+    _write_mingw_toolchain(toolchain_file, tc)
+
+    build_type = "Release" if release else "Debug"
+    print(f"{Colors.OKCYAN}Using MinGW-w64 toolchain: {tc['compiler']}{Colors.ENDC}")
+    print(f"{Colors.OKBLUE}==>{Colors.ENDC} Configuring Windows build ({build_type})...")
+    configure_cmd = ["cmake"]
+    if platform.system() == "Windows":
+        configure_cmd += ["-G", "MinGW Makefiles"]
+    configure_cmd += [
+        "-S", cwd, "-B", build_dir,
+        f"-DCMAKE_BUILD_TYPE={build_type}",
+    ]
+    if not os.path.isfile(os.path.join(build_dir, "CMakeCache.txt")):
+        configure_cmd.append(f"-DCMAKE_TOOLCHAIN_FILE={toolchain_file}")
+    result = run_command(configure_cmd, cwd=cwd)
+    if result is None or result.returncode != 0:
+        print(f"{Colors.FAIL}ERROR: CMake configuration failed{Colors.ENDC}")
+        return None
+
+    print(f"{Colors.OKBLUE}==>{Colors.ENDC} Building...")
+    result = run_command(
+        ["cmake", "--build", build_dir, "--parallel",
+         str(os.cpu_count() or 4)],
+        cwd=cwd, timeout=1800)
+    if result is None or result.returncode != 0:
+        print(f"{Colors.FAIL}ERROR: Build failed{Colors.ENDC}")
+        return None
+
+    exe = _find_windows_exe(build_dir, os.path.basename(os.path.abspath(cwd)))
+    if not exe:
+        print(f"{Colors.FAIL}ERROR: Build succeeded but no .exe was found in "
+              f"build_windows/{Colors.ENDC}")
+        return None
+    return exe
+
+
 def _do_build(build_platform: str, sdk_root: str, sdk_ver: str, bt_ver: str, ndk_ver: str, cmake_ver: str, release: bool, aab: bool):
     cwd = os.getcwd()
     emsdk_dir = find_emscripten_sdk()
@@ -452,7 +599,15 @@ def _do_build(build_platform: str, sdk_root: str, sdk_ver: str, bt_ver: str, ndk
         
         print(f"{Colors.OKGREEN}OK Build successful{Colors.ENDC}")
         print(f"  Output: {build_dir}")
-    
+
+    elif build_platform == "windows":
+        exe = build_windows_project(cwd, release=release)
+        if not exe:
+            sys.exit(1)
+        print(f"{Colors.OKGREEN}OK Build successful{Colors.ENDC}")
+        print(f"  Executable: {exe}")
+        print(f"  Output:     {os.path.dirname(exe)}")
+
     elif build_platform == "android":
         android_dir = os.path.join(cwd, "android")
         if not os.path.exists(android_dir):
@@ -503,6 +658,7 @@ def cmd_clean(args):
 
     linux:   build/
     web:     build_web/
+    windows: build_windows/
     android: android/app/build (APKs), android/app/.cxx (native CMake
              cache — the usual culprit behind "didnt do anything"
              stale Gradle builds), android/build
@@ -511,17 +667,18 @@ def cmd_clean(args):
 
     cwd = os.getcwd()
     if args.all:
-        targets = ["linux", "android", "web"]
+        targets = ["linux", "android", "web", "windows"]
     elif args.platform:
         targets = [args.platform]
     else:
-        print(f"Specify a platform: aroma clean [linux|android|web] "
+        print(f"Specify a platform: aroma clean [linux|android|web|windows] "
               f"or aroma clean --all")
         sys.exit(1)
 
     _CLEAN_DIRS = {
         "linux": ["build"],
         "web": ["build_web"],
+        "windows": ["build_windows"],
         "android": [
             os.path.join("android", "app", "build"),
             os.path.join("android", "app", ".cxx"),
@@ -550,9 +707,9 @@ def cmd_run(args):
     cwd = os.getcwd()
     config = load_config()
 
-    if _project_language(cwd) == "rust" and args.platform in ("android", "web"):
+    if _project_language(cwd) == "rust" and args.platform in ("android", "web", "windows"):
         print(f"{Colors.FAIL}ERROR: Rust projects support the Linux desktop target only "
-              f"(Android/Web are not wired for Rust yet).{Colors.ENDC}")
+              f"(Android/Web/Windows are not wired for Rust yet).{Colors.ENDC}")
         sys.exit(1)
 
     if args.platform == "linux":
@@ -710,3 +867,21 @@ def cmd_run(args):
         else:
             print(f"{Colors.FAIL}ERROR: Could not find available port in range 8080-8099{Colors.ENDC}")
             sys.exit(1)
+
+    elif args.platform == "windows":
+        build_dir = os.path.join(cwd, "build_windows")
+        exe = _find_windows_exe(build_dir, os.path.basename(os.path.abspath(cwd)))
+        if not exe:
+            print(f"{Colors.FAIL}ERROR: Windows executable not found. Run 'aroma build windows' first.{Colors.ENDC}")
+            sys.exit(1)
+
+        if platform.system() == "Windows":
+            print(f"{Colors.OKBLUE}==>{Colors.ENDC} Launching {exe}")
+            subprocess.run([exe], cwd=build_dir)
+        else:
+            wine = shutil.which("wine64") or shutil.which("wine")
+            if not wine:
+                print(f"{Colors.FAIL}ERROR: Wine is not installed. Windows executable: {exe}{Colors.ENDC}")
+                sys.exit(1)
+            print(f"{Colors.OKBLUE}==>{Colors.ENDC} Launching {exe} with {os.path.basename(wine)}")
+            subprocess.run([wine, exe], cwd=build_dir)

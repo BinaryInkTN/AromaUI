@@ -9,7 +9,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__) && !defined(_WIN32)
 #include <curl/curl.h>
 #elif defined(__ANDROID__)
 #include "aroma_android.h"
@@ -106,7 +106,7 @@ void aroma_http_cache_path_for_url(const char *url, char *out, size_t out_size)
     snprintf(out, out_size, "%s/%08x%s", dir, http_fnv1a(url), ext);
 }
 
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__) && !defined(_WIN32)
 
 typedef struct
 {
@@ -237,7 +237,7 @@ bool aroma_http_fetch_to_file(const char *url, const char *dest_path)
         return false;
 #ifdef __ANDROID__
     return aroma_android_http_fetch(url, dest_path);
-#elif defined(__EMSCRIPTEN__)
+#elif defined(__EMSCRIPTEN__) || defined(_WIN32)
     return false;
 #else
     return http_fetch_curl(url, dest_path, NULL, NULL, 0);
@@ -255,7 +255,7 @@ bool aroma_http_fetch_to_file_cookies(const char *url, const char *dest_path,
     (void)set_cookie_out;
     (void)set_cookie_len;
     return aroma_android_http_fetch(url, dest_path);
-#elif defined(__EMSCRIPTEN__)
+#elif defined(__EMSCRIPTEN__) || defined(_WIN32)
     (void)cookie_header;
     (void)set_cookie_out;
     (void)set_cookie_len;

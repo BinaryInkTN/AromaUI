@@ -259,6 +259,10 @@ struct  AromaNode
     bool subtree_dirty;
     bool is_hidden;
     bool propagate_dirty;
+    /* True when an invalidation may have changed layout inputs.  Visual-only
+     * updates (video frames, progress values) keep this false so the frame
+     * can be rendered without re-running the full tree layout pass. */
+    bool layout_dirty;
 
    
     int32_t content_inset_top;
@@ -352,6 +356,8 @@ const AromaTheme* aroma_node_get_theme_override(AromaNode* node);
 AromaNode* aroma_node_get_window(AromaNode* node);
 
 void aroma_node_invalidate(AromaNode* node);
+
+void aroma_node_invalidate_visual(AromaNode* node);
 
 void aroma_node_invalidate_tree(AromaNode* root);
 

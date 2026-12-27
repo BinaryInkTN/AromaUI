@@ -8,6 +8,10 @@
 #define AUDIO_THREADED 1
 #include <pthread.h>
 #include <time.h>
+#if defined(_WIN32)
+#include <windows.h>
+#include <mmsystem.h>
+#endif
 #else
 #define AUDIO_THREADED 0
 #endif
@@ -272,6 +276,159 @@ static void sink_flush(void)
         snd_pcm_prepare(s_pcm);
     }
 }
+
+#elif defined(_WIN32)
+
+#define WIN_OUT_BUFFERS 4
+
+static HWAVEOUT s_wo;
+static WAVEHDR s_wo_hdr[WIN_OUT_BUFFERS];
+static int16_t *s_wo_buf[WIN_OUT_BUFFERS];
+static bool s_wo_busy[WIN_OUT_BUFFERS];
+static int s_wo_rate;
+static int s_wo_ch;
+static int s_wo_chunk;
+
+static void win_sink_clear(void)
+{
+    if (!s_wo)
+        return;
+    waveOutReset(s_wo);
+    for (int i = 0; i < WIN_OUT_BUFFERS; ++i) {
+        if (!s_wo_busy[i])
+            continue;
+        for (int t = 0; t < 500; ++t) {
+            if (s_wo_hdr[i].dwFlags & WHDR_PREPARED) {
+                MMRESULT mr = waveOutUnprepareHeader(s_wo, &s_wo_hdr[i],
+                                                     sizeof(WAVEHDR));
+                if (mr == WAVERR_STILLPLAYING) {
+                    Sleep(1);
+                    continue;
+                }
+            }
+            break;
+        }
+        s_wo_busy[i] = false;
+    }
+}
+
+static void sink_close(void)
+{
+    if (s_wo) {
+        win_sink_clear();
+        for (int t = 0; t < 50; ++t) {
+            if (waveOutClose(s_wo) == MMSYSERR_NOERROR) {
+                s_wo = NULL;
+                break;
+            }
+            waveOutReset(s_wo);
+            Sleep(2);
+        }
+    }
+    for (int i = 0; i < WIN_OUT_BUFFERS; ++i) {
+        free(s_wo_buf[i]);
+        s_wo_buf[i] = NULL;
+        memset(&s_wo_hdr[i], 0, sizeof(s_wo_hdr[i]));
+        s_wo_busy[i] = false;
+    }
+    s_wo = NULL;
+    s_wo_rate = 0;
+    s_wo_ch = 0;
+    s_wo_chunk = 0;
+}
+
+static bool sink_open(int rate, int ch)
+{
+    if (rate <= 0 || (ch != 1 && ch != 2))
+        return false;
+    if (s_wo && s_wo_rate == rate && s_wo_ch == ch)
+        return true;
+    sink_close();
+
+    WAVEFORMATEX fmt;
+    memset(&fmt, 0, sizeof(fmt));
+    fmt.wFormatTag = WAVE_FORMAT_PCM;
+    fmt.nChannels = (WORD)ch;
+    fmt.nSamplesPerSec = (DWORD)rate;
+    fmt.wBitsPerSample = 16;
+    fmt.nBlockAlign = (WORD)(ch * 2);
+    fmt.nAvgBytesPerSec = fmt.nSamplesPerSec * fmt.nBlockAlign;
+
+    if (waveOutOpen(&s_wo, WAVE_MAPPER, &fmt, 0, 0, CALLBACK_NULL) !=
+        MMSYSERR_NOERROR) {
+        s_wo = NULL;
+        return false;
+    }
+    s_wo_rate = rate;
+    s_wo_ch = ch;
+    s_wo_chunk = rate / 50; /* 20ms buffers */
+    if (s_wo_chunk < 160)
+        s_wo_chunk = 160;
+    if (s_wo_chunk > 1920)
+        s_wo_chunk = 1920;
+    for (int i = 0; i < WIN_OUT_BUFFERS; ++i) {
+        s_wo_buf[i] = (int16_t *)calloc(
+            (size_t)s_wo_chunk * (size_t)ch, sizeof(int16_t));
+        if (!s_wo_buf[i]) {
+            sink_close();
+            return false;
+        }
+        memset(&s_wo_hdr[i], 0, sizeof(s_wo_hdr[i]));
+        s_wo_busy[i] = false;
+    }
+    return true;
+}
+
+static void sink_write_chunk(const int16_t *pcm, size_t frames, int ch)
+{
+    if (!s_wo || !pcm || frames == 0)
+        return;
+    size_t done = 0;
+    DWORD start = GetTickCount();
+    while (done < frames) {
+        int slot = -1;
+        for (int i = 0; i < WIN_OUT_BUFFERS; ++i) {
+            if (!s_wo_busy[i]) {
+                slot = i;
+                break;
+            }
+            if (!(s_wo_hdr[i].dwFlags & WHDR_DONE))
+                continue;
+            if (s_wo_hdr[i].dwFlags & WHDR_PREPARED)
+                (void)waveOutUnprepareHeader(s_wo, &s_wo_hdr[i],
+                                             sizeof(WAVEHDR));
+            s_wo_busy[i] = false;
+            slot = i;
+            break;
+        }
+        if (slot < 0) {
+            if (GetTickCount() - start > 2000)
+                return;
+            Sleep(1);
+            continue;
+        }
+        size_t n = frames - done;
+        if (n > (size_t)s_wo_chunk)
+            n = (size_t)s_wo_chunk;
+        size_t samples = n * (size_t)ch;
+        memcpy(s_wo_buf[slot], pcm + done * (size_t)ch,
+               samples * sizeof(int16_t));
+        WAVEHDR *h = &s_wo_hdr[slot];
+        memset(h, 0, sizeof(*h));
+        h->lpData = (LPSTR)s_wo_buf[slot];
+        h->dwBufferLength = (DWORD)(samples * sizeof(int16_t));
+        if (waveOutPrepareHeader(s_wo, h, sizeof(WAVEHDR)) != MMSYSERR_NOERROR)
+            return;
+        if (waveOutWrite(s_wo, h, sizeof(WAVEHDR)) != MMSYSERR_NOERROR) {
+            waveOutUnprepareHeader(s_wo, h, sizeof(WAVEHDR));
+            return;
+        }
+        s_wo_busy[slot] = true;
+        done += n;
+    }
+}
+
+static void sink_flush(void) { win_sink_clear(); }
 
 #else
 #error "AUDIO_THREADED set on unsupported platform"

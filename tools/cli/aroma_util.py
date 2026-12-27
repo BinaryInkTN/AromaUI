@@ -3,6 +3,7 @@
 import getpass
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -214,6 +215,58 @@ def find_emscripten_sdk() -> Optional[str]:
     if shutil.which("emcmake") and shutil.which("emmake"):
         return "system"
     return None
+
+def find_mingw_toolchain(prefix: str = "x86_64-w64-mingw32") -> Optional[Dict[str, str]]:
+    """Locate a MinGW-w64 cross toolchain.
+
+    Returns a dict with bin_dir, compiler, cxx, windres, root and prefix, or
+    None when no suitable compiler is found. Honours AROMA_MINGW_BIN (or
+    MINGW_BIN) and falls back to common install locations and PATH.
+    """
+    home = os.path.expanduser("~")
+    bin_candidates: List[str] = []
+    for env_name in ("AROMA_MINGW_BIN", "MINGW_BIN"):
+        value = os.environ.get(env_name)
+        if value:
+            bin_candidates.append(value)
+    bin_candidates.extend([
+        os.path.join(home, ".local", "mingw64", "usr", "bin"),
+        os.path.join(home, ".local", "mingw64", "bin"),
+        os.path.join(home, ".local", "mingw32", "bin"),
+        "/usr/bin",
+        "/usr/local/bin",
+        "/opt/mingw64/bin",
+        "/opt/mingw-w64/bin",
+    ])
+    which_gcc = shutil.which(f"{prefix}-gcc")
+    if which_gcc:
+        bin_candidates.insert(0, os.path.dirname(which_gcc))
+
+    seen = set()
+    for bin_dir in bin_candidates:
+        if not bin_dir:
+            continue
+        real_bin = os.path.realpath(os.path.expanduser(bin_dir))
+        if real_bin in seen:
+            continue
+        seen.add(real_bin)
+        suffix = ".exe" if platform.system() == "Windows" else ""
+        compiler = os.path.join(real_bin, f"{prefix}-gcc{suffix}")
+        if not os.path.isfile(compiler):
+            continue
+        cxx = os.path.join(real_bin, f"{prefix}-g++{suffix}")
+        windres = os.path.join(real_bin, f"{prefix}-windres{suffix}")
+        root = os.path.dirname(real_bin) if os.path.basename(real_bin) == "bin" else real_bin
+        return {
+            "bin_dir": real_bin,
+            "compiler": compiler,
+            "cxx": cxx if os.path.isfile(cxx) else compiler,
+            "windres": windres if os.path.isfile(windres) else "",
+            "root": root,
+            "prefix": prefix,
+        }
+    return None
+
 
 def find_aroma_root() -> str:
     return os.path.abspath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", ".."))

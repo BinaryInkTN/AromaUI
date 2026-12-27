@@ -74,7 +74,7 @@ if(TARGET nfd AND TARGET aroma)
     target_compile_definitions(aroma PRIVATE AROMA_FILE_DIALOG_USE_NFD=1)
 endif()
 
-if(NOT EMSCRIPTEN AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests" AND IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+if(NOT EMSCRIPTEN AND NOT CMAKE_CROSSCOMPILING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests" AND IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests")
     enable_testing()
     add_subdirectory(tests)
 endif()

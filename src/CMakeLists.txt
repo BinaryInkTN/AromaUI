@@ -105,9 +105,18 @@ target_include_directories(aroma
     PRIVATE "$<TARGET_PROPERTY:freetype,INTERFACE_INCLUDE_DIRECTORIES>"
 )
 
-target_link_libraries(aroma PRIVATE freetype m SQLite3)
-if(NOT EMSCRIPTEN)
-    target_link_libraries(aroma PRIVATE GLESv2 EGL)
+if(WIN32)
+    target_sources(aroma PRIVATE backends/graphics/aroma_gl_win32.c)
+    target_include_directories(aroma PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../vendors/gles3/include"
+    )
+    target_compile_definitions(aroma PRIVATE KHRONOS_STATIC)
+    target_link_libraries(aroma PRIVATE freetype SQLite3 opengl32 pthread winmm)
+else()
+    target_link_libraries(aroma PRIVATE freetype m SQLite3)
+    if(NOT EMSCRIPTEN)
+        target_link_libraries(aroma PRIVATE GLESv2 EGL)
+    endif()
 endif()
 
 # ---- Vendored FFmpeg: decode all major video formats from source ----

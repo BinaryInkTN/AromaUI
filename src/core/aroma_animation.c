@@ -12,7 +12,11 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <time.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <unistd.h>
+#endif
 #endif
 
 #ifndef M_PI
@@ -273,7 +277,13 @@ static void worker_pool_init(void)
     if (g_pool.initialized)
         return;
 
+#ifdef _WIN32
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    long nprocs = (long)si.dwNumberOfProcessors;
+#else
     long nprocs = sysconf(_SC_NPROCESSORS_ONLN);
+#endif
     size_t count = (nprocs > 2) ? (size_t)nprocs : 2;
     if (count > AROMA_ANIM_MAX_WORKERS)
         count = AROMA_ANIM_MAX_WORKERS;

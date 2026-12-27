@@ -147,7 +147,7 @@ void aroma_progressbar_set_progress(AromaNode* progress_node, float progress)
     if (bar->circular)
         m3_ticker_set(&bar->ticker, progress_node, false);
     __progressbar_update_fill(bar);
-    aroma_node_invalidate(progress_node);
+    aroma_node_invalidate_visual(progress_node);
 }
 
 float aroma_progressbar_get_progress(AromaNode* progress_node)

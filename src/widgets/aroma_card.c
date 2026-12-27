@@ -39,22 +39,39 @@ typedef struct   AromaCard
     bool is_pressed;
 } AromaCard;
 
-#define CARD_REGISTRY_MAX 512
-static struct
+typedef struct
 {
     uint64_t id;
     AromaCard *card;
-} s_card_registry[CARD_REGISTRY_MAX];
+} CardRegistryEntry;
+
+static CardRegistryEntry *s_card_registry = NULL;
 static int s_card_count = 0;
+static int s_card_cap = 0;
 
 static void card_registry_add(uint64_t node_id, AromaCard *card)
 {
-    if (s_card_count < CARD_REGISTRY_MAX)
+    for (int i = 0; i < s_card_count; i++)
     {
-        s_card_registry[s_card_count].id = node_id;
-        s_card_registry[s_card_count].card = card;
-        s_card_count++;
+        if (s_card_registry[i].id == node_id)
+        {
+            s_card_registry[i].card = card;
+            return;
+        }
     }
+    if (s_card_count == s_card_cap)
+    {
+        int new_cap = s_card_cap ? s_card_cap * 2 : 512;
+        CardRegistryEntry *grown = (CardRegistryEntry *)realloc(
+            s_card_registry, (size_t)new_cap * sizeof(*grown));
+        if (!grown)
+            return;
+        s_card_registry = grown;
+        s_card_cap = new_cap;
+    }
+    s_card_registry[s_card_count].id = node_id;
+    s_card_registry[s_card_count].card = card;
+    s_card_count++;
 }
 
 static AromaCard *card_registry_get(uint64_t node_id)

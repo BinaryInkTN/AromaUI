@@ -944,7 +944,7 @@ bool aroma_video_push_frame(AromaNode *video_node, const unsigned char *rgba,
     v->playing = true;
     if (v->state != AROMA_VIDEO_PLAYING)
         v->state = AROMA_VIDEO_PLAYING;
-    aroma_node_invalidate(video_node);
+    aroma_node_invalidate_visual(video_node);
     if (v->on_frame)
         v->on_frame(video_node, v->position, v->frame_ud);
     return true;

@@ -988,6 +988,7 @@ static void dirty_list_clear_entry(AromaNode *n)
 
     n->is_dirty = false;
     n->subtree_dirty = false;
+    n->layout_dirty = false;
 
     AromaNode *p = n->parent_node;
     while (p)
@@ -1094,6 +1095,47 @@ bool aroma_dirty_list_has_entries(void)
 }
 
 void aroma_node_invalidate(AromaNode *node)
+{
+    if (!node)
+        return;
+
+    dirty_lock();
+    /* Upgrading an already-dirty node must still mark layout as changed: it
+     * may have first been invalidated visually (e.g. video/progress tick) and
+     * now have a geometry/text change queued for the same frame. */
+    node->layout_dirty = true;
+    if (node->is_dirty)
+    {
+        dirty_unlock();
+        return;
+    }
+
+    if (!aroma_dirty_list_add(node))
+    {
+        dirty_unlock();
+        return;
+    }
+
+    node->is_dirty = true;
+    node->dirty_frame = (uint64_t)atomic_load(&s_frame_number);
+
+    if (!node->propagate_dirty)
+    {
+        dirty_unlock();
+        return;
+    }
+    AromaNode *p = node->parent_node;
+    while (p)
+    {
+        if (p->subtree_dirty)
+            break;
+        p->subtree_dirty = true;
+        p = p->parent_node;
+    }
+    dirty_unlock();
+}
+
+void aroma_node_invalidate_visual(AromaNode *node)
 {
     if (!node)
         return;

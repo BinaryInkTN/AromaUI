@@ -1,5 +1,5 @@
 
-AromaUI builds for three targets: Linux, Android, and Web. The `aroma` CLI wraps each toolchain. Run all commands inside your project folder.
+AromaUI builds for Linux, Windows, Android, and Web. The `aroma` CLI wraps each toolchain. Run all commands inside your project folder.
 
 ## Commands
 
@@ -10,11 +10,14 @@ AromaUI builds for three targets: Linux, Android, and Web. The `aroma` CLI wraps
 | `python3 bin/aroma build android` | Build a debug APK with Gradle |
 | `python3 bin/aroma build android --release` | Build a signed release APK or AAB |
 | `python3 bin/aroma build web` | Compile to WASM with Emscripten |
+| `python3 bin/aroma build windows` | Cross-compile a Windows .exe with MinGW-w64 |
 | `python3 bin/aroma run linux` | Build and launch on Linux |
 | `python3 bin/aroma run android --emu` | Install and launch on an emulator |
 | `python3 bin/aroma run web` | Build for Web |
+| `python3 bin/aroma run windows` | Launch the Windows build (Wine on Linux) |
 | `python3 bin/aroma bundle linux deb appimage` | Package Release build as .deb + .AppImage |
 | `python3 bin/aroma bundle linux --format all` | Package every Linux format |
+| `python3 bin/aroma bundle windows` | Package a portable `dist/*-win64.zip` bundle |
 
 Check your setup first:
 
@@ -80,11 +83,32 @@ python3 -m http.server 8080 --directory build_web
 
 Open `http://localhost:8080` in your browser. Output goes to `build_web/`.
 
+## Windows Builds and Bundling
+
+Install a MinGW-w64 cross toolchain (`x86_64-w64-mingw32-gcc`) under
+`~/.local/mingw64/usr/bin`, on `PATH`, or point `AROMA_MINGW_BIN` at its
+`bin/` directory.
+
+```bash
+python3 bin/aroma build windows --release
+python3 bin/aroma run windows        # launches with wine64/wine on Linux
+python3 bin/aroma bundle windows     # dist/Name-Version-win64.zip
+```
+
+`aroma build windows` configures `build_windows/` with a generated MinGW
+toolchain file and produces the project `.exe`. `aroma bundle windows`
+stages the executable (renamed to the bundle display name) plus runtime
+resources and Windows sidecars from `bundle.windows_resources` (or
+`bundle.resources_windows`), then writes a portable `zip` (or unpacked
+`dir`) under `dist/`. Resource entries accept `src=>dest` to place a source
+path at a different location in the bundle.
+
 ## Build Flow
 
 ```
 aroma build <target>
   linux:   CMake, then Make, then a native binary
+  windows: CMake with MinGW-w64 toolchain, then a .exe in build_windows/
   android: Gradle, then an APK or AAB
   web:     Emscripten with CMake, then WASM plus JS
 ```

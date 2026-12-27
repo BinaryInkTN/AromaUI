@@ -5,10 +5,20 @@ cmake_minimum_required(VERSION 3.15)
 if(NOT TARGET nfd)
     project(nfd C)
 
+    if(WIN32)
+        set(NFD_PLATFORM_SOURCES src/nfd_win32.c)
+    else()
+        set(NFD_PLATFORM_SOURCES src/nfd_linux.c)
+    endif()
+
     add_library(nfd STATIC
         src/nfd_common.c
-        src/nfd_linux.c
+        ${NFD_PLATFORM_SOURCES}
     )
+
+    if(WIN32)
+        target_link_libraries(nfd PUBLIC comdlg32 shell32 ole32)
+    endif()
 
     target_include_directories(nfd PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
